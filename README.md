@@ -22,3 +22,7 @@ argued with. Only a human can approve a legitimate test change.
 cargo test                                         # from M0 ticket 1
 pip install -r requirements-dev.txt && python -m pytest -q   # brain checks
 ```
+
+## License
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

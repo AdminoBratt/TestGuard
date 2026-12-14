@@ -65,6 +65,7 @@ with the date they were added. Carried over from my earlier projects on 2026-12-
   21st.dev picks for the look, Astryx components, hairline icons, Hallmark and unslop checks,
   plus ponytail. If the project has a layout mockup, copy its layout only, never its look.
   (2026-12-03, pipeline 2026-12-05)
+  testguard has no GUI, so its repo leaves the pipeline docs and plugins out. (2026-12-14)
 - **The design input is a 21st.dev list.** I give you a 21st.dev bookmark list with the
   components, theme and templates you need, and you build the screen start to finish from it.
   Only stop to ask when the list is missing something. Don't pick the overall look for me.

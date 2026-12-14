@@ -43,6 +43,7 @@ works here, and a roadmap worked backward from the finished product.
 - **claude-obsidian dropped again, the same day.** It overlaps with the `/brain-*` commands
   and the checker (two filing systems for one vault). The vault relies on obsidian-skills
   (file formats) plus the brain commands; the adopted files and the checker exception were removed.
+- **Licensed MIT OR Apache-2.0**, the usual pair for Rust crates, since the repo is public.
 - **Dataset and baseline (M2) come right after the MVP**, before approvals and the Action,
   so every later rule has a number to beat. This is the one change from my original order.
 - The architecture choices from the vision each got an ADR: [[0001-fail-closed]],
@@ -59,8 +60,8 @@ Defaults Claude chose (veto any):
   `Cargo.toml` exists, plus pytest for the brain checks.
 - The Python brain tests share `tests/` with Rust's integration tests; cargo only builds
   `tests/*.rs` and pytest only collects `test_*.py`, so they don't collide.
-- The design-pipeline plugins from the base are kept switched on even though there's no GUI;
-  delete them if they get in the way.
+- The design-pipeline plugins and `docs/DESIGN_PIPELINE.md` were removed later the same day:
+  testguard has no GUI.
 - The base template's hidden files (brain commands, CI, `.claude/settings.json`) were missing
   from the skill copy, so they were taken from AI-security-lab.
 

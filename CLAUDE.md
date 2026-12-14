@@ -117,13 +117,6 @@ verdict, and tell them the verdict and why (judge it by the questions at the top
 catalog). Raw data stays in the project's data folder, never in the brain or on GitHub. If you
 learn a lasting fact about the project, put it in the brain, not only in chat.
 
-## Design pipeline (interface work)
-
-Any interface or design work follows [docs/DESIGN_PIPELINE.md](docs/DESIGN_PIPELINE.md): the
-owner's 21st.dev picks set the look, Astryx gives the components, hairline the icons, Hallmark
-and unslop check the result, ponytail keeps it small. The plugins are switched on in
-`.claude/settings.json`. Don't pick the look for the owner.
-
 ## Pull requests
 
 Work ships as small pull requests that a **separate reviewer agent** checks and merges. The
