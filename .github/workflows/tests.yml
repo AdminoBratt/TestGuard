@@ -18,12 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Skip until the crate exists
-        id: crate
-        run: test -f Cargo.toml && echo "present=true" >> "$GITHUB_OUTPUT" || echo "No Cargo.toml yet"
-      - if: steps.crate.outputs.present == 'true'
-        run: cargo fmt --check
-      - if: steps.crate.outputs.present == 'true'
-        run: cargo clippy --all-targets -- -D warnings
-      - if: steps.crate.outputs.present == 'true'
-        run: cargo test
+      - run: rustup toolchain install  # the version pinned in rust-toolchain.toml
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test

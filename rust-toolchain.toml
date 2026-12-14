@@ -1,0 +1,4 @@
+# Pinned so every machine and CI build with the same compiler and lints (rustup reads this file).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

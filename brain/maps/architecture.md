@@ -15,7 +15,8 @@ how they fit together. It is kept current automatically: any change that adds, r
 rewires a part updates this page in the same commit (rule in the repo's `CLAUDE.md`). For
 status and decisions see [[project-hub]].
 
-Everything under "planned" doesn't exist yet; M0 builds the first slice of it.
+Everything marked "planned" doesn't exist yet. Ticket 1 built the first slice: `testguard
+check` with the deleted-test rule for Go ([[2026-12-14-fixture-harness-deleted-test]]).
 
 ## The picture
 
@@ -27,7 +28,7 @@ station does one job, and only the first and last stations touch the outside wor
 flowchart LR
   agent([Claude Code hook<br/>or CI]) -->|stdin JSON / CLI args| main
   subgraph edges [I/O at the edges]
-    main["main<br/>clap: check, hook, approve"]
+    main["main<br/>check (hook, approve planned)"]
     diff["diff<br/>shells out to git"]
     approve["approve<br/>store outside the repo"]
     render["render<br/>stderr + exit 2, text + exit 1, --json"]
@@ -48,17 +49,17 @@ flowchart LR
 | --- | --- | --- | --- |
 | Second brain | `brain/`, `CLAUDE.md`, `.claude/commands/` | Knowledge and project memory, so every Claude session starts with the full picture | Claude sessions, me in Obsidian |
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
-| CLI entry (planned) | `src/main.rs` | Parses `check`, `hook <event>`, `approve` with clap; reads hook stdin JSON | everything below |
-| Model (planned) | `src/model.rs` | The shared types: changed file, test, finding | all modules |
-| Config (planned) | `src/config.rs` | Reads `testguard.toml` (base branch, protected paths) | main |
-| Diff (planned) | `src/diff.rs` | Runs `git` to list changed files and read old and new contents | git |
-| Classify (planned) | `src/classify.rs` | Sorts paths into test, snapshot, protected config, other | rules |
-| Parse (planned) | `src/parse.rs` | Parses old and new test files with tree-sitter, runs the queries | `queries/` |
-| Language queries (planned) | `queries/` | tree-sitter query files (`.scm`) per language: what a test, an assertion, a skip look like | parse |
-| Rules (planned) | `src/rules.rs` | Pure functions from old and new parsed files to findings | model |
+| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` with plain `std::env::args`; exit 0 clean, 1 findings, 2 error. `hook <event>` and `approve` (with clap) are planned | `lib`, `diff` |
+| Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
+| Config (planned) | `src/config.rs` | Reads `testguard.toml` (base branch, protected paths, ignored paths) | main |
+| Diff | `src/diff.rs` | Runs `git` for the merge base, changed and untracked test files, and their old and new contents. Any git or read error blocks | git |
+| Parse | `src/parse.rs` | Parses a Go file with tree-sitter and lists its tests; a syntax error is an error | `queries/` |
+| Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm`: what a Go test is | parse |
+| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test | lib |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
-| Render (planned) | `src/render.rs` | Hook: stderr + exit 2. CI: text + exit 1. `--json` | stdout, stderr |
-| Fixtures (planned) | `tests/fixtures/<case>/{before,after,expected.txt}` | One folder per case; one test loops over all of them | the crate |
+| Hook render (planned) | `src/render.rs` | Hook: stderr + exit 2. `--json` | stdout, stderr |
+| Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
+| Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
 | CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans` | GitHub |
 
 ## Boundaries that matter
@@ -76,6 +77,15 @@ flowchart LR
 
 ## How one run flows
 
+Today, `testguard check [<base>]` (default `main`):
+
+1. `diff` finds the repo root and the merge base with the base branch, then lists changed and
+   untracked `*_test.go` files and reads both versions of each.
+2. `check` parses each version; a file that won't parse becomes a finding and is left out.
+3. The deleted-test rule compares the tests before and after (package + name, identical-body
+   renames allowed, [[0008-deleted-test-rule]]).
+4. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
+
 Planned, for the Stop hook:
 
 1. The agent says it's done; Claude Code runs `testguard hook stop` with JSON on stdin.
@@ -91,4 +101,5 @@ Planned, for the Stop hook:
 
 ## Logs
 
+- [[2026-12-14-fixture-harness-deleted-test]]: first code: diff, parse, rules, fixtures
 - [[2026-12-14-set-up-project]]: the first sketch
