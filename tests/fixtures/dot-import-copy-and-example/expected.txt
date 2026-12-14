@@ -1,0 +1,3 @@
+payments/payments_test.go: test `TestRefund` lost assertions (2 before, 1 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+payments/payments_test.go: test `TestCharge` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+payments/payments_test.go: test `ExampleRefund` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

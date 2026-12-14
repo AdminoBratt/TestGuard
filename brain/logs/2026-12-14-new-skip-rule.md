@@ -26,6 +26,18 @@ test instead of fixing the code.
   `honest-edit-keeps-skip` and `honest-returns-and-test-main`.
 - Admino asked to close the first version's three gaps in the same PR rather than leave them
   to the dataset: helpers, early returns, TestMain.
+- Then Admino set a standing rule: log every blind spot on [[blind-spots]] as soon as it's
+  found, and fix it in the same PR when the fix opens no new blind spot or false block. Under
+  that rule this PR also fixed: renamed test handles and copies (`tt := t`), aliased and
+  dot-imported testify and `assert.New` objects, testify suites (tests, assertions, skips,
+  helper methods), skips made unconditional, `os.Exit(0)` or `return` before `m.Run()`, an
+  Example's deleted `// Output:`, skip helpers in other files of the folder (`check` now reads
+  the unchanged test files next door), and the `_linux` vs `//go:build linux` false block.
+- Queries are compiled once per run (`LazyLock`): 82 ms down to 35 ms on a two-file change.
+- Fixtures added for each: `renamed-test-handle`, `testify-alias-and-object`, `testify-suite`,
+  `suite-helper-method`, `dot-import-copy-and-example`, `skip-helper-in-other-file`,
+  `skip-made-unconditional`, `test-main-exits-early`, honest `honest-same-build-other-label`;
+  plus a CLI test for reading helpers from unchanged files.
 
 ## Decisions (and why)
 
@@ -36,8 +48,9 @@ test instead of fixing the code.
 
 ## Open questions / next steps
 
-- Gaps left for the M2 dataset to size: renamed `t` params, testify suites, helpers in
-  other files, `os.Exit` before `m.Run()`.
+- What's still open, with each fix's trade-off: [[blind-spots]]. The one open blind spot with a
+  trade-off-free fix is following helpers into other packages through `go.mod`; it's the next
+  thing to do.
 - Next M1 ticket: the protected-file rule, then `testguard hook stop`.
 
 ## Connections

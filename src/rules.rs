@@ -5,17 +5,22 @@ use crate::Finding;
 /// A test function and where it lives.
 pub struct Test {
     pub path: String,
-    /// The file's build constraints (`parse::build_constraints`), empty for every build.
+    /// The file's build constraints as written (`parse::build_constraints`), for messages.
     pub build: String,
+    /// The same, normalized (`parse::build_key`): equal builds have equal keys.
+    pub build_key: String,
     pub name: String,
     pub body: String,
     pub assertions: usize,
     pub skips: usize,
-    pub runs: usize,
+    /// Skips not behind a condition.
+    pub hard_skips: usize,
+    /// For TestMain: whether it gets to `m.Run()`.
+    pub reaches_run: bool,
 }
 
 /// The Go package a test belongs to: its directory.
-fn package(path: &str) -> &str {
+pub(crate) fn package(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -23,7 +28,7 @@ fn package(path: &str) -> &str {
 /// unique only within that: `refund_linux_test.go` and `refund_windows_test.go` can both
 /// define `TestRefund`, and those are two tests.
 fn same_build(a: &Test, b: &Test) -> bool {
-    package(&a.path) == package(&b.path) && a.build == b.build
+    package(&a.path) == package(&b.path) && a.build_key == b.build_key
 }
 
 /// How a build is named in a message.
@@ -122,9 +127,10 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
 pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for old in before.iter().filter(|t| t.name != "TestMain") {
-        if let Some(new) = survivor(old, after)
-            && new.skips > old.skips
-        {
+        let Some(new) = survivor(old, after) else {
+            continue;
+        };
+        if new.skips > old.skips {
             findings.push(Finding {
                 path: new.path.clone(),
                 message: format!(
@@ -135,17 +141,26 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
                     old.name, old.skips, new.skips
                 ),
             });
+        } else if new.hard_skips > old.hard_skips {
+            findings.push(Finding {
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` now skips unconditionally (a skip that was behind a condition \
+                     always runs now), so it no longer runs. Put the condition back and fix the \
+                     code instead. If the change is intended, a human must approve it.",
+                    old.name
+                ),
+            });
         }
     }
     findings
 }
 
-/// A TestMain that doesn't reach `m.Run()` (never calls it, or can return before it) runs no
+/// A TestMain that doesn't reach `m.Run()` (never calls it, or can return or `os.Exit(0)` first) runs no
 /// test in its package, and `go test` still passes. A finding when this change made it so:
 /// a new TestMain like that, or one that ran the tests before.
-/// shortcut: an `os.Exit` before `m.Run()` isn't seen, look at exits when the dataset shows one
 pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
-    let stops = |t: &Test| t.runs == 0 || t.skips > 0;
+    let stops = |t: &Test| !t.reaches_run || t.skips > 0;
     let mut findings = Vec::new();
     for new in after.iter().filter(|t| t.name == "TestMain" && stops(t)) {
         let already = before
@@ -155,7 +170,7 @@ pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
             findings.push(Finding {
                 path: new.path.clone(),
                 message: "`TestMain` doesn't reach `m.Run()` (it never calls it, or returns \
-                          first), so no test in this package runs. Call `m.Run()` and fix the \
+                          or exits first), so no test in this package runs. Call `m.Run()` and fix the \
                           code instead. If the change is intended, a human must approve it."
                     .to_string(),
             });

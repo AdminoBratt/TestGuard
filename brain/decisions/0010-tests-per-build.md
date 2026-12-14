@@ -53,8 +53,9 @@ each one is checked on its own. Comparing the constraint text needs no build-exp
 
 ## Consequences
 
-- `//go:build linux` and a `_linux` suffix mean the same build but compare as different, so a
-  move between them blocks. Marked as a `shortcut:` in `src/parse.rs`.
+- `//go:build linux` and a `_linux` suffix mean the same build but compared as different, so a
+  move between them blocked. Fixed in [[0011-new-skip-rule]] (`parse::build_key`) for
+  expressions without `||`, `!` or parentheses; the rest is on [[blind-spots]].
 - Removing a constraint (a test now runs in more builds) also blocks. Honest but rare; a human
   approves it once approvals exist (M3).
 - Constraints set outside the file (`-tags` on the command line, `GOOS` in CI) are not seen.

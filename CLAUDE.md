@@ -37,6 +37,11 @@ Read this first in every session. It is the shortcut to the full picture.
   say so in the PR (`Ponytail applied: ...`); clean up what the change made obsolete
   (`Cleanup: ...`).
 - Every new rule gets fixtures: `tests/fixtures/<case>/{before,after,expected.txt}`.
+- **Blind spots are logged the moment they're found**, on
+  [brain/maps/blind-spots.md](brain/maps/blind-spots.md), in the same PR as the work that
+  found them. If a fix opens no new blind spot or false block, apply it in that PR (with a
+  fixture) and move the row to "Fixed". If every fix has a trade-off, don't apply it: write the
+  fix and its trade-off on the same page. A `shortcut:` comment for a blind spot points there.
 - **Update the vault in the same PR as the code**, using the obsidian skills
   (`obsidian:obsidian-markdown` and friends, from obsidianmd/obsidian-skills) and the
   `/brain-*` commands:

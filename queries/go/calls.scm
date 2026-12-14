@@ -1,5 +1,11 @@
-; A call to a function by its plain name, `name(...)`. parse.rs checks whether that
-; function, defined in the same file, skips its caller.
-; shortcut: only helpers in the same file are followed, not ones in other files of the package, read the whole package if the dataset shows misses
+; A call to a helper that testguard follows to see whether it skips its caller: a func by
+; its plain name, `needsDB(t)`, or a method on a suite test's receiver, `s.needsDB()`
+; (parse.rs checks @suite). The helper must be in a test file of the same package.
+; shortcut: helpers in other packages or in non-test files aren't followed, see brain/maps/blind-spots.md
 (call_expression
   function: (identifier) @name) @call
+
+(call_expression
+  function: (selector_expression
+    operand: (identifier) @suite
+    field: (field_identifier) @name)) @call

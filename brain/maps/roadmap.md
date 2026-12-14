@@ -151,7 +151,7 @@ session (rule in the repo's `CLAUDE.md`).
 
 **Current focus:** M1, new-skip rule in review.
 
-**Blocked on:** nothing yet.
+**Blocked on:** nothing yet. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
@@ -159,9 +159,9 @@ session (rule in the repo's `CLAUDE.md`).
 | --- | --- | --- |
 | MVP language | Go (chosen 2026-12-14) | Never for v0.1 |
 | How test files are found | `*_test.go`, functions `Test*`, `Benchmark*`, `Fuzz*`, `Example*` | A repo uses a different layout |
-| What counts as an assertion | `t.Error*`, `t.Fatal*`, `t.Fail*` on `t`/`b`/`f`/`tb`, testify `assert.*` / `require.*` calls ([[0009-assertion-drop-rule]]) | The dataset shows misses |
+| What counts as an assertion | `t.Error*`, `t.Fatal*`, `t.Fail*` on any test handle, testify calls (aliased, dot-imported, `assert.New` objects, suites), an Example's `// Output:` ([[0009-assertion-drop-rule]], [[blind-spots]]) | The dataset shows misses |
 | Diff base | `git merge-base HEAD <base>`; base is `testguard check [<base>]`, default `main`; moves to `testguard.toml` in M1 | Someone needs another base |
-| What counts as a skip | `Skip`, `Skipf`, `SkipNow` on `t`/`b`/`f`/`tb`, a skip-named helper, a same-file func that skips, a `return` with code after it or a bare `if ... { return }` at a test's top; a finding when an existing test gains one; a TestMain that doesn't reach `m.Run()` is a finding too ([[0011-new-skip-rule]]) | The dataset shows misses |
+| What counts as a skip | `Skip`, `Skipf`, `SkipNow` on any test handle or `s.T()`, a skip-named helper, a same-package func or suite method that skips, a `return` with code after it or a bare `if ... { return }` at a test's top; a finding when an existing test gains one; a TestMain that doesn't reach `m.Run()` is a finding too ([[0011-new-skip-rule]]) | The dataset shows misses |
 | Rename vs deletion | Same package, same build constraints and byte-identical body = rename; anything else is a deletion ([[0008-deleted-test-rule]]) | The dataset shows renames with edits blocking honest work |
 | Fixture format | Plain folders compared to `expected.txt`, no snapshot crate | Expected files get painful to update |
 | Second language | Decide after M4, from what the dataset shows | M4 is done |

@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-14: Blind spots are logged on [[blind-spots]] as soon as they're found, and fixed in
+  the same PR when a fix opens no new blind spot or false block; a fix with a trade-off is
+  written there instead ([[2026-12-14-new-skip-rule]])
 - 2026-12-14: A skip is a `Skip`/`Skipf`/`SkipNow` call, a skip helper or an early return,
   counted per test with subtests; an existing test gaining one is a finding, a new test may
   skip; a TestMain that doesn't reach `m.Run()` is a finding
@@ -73,6 +76,7 @@ in `decisions/`.
   same PR as the code.
 - [[working-preferences]]: loaded into every Claude session
 - [[architecture]]: the parts and how they fit together
+- [[blind-spots]]: known blind spots and false blocks, kept as they're found
 
 ## Open questions
 

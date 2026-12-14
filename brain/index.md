@@ -18,6 +18,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - [[product-vision]]: **north star**: the end product and its capabilities
 - [[roadmap]]: the plan, milestone by milestone, with live status
 - [[architecture]]: the main parts and how they fit together
+- [[blind-spots]]: every known way a cheat still gets through, and every false block
 - [[working-preferences]]: how I like to work; every Claude session loads it
 
 ## Decisions and cheating cases

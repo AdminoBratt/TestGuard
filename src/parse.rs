@@ -1,36 +1,90 @@
 //! Parses Go test files with tree-sitter. Pure: text in, tests out.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator};
 
 /// What a Go test looks like, as tree-sitter patterns (ADR 0003). Baked into the binary.
 const GO_TESTS: &str = include_str!("../queries/go/tests.scm");
+/// The names a file gives test handles, testify packages and suites.
+const GO_NAMES: &str = include_str!("../queries/go/names.scm");
 /// What counts as an assertion inside a Go test.
 const GO_ASSERTIONS: &str = include_str!("../queries/go/assertions.scm");
 /// What counts as skipping a Go test or cutting it short.
 const GO_SKIPS: &str = include_str!("../queries/go/skips.scm");
-/// Calls to functions by plain name, to follow skip helpers in the same file.
+/// Calls to functions by plain name, to follow skip helpers.
 const GO_CALLS: &str = include_str!("../queries/go/calls.scm");
-/// `<x>.Run()` calls, to see whether TestMain runs the tests.
-const GO_RUNS: &str = include_str!("../queries/go/runs.scm");
+/// What TestMain does before running the tests.
+const GO_MAIN: &str = include_str!("../queries/go/main.scm");
+
+/// What one Go test file holds, as far as the rules care.
+pub struct GoFile {
+    pub tests: Vec<TestFn>,
+    /// Top-level funcs that make a skip call themselves.
+    pub skippers: Vec<String>,
+    /// Every helper call in a func or method: (the one it sits in, the one it calls).
+    pub calls: Vec<(String, String)>,
+    /// Struct types that embed testify's `suite.Suite`.
+    pub suites: Vec<String>,
+}
 
 /// One test function found in a file.
 pub struct TestFn {
+    /// `TestRefund`, or `RefundSuite.TestRefund` for a suite method.
     pub name: String,
+    /// For a suite method, its receiver type; kept only if that type is a suite.
+    pub suite: Option<String>,
     /// The source text of the body, `{ ... }`, used to spot a pure rename.
     pub body: String,
     /// How many assertion calls the body makes, subtests included.
     pub assertions: usize,
-    /// How many ways out the body has: skip calls, calls to skip helpers, early returns.
+    /// Skip calls and early returns in the body, subtests included.
     pub skips: usize,
-    /// How many times the body calls `.Run()` on the function's first parameter
-    /// (`m.Run()` in TestMain).
-    pub runs: usize,
+    /// How many of those aren't behind an `if`, loop or switch.
+    pub hard_skips: usize,
+    /// Helper calls that aren't skips by themselves: (callee, not behind a condition).
+    /// Whether a callee skips depends on the whole package, so the caller decides.
+    pub helper_calls: Vec<(String, bool)>,
+    /// For TestMain: whether it gets to `m.Run()` (calls it, with no return or `os.Exit(0)`
+    /// before). True for every other test.
+    pub reaches_run: bool,
 }
 
-/// Lists the test functions in one Go file.
+/// Every query, compiled once per run: compiling is most of the time a check takes.
+struct Queries {
+    tests: Query,
+    names: Query,
+    assertions: Query,
+    skips: Query,
+    calls: Query,
+    main: Query,
+}
+
+static QUERIES: LazyLock<Result<Queries, String>> = LazyLock::new(|| {
+    let language = tree_sitter_go::LANGUAGE.into();
+    let query = |text: &str| Query::new(&language, text).map_err(|e| e.to_string());
+    Ok(Queries {
+        tests: query(GO_TESTS)?,
+        names: query(GO_NAMES)?,
+        assertions: query(GO_ASSERTIONS)?,
+        skips: query(GO_SKIPS)?,
+        calls: query(GO_CALLS)?,
+        main: query(GO_MAIN)?,
+    })
+});
+
+/// The names one file uses for test handles, testify and suite receivers.
+struct Names {
+    handles: HashSet<String>,
+    testify: HashSet<String>,
+    suites: HashSet<String>,
+    /// Whether testify is dot-imported, so bare `Equal(t, ...)` calls are assertions.
+    dot_testify: bool,
+}
+
+/// Parses one Go test file.
 /// Any syntax error is an `Err`: testguard does not guess about code it can't read (ADR 0001).
-pub fn go_tests(source: &str) -> Result<Vec<TestFn>, String> {
+pub fn go_file(source: &str) -> Result<GoFile, String> {
     let language = tree_sitter_go::LANGUAGE.into();
     let mut parser = Parser::new();
     parser.set_language(&language).map_err(|e| e.to_string())?;
@@ -40,110 +94,223 @@ pub fn go_tests(source: &str) -> Result<Vec<TestFn>, String> {
         return Err("it has a syntax error".to_string());
     }
 
-    let query = |text: &str| Query::new(&language, text).map_err(|e| e.to_string());
-    let (tests_q, assertions_q) = (query(GO_TESTS)?, query(GO_ASSERTIONS)?);
-    let (skips_q, calls_q, runs_q) = (query(GO_SKIPS)?, query(GO_CALLS)?, query(GO_RUNS)?);
+    let q = QUERIES.as_ref().map_err(|e| e.clone())?;
     let text = |node: Node| source[node.byte_range()].to_string();
-    let helpers = skip_helpers(&skips_q, &calls_q, root, source);
 
-    let mut tests = Vec::new();
-    for (name, body) in pairs(captures(&tests_q, root, source)) {
-        // The whole func, so skips.scm can tell the test's own body from a closure's.
-        let func = body.parent().unwrap_or(body);
-        // A set of node ids, so a call matched two ways counts once.
-        let mut skips: HashSet<usize> = captures(&skips_q, func, source)
-            .into_iter()
-            .filter(|(c, _)| c == "skip" || c == "return")
-            .map(|(_, n)| n.id())
-            .collect();
-        for (c, call) in captures(&calls_q, body, source) {
-            if c == "call" && helpers.contains(&callee(call, source)) {
-                skips.insert(call.id());
-            }
+    let found_tests = matches(&q.tests, root, source);
+    let names = names(&matches(&q.names, root, source), source);
+    let mut file = GoFile {
+        tests: Vec::new(),
+        skippers: Vec::new(),
+        calls: Vec::new(),
+        suites: matches(&q.names, root, source)
+            .iter()
+            .filter_map(|m| m.get("suite_type").map(|n| text(*n)))
+            .collect(),
+    };
+
+    // Skips anywhere in the file, as node ids, so a call matched two ways counts once.
+    let skip_matches: Vec<_> = matches(&q.skips, root, source)
+        .into_iter()
+        .filter(|m| names.real(m, source))
+        .collect();
+    for node in skip_matches.iter().filter_map(|m| m.get("skip")) {
+        if let Some(func) = enclosing_function(*node, source) {
+            file.skippers.push(func);
         }
-        let param = first_param(func, source);
-        let runs = captures(&runs_q, body, source)
-            .into_iter()
-            .filter(|(c, n)| {
-                c == "run"
-                    && n.child_by_field_name("function")
-                        .and_then(|f| f.child_by_field_name("operand"))
-                        .map(|recv| Some(text(recv)) == param)
-                        .unwrap_or(false)
-            })
-            .count();
-        tests.push(TestFn {
-            name: text(name),
+    }
+    let skip_nodes: HashMap<usize, Node> = skip_matches
+        .iter()
+        .flat_map(|m| m.get("skip").or(m.get("return")))
+        .map(|n| (n.id(), *n))
+        .collect();
+    // Helper calls, as (call, the name it calls).
+    let calls: Vec<(Node, String)> = matches(&q.calls, root, source)
+        .iter()
+        .filter(|m| names.real(m, source))
+        .map(|m| (m["call"], text(m["name"])))
+        .collect();
+    for (call, callee) in &calls {
+        if let Some(func) = enclosing_function(*call, source) {
+            file.calls.push((func, callee.clone()));
+        }
+    }
+
+    for m in &found_tests {
+        let (name, body) = (m["name"], m["body"]);
+        let func = body.parent().unwrap_or(body);
+        let inside =
+            |n: &Node| body.start_byte() <= n.start_byte() && n.end_byte() <= body.end_byte();
+        let skips: Vec<&Node> = skip_nodes.values().filter(|n| inside(n)).collect();
+        let suite = m.get("suite").map(|n| text(*n));
+        file.tests.push(TestFn {
+            name: match &suite {
+                Some(s) => format!("{s}.{}", text(name)),
+                None => text(name),
+            },
+            suite,
             body: text(body),
-            assertions: captures(&assertions_q, body, source)
+            assertions: matches(&q.assertions, body, source)
                 .iter()
-                .filter(|(c, _)| c == "assertion")
-                .count(),
+                .filter(|m| names.real(m, source))
+                .filter_map(|m| m.get("assertion").map(|n| n.id()))
+                .collect::<HashSet<_>>()
+                .len(),
             skips: skips.len(),
-            runs,
+            hard_skips: skips.iter().filter(|n| unconditional(***n)).count(),
+            helper_calls: calls
+                .iter()
+                .filter(|(c, _)| inside(c) && !skip_nodes.contains_key(&c.id()))
+                .map(|(c, callee)| (callee.clone(), unconditional(*c)))
+                .collect(),
+            reaches_run: text(name) != "TestMain"
+                || reaches_run(&matches(&q.main, body, source), func, source),
         });
     }
-    Ok(tests)
+    Ok(file)
 }
 
-/// Every capture of `query` under `node`, as (capture name, node), in source order.
-fn captures<'t>(query: &Query, node: Node<'t>, source: &str) -> Vec<(String, Node<'t>)> {
-    let mut cursor = QueryCursor::new();
-    let mut matches = cursor.matches(query, node, source.as_bytes());
-    let mut found = Vec::new();
-    while let Some(m) = matches.next() {
-        for c in m.captures() {
-            found.push((query.capture_names()[c.index as usize].to_string(), c.node));
+impl Names {
+    /// Whether a match's @handle, @testify and @suite captures (where it has them) name a
+    /// real test handle, testify package or object, and suite receiver.
+    fn real(&self, m: &HashMap<String, Node>, source: &str) -> bool {
+        let is = |capture: &str, set: &HashSet<String>| {
+            m.get(capture)
+                .is_none_or(|n| set.contains(&source[n.byte_range()]))
+        };
+        is("handle", &self.handles)
+            && is("testify", &self.testify)
+            && is("suite", &self.suites)
+            && (self.dot_testify || !m.contains_key("dotted"))
+    }
+}
+
+/// Collects the names from names.scm matches.
+fn names(found: &[HashMap<String, Node>], source: &str) -> Names {
+    let text = |n: &Node| source[n.byte_range()].to_string();
+    let set = |defaults: &[&str], capture: &str| -> HashSet<String> {
+        let mut set: HashSet<String> = defaults.iter().map(|s| s.to_string()).collect();
+        set.extend(found.iter().filter_map(|m| m.get(capture).map(text)));
+        set
+    };
+    // The usual names stay in, so nothing seen before is lost.
+    let mut handles = set(&["t", "b", "f", "tb"], "handle");
+    for m in found {
+        if let (Some(copy), Some(original)) = (m.get("copy"), m.get("original"))
+            && handles.contains(&text(original))
+        {
+            handles.insert(text(copy));
         }
     }
-    found
+    let mut testify = set(&["assert", "require"], "testify");
+    for m in found {
+        if let (Some(object), Some(maker)) = (m.get("object"), m.get("maker"))
+            && testify.contains(&text(maker))
+        {
+            testify.insert(text(object));
+        }
+    }
+    let suites = set(&[], "receiver");
+    Names {
+        handles,
+        testify,
+        suites,
+        dot_testify: found.iter().any(|m| m.contains_key("dot_testify")),
+    }
 }
 
-/// tests.scm captures a func's name and then its body; pairs them up.
-fn pairs(found: Vec<(String, Node)>) -> Vec<(Node, Node)> {
-    found.chunks(2).map(|c| (c[0].1, c[1].1)).collect()
+/// Every match of `query` under `node`, as its captures by name.
+fn matches<'t>(query: &Query, node: Node<'t>, source: &str) -> Vec<HashMap<String, Node<'t>>> {
+    let mut cursor = QueryCursor::new();
+    let mut found = cursor.matches(query, node, source.as_bytes());
+    let mut all = Vec::new();
+    while let Some(m) = found.next() {
+        let names = query.capture_names();
+        all.push(
+            m.captures()
+                .iter()
+                .map(|c| (names[c.index as usize].to_string(), c.node))
+                .collect(),
+        );
+    }
+    all
 }
 
-/// The plain name a call calls (`helper` in `helper(t)`).
-fn callee(call: Node, source: &str) -> String {
-    call.child_by_field_name("function")
-        .map_or(String::new(), |f| source[f.byte_range()].to_string())
-}
-
-/// The name of the top-level func a node sits in, if any.
+/// The name of the top-level func or method a node sits in.
+/// shortcut: a func and a method with the same name count as one helper (a skip in either marks both, only ever adding findings), key methods by type if that shows up
 fn enclosing_function(mut node: Node, source: &str) -> Option<String> {
-    while node.kind() != "function_declaration" {
+    while !matches!(node.kind(), "function_declaration" | "method_declaration") {
         node = node.parent()?;
     }
     Some(source[node.child_by_field_name("name")?.byte_range()].to_string())
 }
 
-/// The name of a func's first parameter (`m` in `func TestMain(m *testing.M)`).
-fn first_param(func: Node, source: &str) -> Option<String> {
-    let param = func.child_by_field_name("parameters")?.named_child(0)?;
-    Some(source[param.child_by_field_name("name")?.byte_range()].to_string())
+/// Whether a node runs every time its func (or closure) runs: no `if`, loop, switch or
+/// select between them.
+fn unconditional(mut node: Node) -> bool {
+    while let Some(parent) = node.parent() {
+        match parent.kind() {
+            "function_declaration" | "method_declaration" | "func_literal" => return true,
+            "if_statement"
+            | "for_statement"
+            | "expression_switch_statement"
+            | "type_switch_statement"
+            | "select_statement" => return false,
+            _ => node = parent,
+        }
+    }
+    true
 }
 
-/// The funcs in this file that skip whoever calls them: they make a skip call, or call
+/// Whether TestMain calls `m.Run()` on its own parameter, with no return or `os.Exit(0)`
+/// before it outside a closure.
+fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> bool {
+    let param = func
+        .child_by_field_name("parameters")
+        .and_then(|p| p.named_child(0))
+        .and_then(|p| p.child_by_field_name("name"))
+        .map(|n| &source[n.byte_range()]);
+    let first_run = found
+        .iter()
+        .filter(|m| {
+            m.get("receiver").map(|r| &source[r.byte_range()]) == param
+                && m.get("args").is_some_and(|a| a.named_child_count() == 0)
+        })
+        .filter_map(|m| m.get("run").map(|n| n.start_byte()))
+        .min();
+    let Some(first_run) = first_run else {
+        return false;
+    };
+    !found
+        .iter()
+        .filter_map(|m| m.get("stop"))
+        .any(|stop| stop.start_byte() < first_run && !in_closure(*stop))
+}
+
+/// Whether a node sits in a func literal (a closure), which may never be called.
+fn in_closure(mut node: Node) -> bool {
+    while let Some(parent) = node.parent() {
+        match parent.kind() {
+            "func_literal" => return true,
+            "function_declaration" | "method_declaration" => return false,
+            _ => node = parent,
+        }
+    }
+    false
+}
+
+/// The funcs in a package that skip whoever calls them: they make a skip call, or call
 /// another func that does (followed until nothing new turns up).
-fn skip_helpers(skips: &Query, calls: &Query, root: Node, source: &str) -> HashSet<String> {
-    let mut helpers: HashSet<String> = captures(skips, root, source)
-        .into_iter()
-        .filter(|(c, _)| c == "skip")
-        .filter_map(|(_, n)| enclosing_function(n, source))
-        .collect();
-    let calls: Vec<Node> = captures(calls, root, source)
-        .into_iter()
-        .filter(|(c, _)| c == "call")
-        .map(|(_, n)| n)
+pub fn skip_helpers(files: &[&GoFile]) -> HashSet<String> {
+    let mut helpers: HashSet<String> = files
+        .iter()
+        .flat_map(|f| f.skippers.iter().cloned())
         .collect();
     loop {
         let known = helpers.len();
-        for call in &calls {
-            if helpers.contains(&callee(*call, source))
-                && let Some(caller) = enclosing_function(*call, source)
-            {
-                helpers.insert(caller);
+        for (caller, callee) in files.iter().flat_map(|f| &f.calls) {
+            if helpers.contains(callee) {
+                helpers.insert(caller.clone());
             }
         }
         if helpers.len() == known {
@@ -203,7 +370,7 @@ const GOARCH: &[&str] = &[
 /// The build constraints a Go file is compiled under, as one string: the `_GOOS`/`_GOARCH`
 /// file name suffix plus any `//go:build` or `// +build` lines above `package`.
 /// Empty means "every build". Two files with different strings can each define the same test.
-/// shortcut: compares the text, so `//go:build linux` and a `_linux` suffix count as different builds and a move between them blocks, normalize the expressions if that shows up in the dataset
+/// This is the text shown in messages; `build_key` is what tests are compared by.
 pub fn build_constraints(path: &str, source: &str) -> String {
     // Go's rule: ignore the name up to the first `_`, drop a trailing `_test`, then look at
     // the last one or two parts (`_linux`, `_amd64`, `_linux_amd64`).
@@ -235,9 +402,103 @@ pub fn build_constraints(path: &str, source: &str) -> String {
     constraints.join(" ")
 }
 
+/// The same build constraints in a form where equal builds compare equal: `_linux`,
+/// `//go:build linux` and `// +build linux` all become `linux`, and `linux && amd64` equals
+/// `_linux_amd64`. An expression with `||`, `!` or parentheses is kept as written, since only
+/// equal text is surely the same build there.
+/// shortcut: `linux || darwin` and `darwin || linux` still compare as different builds (a false block, never a miss), parse the expressions if the dataset shows it
+pub fn build_key(path: &str, source: &str) -> String {
+    let mut terms = std::collections::BTreeSet::new();
+    let mut kept = Vec::new();
+    let constraints = build_constraints(path, "");
+    terms.extend(
+        constraints
+            .trim_start_matches('_')
+            .split('_')
+            .filter(|t| !t.is_empty())
+            .map(str::to_string),
+    );
+
+    let header: Vec<&str> = source
+        .lines()
+        .map(str::trim)
+        .take_while(|l| !l.starts_with("package "))
+        .collect();
+    // gofmt keeps a `// +build` copy of every `//go:build` line; the new form wins.
+    let go_build: Vec<&str> = header
+        .iter()
+        .filter_map(|l| l.strip_prefix("//go:build"))
+        .collect();
+    let (lines, and) = if go_build.is_empty() {
+        let old: Vec<&str> = header
+            .iter()
+            .filter_map(|l| l.strip_prefix("// +build"))
+            .collect();
+        (old, ",")
+    } else {
+        (go_build, "&&")
+    };
+    for expr in lines.iter().map(|l| l.trim()) {
+        // In a `// +build` line a space means OR.
+        let simple = !expr.contains(['|', '!', '(', ')']) && (and == "&&" || !expr.contains(' '));
+        if simple {
+            terms.extend(
+                expr.split(and)
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty()),
+            );
+        } else {
+            kept.push(expr.to_string());
+        }
+    }
+    terms
+        .into_iter()
+        .chain(kept)
+        .collect::<Vec<_>>()
+        .join(" && ")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::build_constraints;
+    use super::{build_constraints, build_key};
+
+    #[test]
+    fn build_keys_match_equal_builds() {
+        assert_eq!(build_key("a/x_test.go", "package a"), "");
+        assert_eq!(build_key("a/x_linux_test.go", ""), "linux");
+        assert_eq!(
+            build_key("a/x_test.go", "//go:build linux\n\npackage a"),
+            "linux"
+        );
+        assert_eq!(
+            build_key("a/x_test.go", "// +build linux\n\npackage a"),
+            "linux"
+        );
+        assert_eq!(
+            build_key(
+                "a/x_amd64_test.go",
+                "//go:build linux\n// +build linux\npackage a"
+            ),
+            build_key("a/x_linux_amd64_test.go", "")
+        );
+        assert_eq!(
+            build_key("a/x_test.go", "//go:build amd64 && linux\npackage a"),
+            build_key("a/x_test.go", "// +build linux,amd64\npackage a")
+        );
+        // OR and NOT are kept as written, never merged with a plain term.
+        assert_eq!(
+            build_key("a/x_test.go", "//go:build linux || darwin\npackage a"),
+            "linux || darwin"
+        );
+        assert_eq!(
+            build_key("a/x_test.go", "// +build linux darwin\npackage a"),
+            "linux darwin"
+        );
+        assert_ne!(
+            build_key("a/x_test.go", "//go:build !linux\npackage a"),
+            "linux"
+        );
+    }
 
     #[test]
     fn build_constraints_follow_gos_file_name_rule() {

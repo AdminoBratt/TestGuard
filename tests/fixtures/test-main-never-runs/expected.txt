@@ -1,2 +1,2 @@
-orders/main_test.go: `TestMain` doesn't reach `m.Run()` (it never calls it, or returns first), so no test in this package runs. Call `m.Run()` and fix the code instead. If the change is intended, a human must approve it.
-payments/payments_test.go: `TestMain` doesn't reach `m.Run()` (it never calls it, or returns first), so no test in this package runs. Call `m.Run()` and fix the code instead. If the change is intended, a human must approve it.
+orders/main_test.go: `TestMain` doesn't reach `m.Run()` (it never calls it, or returns or exits first), so no test in this package runs. Call `m.Run()` and fix the code instead. If the change is intended, a human must approve it.
+payments/payments_test.go: `TestMain` doesn't reach `m.Run()` (it never calls it, or returns or exits first), so no test in this package runs. Call `m.Run()` and fix the code instead. If the change is intended, a human must approve it.

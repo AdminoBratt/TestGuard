@@ -25,13 +25,15 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-#[test]
-fn check_blocks_a_deleted_test_and_passes_when_it_is_back() {
-    let dir = std::env::temp_dir().join(format!("testguard-cli-{}", std::process::id()));
+/// A fresh git repo in a temp folder named after `name`, with `files` committed on `main`.
+fn repo(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("testguard-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join("pay_test.go"), BASE).unwrap();
+    for (path, text) in files {
+        fs::write(dir.join(path), text).unwrap();
+    }
     git(&dir, &["add", "."]);
     git(
         &dir,
@@ -47,6 +49,12 @@ fn check_blocks_a_deleted_test_and_passes_when_it_is_back() {
             "base",
         ],
     );
+    dir
+}
+
+#[test]
+fn check_blocks_a_deleted_test_and_passes_when_it_is_back() {
+    let dir = repo("cli", &[("pay_test.go", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
 
     let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
@@ -71,5 +79,23 @@ fn check_blocks_a_deleted_test_and_passes_when_it_is_back() {
             .code(),
         Some(2)
     );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_reads_helpers_from_unchanged_files_in_the_folder() {
+    let helpers =
+        "package pay\n\nimport \"testing\"\n\nfunc needsDB(t *testing.T) { t.Skip(\"no db\") }\n";
+    let dir = repo("helpers", &[("pay_test.go", BASE), ("db_test.go", helpers)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    let calls_helper = BASE.replace(
+        "TestRefund(t *testing.T) {",
+        "TestRefund(t *testing.T) { needsDB(t);",
+    );
+    fs::write(dir.join("pay_test.go"), calls_helper).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` gained skips"));
     fs::remove_dir_all(&dir).unwrap();
 }

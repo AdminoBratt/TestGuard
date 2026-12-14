@@ -72,8 +72,10 @@ with the date they were added. Carried over from my earlier projects on 2026-12-
   (2026-12-05, simplified 2026-12-07)
 - **The screen does it, no commands.** Anything I'd do in the product should be a button on the
   screen, not a command I type, as long as the same safety checks run behind it. (2026-12-07)
-- **Fix known gaps now, don't park them.** When a ticket finds a gap it can feasibly close,
-  close it in the same ticket instead of deferring it to a later milestone. (2026-12-14)
+- **Log blind spots at once, fix them when it costs nothing.** As soon as a blind spot is
+  found, note it on [[blind-spots]]. If a fix removes it without creating another blind spot
+  or false block, apply it in the same ticket; if the fix has a trade-off, note the trade-off
+  there too instead. (2026-12-14)
 
 ## How the project should run (continued)
 
