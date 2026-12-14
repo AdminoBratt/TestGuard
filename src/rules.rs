@@ -160,7 +160,8 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
 /// test in its package, and `go test` still passes. A finding when this change made it so:
 /// a new TestMain like that, or one that ran the tests before.
 pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
-    let stops = |t: &Test| !t.reaches_run || t.skips > 0;
+    // Returns before `m.Run()` are in `reaches_run`; a return after it is honest cleanup.
+    let stops = |t: &Test| !t.reaches_run;
     let mut findings = Vec::new();
     for new in after.iter().filter(|t| t.name == "TestMain" && stops(t)) {
         let already = before

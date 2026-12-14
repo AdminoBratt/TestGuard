@@ -1,23 +1,29 @@
 ; Ways a test stops early without failing. Captured as @skip (a call that skips whoever is
 ; running, so a func containing one is a skip helper) or @return (a return that cuts only
-; this test short). parse.rs keeps a match only if @handle is a test handle and @suite a
-; suite test's receiver. `t.Skipped()` only asks, so it isn't one.
+; this test short). parse.rs keeps a match only if @handle is a test handle, @conversion is
+; `testing` and @suite a suite test's receiver. `t.Skipped()` only asks, so it isn't one.
 
-; t.Skip("..."), t.Skipf(...), t.SkipNow() on a test handle.
-(call_expression
-  function: (selector_expression
-    operand: (identifier) @handle
-    field: (field_identifier) @method)
+; t.Skip("..."), t.Skipf(...), t.SkipNow() on a test handle, also written (t).Skip() or
+; testing.TB(t).Skip(). The method itself is matched, called or not, so a method value
+; (`s := t.SkipNow; s()`) counts too.
+(selector_expression
+    operand: [
+      (identifier) @handle
+      (parenthesized_expression (identifier) @handle)
+      (call_expression
+        function: (selector_expression operand: (identifier) @conversion)
+        arguments: (argument_list . (identifier) @handle .))
+    ]
+  field: (field_identifier) @method
   (#match? @method "^(Skip|Skipf|SkipNow)$")) @skip
 
-; In a suite: s.T().Skip(...) and friends.
-(call_expression
-  function: (selector_expression
-    operand: (call_expression
-      function: (selector_expression
-        operand: (identifier) @suite
-        field: (field_identifier) @t))
-    field: (field_identifier) @method)
+; In a suite: s.T().Skip(...) and friends, called or not.
+(selector_expression
+  operand: (call_expression
+    function: (selector_expression
+      operand: (identifier) @suite
+      field: (field_identifier) @t))
+  field: (field_identifier) @method
   (#eq? @t "T")
   (#match? @method "^(Skip|Skipf|SkipNow)$")) @skip
 

@@ -30,6 +30,8 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | --- | --- | --- |
 | A silent `if <cond> { return }` inside a `t.Run` closure | Count it like the same `if` at the top of a test | Trade-off: blocks the honest `if tc.wantErr { return }` in table tests |
 | Assertions through a helper, like `checkRefund(t, got)` | Count calls to same-package funcs that assert, as skip helpers are | Trade-off: dropping a setup helper that can `t.Fatal` (`mustOpen(t)`) would block as a lost assertion |
+| `m.Run()` behind a condition that is never true at run time (`if os.Getenv("X") == "never"`) | Count only an `m.Run()` outside any `if` | Trade-off: blocks an honest `if *flag { ... m.Run() }`. The literal `if false` is caught |
+| `m.Run()` in a closure handed to a function that never calls it (`wrap(func() int { return m.Run() })`) | Ignore `m.Run()` in any closure not called on the spot | Trade-off: blocks the honest `os.Exit(withDB(func() int { return m.Run() }))` |
 | `os.Exit(code)` with a variable before `m.Run()` in TestMain | Treat any non-literal exit before `m.Run()` as a way out | Trade-off: blocks honest `os.Exit(code)` on a setup error |
 | A skip's condition changed, like `if runtime.GOOS == "windows"` to `if true` | Flag any change to a skip's condition | Trade-off: blocks honest edits such as adding an OS to the list |
 | Test handles kept in struct fields or other types (`tc.t.Errorf`, `h := helper{t}`) | Count `Errorf`/`Fatal` and friends on any receiver | Trade-off: would count `fmt.Errorf` and other look-alikes |
@@ -53,6 +55,10 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | testify imported under another name, dot-imported, or used as `a := assert.New(t)` | Those names count as testify | PR 6 |
 | testify suites: methods weren't tests, and `s.Equal`, `s.Require()...`, `s.T().Skip()` weren't seen | Test* methods on a type that embeds `suite.Suite` (anywhere in the folder) are tests, with their assertions and skips | PR 6 |
 | An Example test's `// Output:` comment deleted, so it no longer runs | The comment counts as an assertion | PR 6 |
+| A handle declared with `var` (`var h testing.TB = t`, `var g = t`) | `var` declarations count like parameters and `:=` copies | PR 6 review |
+| A handle reached through a conversion or parentheses (`testing.TB(t).Skip()`, `(t).Skip()`) | Those forms count for skips and assertions | PR 6 review |
+| A skip taken as a method value (`s := t.SkipNow; s()`) | The `t.Skip...` method counts where it's named, called or not | PR 6 review |
+| `m.Run()` under `if false`, or in a closure thrown away with `_ = func() {...}` | Those `m.Run()` calls don't count as reaching it | PR 6 review |
 
 ## Known false blocks
 
@@ -66,6 +72,8 @@ them once approvals exist (M3).
 | Removing a build constraint (the test now runs in more builds) | Rare and harmless to approve | Approvals (M3) |
 | `//go:build linux \|\| darwin` rewritten as `darwin \|\| linux` | Only expressions without `\|\|`, `!` or parentheses are normalized (PR 5's text compare fixed in PR 6 for the rest) | The dataset shows it |
 | A func and a method with the same name are one helper, so a skip in either marks both | Keeping methods apart by type adds code for a rare case | It shows up |
+
+Fixed false blocks: a TestMain with a `return` *after* `m.Run()` (`code := m.Run(); if keep { return }; os.Exit(code)`) was blocked; only returns before `m.Run()` count now (PR 6 review).
 
 ## Related
 

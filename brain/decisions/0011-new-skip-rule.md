@@ -42,13 +42,17 @@ testguard recognizes test handles, testify and helpers. Every one, fixed or not,
   with more skips than before is a finding, subtests included; so is one with more skips
   outside any `if`, loop or switch (a skip made unconditional). A brand-new test may skip.
 - **TestMain:** a TestMain that never calls `m.Run()` on its own parameter, or can `return` or
-  `os.Exit(0)` before it, is a finding when this change made it so. The new-skip rule leaves
+  `os.Exit(0)` before it, is a finding when this change made it so. An `m.Run()` under
+  `if false` or in a closure thrown away with `_ =` doesn't count; a return after `m.Run()`
+  is honest cleanup. The new-skip rule leaves
   TestMain to this rule, so one change gets one finding.
 
 **Seeing tests the way Go does** (`queries/go/names.scm`), for all three rules:
 
-- A **test handle** is any `*testing.T/B/F` or `testing.TB` parameter, whatever its name, plus
-  copies (`tt := t`) and the usual `t`, `b`, `f`, `tb`.
+- A **test handle** is any `*testing.T/B/F` or `testing.TB` parameter or `var`, whatever its
+  name, plus copies (`tt := t`, `var g = t`) and the usual `t`, `b`, `f`, `tb`. Calls through
+  `(t)` or `testing.TB(t)` count, and a skip counts where the method is named, so a method
+  value (`s := t.SkipNow`) is a skip.
 - **testify** is `assert`/`require` under any import name, dot-imported, or as an object from
   `assert.New(t)`.
 - A **testify suite** is a type that embeds `suite.Suite` anywhere in the folder; its `Test*`

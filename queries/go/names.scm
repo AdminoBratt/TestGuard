@@ -11,10 +11,24 @@
   (#eq? @pkg "testing")
   (#match? @type "^(T|B|F|TB)$"))
 
-; A copy of a test handle: `tt := t`. parse.rs adds @copy if @original is a handle.
+; A variable of one of those types: `var h testing.TB = t`.
+(var_spec
+  name: (identifier) @handle
+  type: [
+    (pointer_type (qualified_type package: (package_identifier) @pkg name: (type_identifier) @type))
+    (qualified_type package: (package_identifier) @pkg name: (type_identifier) @type)
+  ]
+  (#eq? @pkg "testing")
+  (#match? @type "^(T|B|F|TB)$"))
+
+; A copy of a test handle: `tt := t` or `var tt = t`. parse.rs adds @copy if @original is a handle.
 (short_var_declaration
   left: (expression_list . (identifier) @copy .)
   right: (expression_list . (identifier) @original .))
+
+(var_spec
+  name: (identifier) @copy
+  value: (expression_list . (identifier) @original .))
 
 ; testify's assert or require imported under another name: `import a "github.com/stretchr/testify/assert"`.
 (import_spec

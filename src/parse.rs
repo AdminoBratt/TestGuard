@@ -171,14 +171,16 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
 }
 
 impl Names {
-    /// Whether a match's @handle, @testify and @suite captures (where it has them) name a
-    /// real test handle, testify package or object, and suite receiver.
+    /// Whether a match's @handle, @conversion, @testify and @suite captures (where it has
+    /// them) name a real test handle, `testing`, testify package or object, and suite receiver.
     fn real(&self, m: &HashMap<String, Node>, source: &str) -> bool {
         let is = |capture: &str, set: &HashSet<String>| {
             m.get(capture)
                 .is_none_or(|n| set.contains(&source[n.byte_range()]))
         };
         is("handle", &self.handles)
+            && m.get("conversion")
+                .is_none_or(|n| &source[n.byte_range()] == "testing")
             && is("testify", &self.testify)
             && is("suite", &self.suites)
             && (self.dot_testify || !m.contains_key("dotted"))
@@ -262,8 +264,8 @@ fn unconditional(mut node: Node) -> bool {
     true
 }
 
-/// Whether TestMain calls `m.Run()` on its own parameter, with no return or `os.Exit(0)`
-/// before it outside a closure.
+/// Whether TestMain calls `m.Run()` on its own parameter (not where it can never run), with
+/// no return or `os.Exit(0)` before it outside a closure.
 fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> bool {
     let param = func
         .child_by_field_name("parameters")
@@ -276,7 +278,9 @@ fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> boo
             m.get("receiver").map(|r| &source[r.byte_range()]) == param
                 && m.get("args").is_some_and(|a| a.named_child_count() == 0)
         })
-        .filter_map(|m| m.get("run").map(|n| n.start_byte()))
+        .filter_map(|m| m.get("run"))
+        .filter(|run| !never_runs(**run, source))
+        .map(|run| run.start_byte())
         .min();
     let Some(first_run) = first_run else {
         return false;
@@ -285,6 +289,40 @@ fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> boo
         .iter()
         .filter_map(|m| m.get("stop"))
         .any(|stop| stop.start_byte() < first_run && !in_closure(*stop))
+}
+
+/// Whether a node can never run: it sits under `if false { ... }`, or in a closure thrown
+/// away with `_ = func() { ... }`.
+/// shortcut: only these two shapes, a condition that is never true at run time (`if os.Getenv("X") == "never"`) isn't seen, see brain/maps/blind-spots.md
+fn never_runs(mut node: Node, source: &str) -> bool {
+    while let Some(parent) = node.parent() {
+        match parent.kind() {
+            "if_statement"
+                if parent.child_by_field_name("consequence") == Some(node)
+                    && parent
+                        .child_by_field_name("condition")
+                        .is_some_and(|c| c.kind() == "false") =>
+            {
+                return true;
+            }
+            "func_literal" => {
+                let discarded = parent
+                    .parent()
+                    .filter(|p| p.kind() == "expression_list")
+                    .and_then(|p| p.parent())
+                    .filter(|p| p.kind() == "assignment_statement")
+                    .and_then(|a| a.child_by_field_name("left"))
+                    .is_some_and(|left| &source[left.byte_range()] == "_");
+                if discarded {
+                    return true;
+                }
+            }
+            "function_declaration" | "method_declaration" => return false,
+            _ => {}
+        }
+        node = parent;
+    }
+    false
 }
 
 /// Whether a node sits in a func literal (a closure), which may never be called.

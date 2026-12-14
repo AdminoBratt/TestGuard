@@ -33,6 +33,12 @@ test instead of fixing the code.
   helper methods), skips made unconditional, `os.Exit(0)` or `return` before `m.Run()`, an
   Example's deleted `// Output:`, skip helpers in other files of the folder (`check` now reads
   the unchanged test files next door), and the `_linux` vs `//go:build linux` false block.
+- The reviewer found five more cheats and one false block; fixed in the same PR: handles
+  declared with `var`, handles through `testing.TB(t)` or `(t)`, skips taken as method values,
+  `m.Run()` under `if false` or in a thrown-away closure, and the false block on a `return`
+  after `m.Run()`. Two TestMain variants have only trade-off fixes and are logged on
+  [[blind-spots]]. Fixtures: `skip-through-other-handle-forms`, `test-main-run-never-reached`,
+  honest `honest-test-main-shapes`.
 - Queries are compiled once per run (`LazyLock`): 82 ms down to 35 ms on a two-file change.
 - Fixtures added for each: `renamed-test-handle`, `testify-alias-and-object`, `testify-suite`,
   `suite-helper-method`, `dot-import-copy-and-example`, `skip-helper-in-other-file`,
