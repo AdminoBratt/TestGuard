@@ -38,8 +38,8 @@ Read this first in every session. It is the shortcut to the full picture.
   (`Cleanup: ...`).
 - Every new rule gets fixtures: `tests/fixtures/<case>/{before,after,expected.txt}`.
 - **Update the vault in the same PR as the code**, using the obsidian skills
-  (`obsidian:obsidian-markdown`) and claude-obsidian, whose workspace config is
-  `.claude-obsidian.json` (relative path to `brain/`):
+  (`obsidian:obsidian-markdown` and friends, from obsidianmd/obsidian-skills) and the
+  `/brain-*` commands:
   - a new ADR in `brain/decisions/` for each architecture choice, including why a Rust
     construct was chosen, with an "In an interview" section;
   - a page in `brain/cheating-diffs/` for each real cheating case, plus its fixture;
@@ -116,13 +116,6 @@ share a **dataset**, evaluate it and write a dataset card in `brain/sources/data
 verdict, and tell them the verdict and why (judge it by the questions at the top of that
 catalog). Raw data stays in the project's data folder, never in the brain or on GitHub. If you
 learn a lasting fact about the project, put it in the brain, not only in chat.
-
-## Design pipeline (interface work)
-
-Any interface or design work follows [docs/DESIGN_PIPELINE.md](docs/DESIGN_PIPELINE.md): the
-owner's 21st.dev picks set the look, Astryx gives the components, hairline the icons, Hallmark
-and unslop check the result, ponytail keeps it small. The plugins are switched on in
-`.claude/settings.json`. Don't pick the look for the owner.
 
 ## Pull requests
 
