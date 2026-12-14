@@ -26,6 +26,8 @@ pub fn is_test_file(path: &str) -> bool {
 }
 
 /// Runs every rule over a set of changed files. Findings come in input order.
+/// Unchanged test files from the same folders may be included (same text on both sides):
+/// they hold helpers and suite types the changed files use.
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut before = Vec::new();
@@ -35,41 +37,45 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
         let new = parse_version(&file.path, file.after.as_deref(), "changed", &mut findings);
         // If either side won't parse, that file is already blocked; comparing half of it
         // would only add noise like "every test was deleted".
-        if let (Some(old), Some(new)) = (old, new) {
+        if let (Ok(old), Ok(new)) = (old, new) {
             before.extend(old);
             after.extend(new);
         }
     }
+    let (before, after) = (tests_in(&before), tests_in(&after));
     findings.extend(rules::deleted_tests(&before, &after));
     findings.extend(rules::dropped_assertions(&before, &after));
+    findings.extend(rules::added_skips(&before, &after));
+    findings.extend(rules::test_main_never_runs(&before, &after));
     findings
 }
 
-/// The tests in one version of a file (none if the file doesn't exist on that side),
-/// or `None` plus a blocking finding if it won't parse.
+/// One version of a test file, parsed.
+struct Parsed {
+    path: String,
+    build: String,
+    build_key: String,
+    file: parse::GoFile,
+}
+
+/// One version of a file (`None` if it doesn't exist on that side), or `Err` plus a
+/// blocking finding if it won't parse.
 fn parse_version(
     path: &str,
     source: Option<&str>,
     version: &str,
     findings: &mut Vec<Finding>,
-) -> Option<Vec<rules::Test>> {
+) -> Result<Option<Parsed>, ()> {
     let Some(source) = source else {
-        return Some(Vec::new());
+        return Ok(None);
     };
-    let build = parse::build_constraints(path, source);
-    match parse::go_tests(source) {
-        Ok(found) => Some(
-            found
-                .into_iter()
-                .map(|t| rules::Test {
-                    path: path.to_string(),
-                    build: build.clone(),
-                    name: t.name,
-                    body: t.body,
-                    assertions: t.assertions,
-                })
-                .collect(),
-        ),
+    match parse::go_file(source) {
+        Ok(file) => Ok(Some(Parsed {
+            path: path.to_string(),
+            build: parse::build_constraints(path, source),
+            build_key: parse::build_key(path, source),
+            file,
+        })),
         Err(e) => {
             findings.push(Finding {
                 path: path.to_string(),
@@ -78,9 +84,48 @@ fn parse_version(
                      which tests changed and blocks. Fix the syntax so the file parses."
                 ),
             });
-            None
+            Err(())
         }
     }
+}
+
+/// The tests in one side's parsed files. Which funcs skip and which types are suites depends
+/// on the whole package (every test file in the folder), so that is settled here.
+fn tests_in(files: &[Parsed]) -> Vec<rules::Test> {
+    let mut tests = Vec::new();
+    for file in files {
+        let package: Vec<&parse::GoFile> = files
+            .iter()
+            .filter(|f| rules::package(&f.path) == rules::package(&file.path))
+            .map(|f| &f.file)
+            .collect();
+        let helpers = parse::skip_helpers(&package);
+        let suites: Vec<&String> = package.iter().flat_map(|f| &f.suites).collect();
+        for t in &file.file.tests {
+            if t.suite.as_ref().is_some_and(|s| !suites.contains(&s)) {
+                continue;
+            }
+            // Calls to funcs that skip, each marked whether it's behind a condition.
+            let helper_skips: Vec<bool> = t
+                .helper_calls
+                .iter()
+                .filter(|(callee, _)| helpers.contains(callee))
+                .map(|(_, hard)| *hard)
+                .collect();
+            tests.push(rules::Test {
+                path: file.path.clone(),
+                build: file.build.clone(),
+                build_key: file.build_key.clone(),
+                name: t.name.clone(),
+                body: t.body.clone(),
+                assertions: t.assertions,
+                skips: t.skips + helper_skips.len(),
+                hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
+                reaches_run: t.reaches_run,
+            });
+        }
+    }
+    tests
 }
 
 /// The findings as plain text, one per line. Empty when there are none.

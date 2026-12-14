@@ -50,9 +50,10 @@ fixture guards against.
 
 ## Consequences
 
-- A test whose parameter is named something else (`func TestX(tt *testing.T)`), an aliased
-  testify import, or a helper like `checkRefund(t, got)` isn't counted. Marked as a
-  `shortcut:` in the query file; the M2 dataset will show how often that misses.
+- A test whose parameter is named something else (`func TestX(tt *testing.T)`) or an aliased
+  testify import wasn't counted at first; both are since [[0011-new-skip-rule]], which also
+  replaced the fixed receiver names with real test handles. A helper like
+  `checkRefund(t, got)` still isn't counted; why is on [[blind-spots]].
 - `assert.New(t)` counts as an assertion. Harmless: it is on both sides of the diff.
 - Replacing a strong check with a weak one at the same count passes. Expected-value changes
   are M4.

@@ -1,0 +1,2 @@
+store/store_test.go: test `DBSuite.TestPing` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+store/store_test.go: test `DBSuite.TestSave` gained skips (0 before, 1 now), so it may no longer run. A skip is a `t.Skip` call, a helper that skips, or a `return` that cuts the test short. Remove it and fix the code instead. If the change is intended, a human must approve it.

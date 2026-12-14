@@ -52,8 +52,8 @@ fuzzier (similar bodies) would need a threshold, which is a guess.
 
 - A rename plus a small edit blocks until a human approves (M3). The M2 dataset will show
   how often that bites.
-- testify suite methods (`func (s *Suite) TestX`) aren't seen yet; marked as a `shortcut:`
-  in the query file.
+- testify suite methods (`func (s *Suite) TestX`) weren't seen at first; they are since
+  [[0011-new-skip-rule]]. The live list of gaps is [[blind-spots]].
 - A test file whose base version doesn't parse also blocks, even though the agent can't fix
   the base. Rare, and a human should look anyway.
 

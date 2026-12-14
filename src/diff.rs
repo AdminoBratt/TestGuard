@@ -1,6 +1,7 @@
 //! Asks git which test files changed since the base branch, and reads both versions.
 //! Every failure is an `Err`, never a silently skipped file (ADR 0001).
 
+use crate::rules::package;
 use crate::{ChangedFile, is_test_file};
 use std::path::Path;
 use std::process::Command;
@@ -70,6 +71,39 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
             before: None,
             after: Some(read(root, path)?),
         });
+    }
+    // The other test files in the same folders, unchanged: they can hold the helpers and
+    // suite types the changed files use.
+    let mut dirs: Vec<String> = files.iter().map(|f| package(&f.path).to_string()).collect();
+    dirs.sort();
+    dirs.dedup();
+    for dir in dirs {
+        let entries = match std::fs::read_dir(root.join(&dir)) {
+            Ok(entries) => entries,
+            // The whole folder was deleted: no siblings, and the deletions are already listed.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("could not list {dir}/: {e}")),
+        };
+        for entry in entries {
+            let name = entry
+                .map_err(|e| format!("could not list {dir}/: {e}"))?
+                .file_name()
+                .to_string_lossy()
+                .to_string();
+            let path = if dir.is_empty() {
+                name
+            } else {
+                format!("{dir}/{name}")
+            };
+            if is_test_file(&path) && !files.iter().any(|f| f.path == path) {
+                let text = read(root, &path)?;
+                files.push(ChangedFile {
+                    path,
+                    before: Some(text.clone()),
+                    after: Some(text),
+                });
+            }
+        }
     }
     Ok(files)
 }

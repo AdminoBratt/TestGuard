@@ -1,0 +1,1 @@
+fs/link_test.go: test `TestSymlink` now skips unconditionally (a skip that was behind a condition always runs now), so it no longer runs. Put the condition back and fix the code instead. If the change is intended, a human must approve it.

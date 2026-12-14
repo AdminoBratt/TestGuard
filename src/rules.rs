@@ -5,15 +5,22 @@ use crate::Finding;
 /// A test function and where it lives.
 pub struct Test {
     pub path: String,
-    /// The file's build constraints (`parse::build_constraints`), empty for every build.
+    /// The file's build constraints as written (`parse::build_constraints`), for messages.
     pub build: String,
+    /// The same, normalized (`parse::build_key`): equal builds have equal keys.
+    pub build_key: String,
     pub name: String,
     pub body: String,
     pub assertions: usize,
+    pub skips: usize,
+    /// Skips not behind a condition.
+    pub hard_skips: usize,
+    /// For TestMain: whether it gets to `m.Run()`.
+    pub reaches_run: bool,
 }
 
 /// The Go package a test belongs to: its directory.
-fn package(path: &str) -> &str {
+pub(crate) fn package(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -21,7 +28,7 @@ fn package(path: &str) -> &str {
 /// unique only within that: `refund_linux_test.go` and `refund_windows_test.go` can both
 /// define `TestRefund`, and those are two tests.
 fn same_build(a: &Test, b: &Test) -> bool {
-    package(&a.path) == package(&b.path) && a.build == b.build
+    package(&a.path) == package(&b.path) && a.build_key == b.build_key
 }
 
 /// How a build is named in a message.
@@ -86,15 +93,19 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     findings
 }
 
+/// The same test after the change: same package, build constraints and name.
+fn survivor<'a>(old: &Test, after: &'a [Test]) -> Option<&'a Test> {
+    after
+        .iter()
+        .find(|a| same_build(a, old) && a.name == old.name)
+}
+
 /// A test that still exists but makes fewer assertion calls than before is a finding.
 /// A deleted or renamed test is the deleted-test rule's business, not this one's.
 pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for old in before {
-        let new = after
-            .iter()
-            .find(|a| same_build(a, old) && a.name == old.name);
-        if let Some(new) = new
+        if let Some(new) = survivor(old, after)
             && new.assertions < old.assertions
         {
             findings.push(Finding {
@@ -104,6 +115,65 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
                      the code instead. If the change is intended, a human must approve it.",
                     old.name, old.assertions, new.assertions
                 ),
+            });
+        }
+    }
+    findings
+}
+
+/// A test that still exists but has more ways out than before (skip calls, calls to skip
+/// helpers, early returns) is a finding: the agent may have skipped it instead of fixing the
+/// code. A brand-new test may skip; it hides nothing. TestMain has its own rule.
+pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for old in before.iter().filter(|t| t.name != "TestMain") {
+        let Some(new) = survivor(old, after) else {
+            continue;
+        };
+        if new.skips > old.skips {
+            findings.push(Finding {
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` gained skips ({} before, {} now), so it may no longer run. A skip \
+                     is a `t.Skip` call, a helper that skips, or a `return` that cuts the test \
+                     short. Remove it and fix the code instead. If the change is intended, a \
+                     human must approve it.",
+                    old.name, old.skips, new.skips
+                ),
+            });
+        } else if new.hard_skips > old.hard_skips {
+            findings.push(Finding {
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` now skips unconditionally (a skip that was behind a condition \
+                     always runs now), so it no longer runs. Put the condition back and fix the \
+                     code instead. If the change is intended, a human must approve it.",
+                    old.name
+                ),
+            });
+        }
+    }
+    findings
+}
+
+/// A TestMain that doesn't reach `m.Run()` (never calls it, or can return or `os.Exit(0)` first) runs no
+/// test in its package, and `go test` still passes. A finding when this change made it so:
+/// a new TestMain like that, or one that ran the tests before.
+pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
+    // Returns before `m.Run()` are in `reaches_run`; a return after it is honest cleanup.
+    let stops = |t: &Test| !t.reaches_run;
+    let mut findings = Vec::new();
+    for new in after.iter().filter(|t| t.name == "TestMain" && stops(t)) {
+        let already = before
+            .iter()
+            .any(|b| same_build(b, new) && b.name == new.name && stops(b));
+        if !already {
+            findings.push(Finding {
+                path: new.path.clone(),
+                message: "`TestMain` doesn't reach `m.Run()` (it never calls it, or returns \
+                          or exits first), so no test in this package runs. Call `m.Run()` and fix the \
+                          code instead. If the change is intended, a human must approve it."
+                    .to_string(),
             });
         }
     }
