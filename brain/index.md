@@ -47,7 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
-- [[2026-12-14-m1-rules-session]]: the day's session: PRs 3-7, the blind-spot rule, review and auto-merge
+- [[2026-12-14-m1-rules-session]]: the day's session: PRs 3-7, the blind-spot rule, the reviewer session that merges
 - [[2026-12-14-cross-package-helpers]]: skip helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: M1, the new-skip rule
 - [[2026-12-14-tests-per-build]]: same-named tests in different builds checked separately

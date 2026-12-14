@@ -13,7 +13,7 @@ status: seed
 ## Goal
 
 The day's work session as a whole: finish M0 and build M1's test-weakening rules for Go,
-ticket by ticket, each through the builder, reviewer and auto-merge flow.
+ticket by ticket, each through a review before it merges.
 
 ## What was done
 
@@ -27,10 +27,10 @@ ticket by ticket, each through the builder, reviewer and auto-merge flow.
   build labels compared as builds ([[2026-12-14-new-skip-rule]]).
 - PR 7: skip helpers followed across the module through go.mod
   ([[2026-12-14-cross-package-helpers]]).
-- Every PR went through the same flow: the builder opens it, a separate reviewer session
-  reviews it (PRs 6 and 7 each came back with blind spots, fixed in the same PR), and GitHub
-  merges it automatically once the review is clean and CI is green. I reviewed and merged
-  nothing myself.
+- PRs 3-5 were reviewed and merged by hand. From PR 6 on, a separate reviewer session reviews
+  each PR, has its blind spots fixed in the same PR (PRs 6 and 7 each came back once), and
+  squash-merges it when the review is clean and CI is green. GitHub's auto-merge can't be
+  turned on for a PR that is already mergeable, so the reviewer merges directly.
 
 ## Decisions (and why)
 
@@ -38,6 +38,8 @@ ticket by ticket, each through the builder, reviewer and auto-merge flow.
   on [[blind-spots]] the moment it's found; fix it in the same PR when the fix opens no new
   blind spot or false block; otherwise write the fix and its trade-off there. Gaps get closed
   while the context is fresh instead of parked for later.
+- From PR 6 on, a reviewer session reviews and merges, not me; it squash-merges directly when
+  the PR is already mergeable, since GitHub won't turn on auto-merge then.
 - A blind spot is a weakening change that passes with no finding; a false block is an honest
   change that gets blocked. Fixes are judged against both.
 

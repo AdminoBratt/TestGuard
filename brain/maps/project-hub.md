@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-14: From PR 6 on, a reviewer session reviews and merges each PR; it squash-merges
+  directly when the PR is already mergeable, since GitHub won't turn on auto-merge then
+  ([[2026-12-14-m1-rules-session]])
 - 2026-12-14: Skip helpers are followed across the module through go.mod, only through files
   that import `"testing"`; other modules aren't read ([[0012-follow-helpers-across-the-module]])
   ([[2026-12-14-cross-package-helpers]])
@@ -92,7 +95,7 @@ in `decisions/`.
 
 ## Logs
 
-- [[2026-12-14-m1-rules-session]]: the day's session: PRs 3-7, the blind-spot rule, review and auto-merge
+- [[2026-12-14-m1-rules-session]]: the day's session: PRs 3-7, the blind-spot rule, the reviewer session that merges
 - [[2026-12-14-cross-package-helpers]]: skip helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: M1, the new-skip rule
 - [[2026-12-14-tests-per-build]]: same-named tests in different builds checked separately
