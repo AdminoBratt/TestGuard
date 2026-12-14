@@ -1,11 +1,12 @@
 ; A call to a helper that testguard follows to see whether it skips its caller: a func by
-; its plain name, `needsDB(t)`, or a method on a suite test's receiver, `s.needsDB()`
-; (parse.rs checks @suite). The helper must be in a test file of the same package.
-; shortcut: helpers in other packages or in non-test files aren't followed, see brain/maps/blind-spots.md
+; its plain name, `needsDB(t)`, or a qualified one, `s.needsDB()` on a suite receiver or
+; `testutil.NeedsDocker(t)` through an import. Helpers are followed through every Go file
+; of the package, and into packages of the same module (found through go.mod).
+; shortcut: packages from other modules (dependencies, `replace` targets) aren't read, see brain/maps/blind-spots.md
 (call_expression
   function: (identifier) @name) @call
 
 (call_expression
   function: (selector_expression
-    operand: (identifier) @suite
+    operand: (identifier) @qualifier
     field: (field_identifier) @name)) @call

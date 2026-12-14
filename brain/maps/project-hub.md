@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-14: Skip helpers are followed across the module through go.mod, only through files
+  that import `"testing"`; other modules aren't read ([[0012-follow-helpers-across-the-module]])
+  ([[2026-12-14-cross-package-helpers]])
 - 2026-12-14: Blind spots are logged on [[blind-spots]] as soon as they're found, and fixed in
   the same PR when a fix opens no new blind spot or false block; a fix with a trade-off is
   written there instead ([[2026-12-14-new-skip-rule]])
@@ -89,6 +92,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-14-cross-package-helpers]]: skip helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: M1, the new-skip rule
 - [[2026-12-14-tests-per-build]]: same-named tests in different builds checked separately
 - [[2026-12-14-assertion-drop-rule]]: M1 ticket 1, the assertion-drop rule

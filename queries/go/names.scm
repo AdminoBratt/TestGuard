@@ -72,3 +72,15 @@
   receiver: (parameter_list
     (parameter_declaration
       name: (identifier) @receiver)))
+
+; The file's package name, and its imports (with the name they're given, if any). They let
+; testguard follow `testutil.NeedsDocker(t)` into the testutil folder.
+(package_clause (package_identifier) @package)
+
+(import_spec
+  name: (package_identifier) @import_name
+  path: (interpreted_string_literal) @import_path)
+
+(import_spec
+  !name
+  path: (interpreted_string_literal) @import_path)

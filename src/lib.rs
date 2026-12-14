@@ -2,12 +2,16 @@
 //!
 //! `check` and the modules it calls are pure (ADR 0004); `diff` and `main.rs` do the I/O.
 
+use std::collections::HashSet;
+
 pub mod diff;
 mod parse;
 mod rules;
 
-/// One changed file: its path from the repo root and its text before and after.
-/// `None` means the file did not exist on that side.
+/// One file the checks read: its path from the repo root and its text before and after.
+/// `None` means the file did not exist on that side. Besides changed test files this holds
+/// context, changed or not: the other Go files of their packages, the packages they import
+/// from the same module, and the `go.mod` files that say where those packages are.
 pub struct ChangedFile {
     pub path: String,
     pub before: Option<String>,
@@ -25,14 +29,22 @@ pub fn is_test_file(path: &str) -> bool {
     path.ends_with("_test.go")
 }
 
-/// Runs every rule over a set of changed files. Findings come in input order.
-/// Unchanged test files from the same folders may be included (same text on both sides):
-/// they hold helpers and suite types the changed files use.
+/// Any Go source file, test or not: where helpers can live.
+pub fn is_go_file(path: &str) -> bool {
+    path.ends_with(".go")
+}
+
+/// A Go module file, which maps import paths to folders.
+pub fn is_go_mod(path: &str) -> bool {
+    path == "go.mod" || path.ends_with("/go.mod")
+}
+
+/// Runs every rule over a set of files (see `ChangedFile`). Findings come in input order.
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut before = Vec::new();
     let mut after = Vec::new();
-    for file in files.iter().filter(|f| is_test_file(&f.path)) {
+    for file in files.iter().filter(|f| is_go_file(&f.path)) {
         let old = parse_version(&file.path, file.before.as_deref(), "base", &mut findings);
         let new = parse_version(&file.path, file.after.as_deref(), "changed", &mut findings);
         // If either side won't parse, that file is already blocked; comparing half of it
@@ -42,7 +54,20 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
             after.extend(new);
         }
     }
-    let (before, after) = (tests_in(&before), tests_in(&after));
+    let modules = |side: fn(&ChangedFile) -> Option<&String>| -> Vec<(String, String)> {
+        files
+            .iter()
+            .filter(|f| is_go_mod(&f.path))
+            .filter_map(|f| {
+                Some((
+                    rules::package(&f.path).to_string(),
+                    parse::module_path(side(f)?)?,
+                ))
+            })
+            .collect()
+    };
+    let before = tests_in(&before, &modules(|f| f.before.as_ref()));
+    let after = tests_in(&after, &modules(|f| f.after.as_ref()));
     findings.extend(rules::deleted_tests(&before, &after));
     findings.extend(rules::dropped_assertions(&before, &after));
     findings.extend(rules::added_skips(&before, &after));
@@ -89,18 +114,18 @@ fn parse_version(
     }
 }
 
-/// The tests in one side's parsed files. Which funcs skip and which types are suites depends
-/// on the whole package (every test file in the folder), so that is settled here.
-fn tests_in(files: &[Parsed]) -> Vec<rules::Test> {
+/// The tests in one side's parsed files. Whether a helper skips and whether a type is a
+/// testify suite depend on other files and packages, so that is settled here.
+fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> {
+    let helpers = skip_helpers(files, modules);
     let mut tests = Vec::new();
-    for file in files {
-        let package: Vec<&parse::GoFile> = files
+    for file in files.iter().filter(|f| is_test_file(&f.path)) {
+        let dir = rules::package(&file.path);
+        let suites: Vec<&String> = files
             .iter()
-            .filter(|f| rules::package(&f.path) == rules::package(&file.path))
-            .map(|f| &f.file)
+            .filter(|f| rules::package(&f.path) == dir)
+            .flat_map(|f| &f.file.suites)
             .collect();
-        let helpers = parse::skip_helpers(&package);
-        let suites: Vec<&String> = package.iter().flat_map(|f| &f.suites).collect();
         for t in &file.file.tests {
             if t.suite.as_ref().is_some_and(|s| !suites.contains(&s)) {
                 continue;
@@ -109,7 +134,9 @@ fn tests_in(files: &[Parsed]) -> Vec<rules::Test> {
             let helper_skips: Vec<bool> = t
                 .helper_calls
                 .iter()
-                .filter(|(callee, _)| helpers.contains(callee))
+                .filter(|(callee, _)| {
+                    resolve(file, callee, files, modules).is_some_and(|h| helpers.contains(&h))
+                })
                 .map(|(_, hard)| *hard)
                 .collect();
             tests.push(rules::Test {
@@ -126,6 +153,62 @@ fn tests_in(files: &[Parsed]) -> Vec<rules::Test> {
         }
     }
     tests
+}
+
+/// Every func that skips whoever calls it, as `folder::name`: it makes a skip call, or calls
+/// another such func, in any package (followed until nothing new turns up).
+fn skip_helpers(files: &[Parsed], modules: &[(String, String)]) -> HashSet<String> {
+    let mut helpers: HashSet<String> = files
+        .iter()
+        .flat_map(|f| {
+            f.file
+                .skippers
+                .iter()
+                .map(|s| key(rules::package(&f.path), s))
+        })
+        .collect();
+    loop {
+        let known = helpers.len();
+        for file in files {
+            for (caller, callee) in &file.file.calls {
+                if resolve(file, callee, files, modules).is_some_and(|h| helpers.contains(&h)) {
+                    helpers.insert(key(rules::package(&file.path), caller));
+                }
+            }
+        }
+        if helpers.len() == known {
+            return helpers;
+        }
+    }
+}
+
+/// A func's name with its folder, so two packages' `setup` funcs stay apart.
+fn key(dir: &str, name: &str) -> String {
+    format!("{dir}::{name}")
+}
+
+/// The `folder::name` a call in `file` reaches: its own folder for a plain call, the imported
+/// package's folder (found through go.mod) for `pkg.Name(...)`. None if it leaves the repo.
+fn resolve(
+    file: &Parsed,
+    callee: &parse::Callee,
+    files: &[Parsed],
+    modules: &[(String, String)],
+) -> Option<String> {
+    let Some(qualifier) = &callee.package else {
+        return Some(key(rules::package(&file.path), &callee.name));
+    };
+    file.file.imports.iter().find_map(|(alias, path)| {
+        let dir = parse::import_dir(path, modules)?;
+        // Without an alias, an import is known by its package clause, not its folder name.
+        let named = match alias {
+            Some(alias) => alias == qualifier,
+            None => files
+                .iter()
+                .any(|f| rules::package(&f.path) == dir && &f.file.package == qualifier),
+        };
+        named.then(|| key(&dir, &callee.name))
+    })
 }
 
 /// The findings as plain text, one per line. Empty when there are none.

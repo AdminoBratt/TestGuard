@@ -142,14 +142,14 @@ session (rule in the repo's `CLAUDE.md`).
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
-| M1 v0.1 Go MVP | In progress: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]], 2026-12-14) built | Protected-file rule, then `hook stop` |
+| M1 v0.1 Go MVP | In progress: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) built | Protected-file rule, then `hook stop` |
 | M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M1, new-skip rule in review.
+**Current focus:** M1, cross-package skip helpers in review; then the protected-file rule.
 
 **Blocked on:** nothing yet. Known blind spots and false blocks: [[blind-spots]].
 

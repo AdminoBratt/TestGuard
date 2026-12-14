@@ -32,7 +32,9 @@ fn repo(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);
     for (path, text) in files {
-        fs::write(dir.join(path), text).unwrap();
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
     }
     git(&dir, &["add", "."]);
     git(
@@ -97,5 +99,67 @@ fn check_reads_helpers_from_unchanged_files_in_the_folder() {
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` gained skips"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_follows_helpers_into_other_packages_of_the_module() {
+    let go_mod = "module example.com/shop\n\ngo 1.24\n";
+    let helper = "package testutil\n\nimport \"testing\"\n\nfunc Setup(t *testing.T) { t.Helper() }\n\n\
+func NeedsDocker(t *testing.T) { t.Skip(\"no docker\") }\n";
+    let test = "package pay\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/testutil\"\n)\n\n\
+func TestRefund(t *testing.T) { testutil.Setup(t); t.Fatal(\"b\") }\n";
+    let dir = repo(
+        "packages",
+        &[
+            ("go.mod", go_mod),
+            ("testutil/testutil.go", helper),
+            ("pay/pay_test.go", test),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let gained = |out: &Output| {
+        out.status.code() == Some(1)
+            && String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` gained skips")
+    };
+
+    // The test now calls a helper from another package that skips.
+    let calls_skipper = test.replace("testutil.Setup(t);", "testutil.NeedsDocker(t);");
+    fs::write(dir.join("pay/pay_test.go"), &calls_skipper).unwrap();
+    assert!(gained(&run(&dir, testguard, &["check"])));
+
+    // Only the helper changed: the test that calls it is found through its import.
+    fs::write(dir.join("pay/pay_test.go"), test).unwrap();
+    let skips = helper.replace("t.Helper() }", "t.Helper(); t.SkipNow() }");
+    fs::write(dir.join("testutil/testutil.go"), skips).unwrap();
+    assert!(gained(&run(&dir, testguard, &["check"])));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_finds_tests_two_packages_away_from_a_changed_helper() {
+    let go_mod = "module example.com/shop\n\ngo 1.24\n";
+    let x = "package x\n\nimport \"testing\"\n\nfunc Setup(t testing.TB) {}\n";
+    let y = "package y\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/x\"\n)\n\n\
+func NeedsDB(t testing.TB) { x.Setup(t) }\n";
+    let z = "package z\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/y\"\n)\n\n\
+func TestA(t *testing.T) { y.NeedsDB(t); t.Fatal(\"a\") }\n";
+    let dir = repo(
+        "chain",
+        &[
+            ("go.mod", go_mod),
+            ("x/x.go", x),
+            ("y/y.go", y),
+            ("z/z_test.go", z),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    // Only x changed; z's test reaches it through y.
+    let skips = x.replace("t testing.TB) {}", "t testing.TB) { t.Skip(\"nope\") }");
+    fs::write(dir.join("x/x.go"), skips).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestA` gained skips"));
     fs::remove_dir_all(&dir).unwrap();
 }

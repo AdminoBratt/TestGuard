@@ -17,15 +17,28 @@ const GO_CALLS: &str = include_str!("../queries/go/calls.scm");
 /// What TestMain does before running the tests.
 const GO_MAIN: &str = include_str!("../queries/go/main.scm");
 
-/// What one Go test file holds, as far as the rules care.
+/// What one Go file holds, as far as the rules care.
 pub struct GoFile {
+    /// The name in its `package` clause.
+    pub package: String,
+    /// Its imports: (the name it's given, if any, like `tu` in `tu "x/testutil"`; the path).
+    pub imports: Vec<(Option<String>, String)>,
     pub tests: Vec<TestFn>,
-    /// Top-level funcs that make a skip call themselves.
+    /// Funcs and methods that make a skip call themselves.
     pub skippers: Vec<String>,
     /// Every helper call in a func or method: (the one it sits in, the one it calls).
-    pub calls: Vec<(String, String)>,
+    pub calls: Vec<(String, Callee)>,
     /// Struct types that embed testify's `suite.Suite`.
     pub suites: Vec<String>,
+}
+
+/// A func a helper call reaches: `needsDB(t)` or `s.needsDB()` in the same package
+/// (`package` is None), or `testutil.NeedsDocker(t)` through an import (`package` is the
+/// name before the dot).
+#[derive(Clone)]
+pub struct Callee {
+    pub package: Option<String>,
+    pub name: String,
 }
 
 /// One test function found in a file.
@@ -43,8 +56,8 @@ pub struct TestFn {
     /// How many of those aren't behind an `if`, loop or switch.
     pub hard_skips: usize,
     /// Helper calls that aren't skips by themselves: (callee, not behind a condition).
-    /// Whether a callee skips depends on the whole package, so the caller decides.
-    pub helper_calls: Vec<(String, bool)>,
+    /// Whether a callee skips depends on other files and packages, so the caller decides.
+    pub helper_calls: Vec<(Callee, bool)>,
     /// For TestMain: whether it gets to `m.Run()` (calls it, with no return or `os.Exit(0)`
     /// before). True for every other test.
     pub reaches_run: bool,
@@ -98,15 +111,30 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
     let text = |node: Node| source[node.byte_range()].to_string();
 
     let found_tests = matches(&q.tests, root, source);
-    let names = names(&matches(&q.names, root, source), source);
+    let found_names = matches(&q.names, root, source);
+    let names = names(&found_names, source);
+    let captured = |capture: &str| -> Vec<String> {
+        found_names
+            .iter()
+            .filter_map(|m| m.get(capture).map(|n| text(*n)))
+            .collect()
+    };
     let mut file = GoFile {
+        package: captured("package").into_iter().next().unwrap_or_default(),
+        imports: found_names
+            .iter()
+            .filter_map(|m| {
+                let path = text(*m.get("import_path")?);
+                Some((
+                    m.get("import_name").map(|n| text(*n)),
+                    path.trim_matches('"').to_string(),
+                ))
+            })
+            .collect(),
         tests: Vec::new(),
         skippers: Vec::new(),
         calls: Vec::new(),
-        suites: matches(&q.names, root, source)
-            .iter()
-            .filter_map(|m| m.get("suite_type").map(|n| text(*n)))
-            .collect(),
+        suites: captured("suite_type"),
     };
 
     // Skips anywhere in the file, as node ids, so a call matched two ways counts once.
@@ -124,11 +152,22 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
         .flat_map(|m| m.get("skip").or(m.get("return")))
         .map(|n| (n.id(), *n))
         .collect();
-    // Helper calls, as (call, the name it calls).
-    let calls: Vec<(Node, String)> = matches(&q.calls, root, source)
+    // Helper calls, as (call, what it calls). A method on a suite receiver stays in the package.
+    let calls: Vec<(Node, Callee)> = matches(&q.calls, root, source)
         .iter()
-        .filter(|m| names.real(m, source))
-        .map(|m| (m["call"], text(m["name"])))
+        .map(|m| {
+            let package = m
+                .get("qualifier")
+                .map(|n| text(*n))
+                .filter(|q| !names.suites.contains(q));
+            (
+                m["call"],
+                Callee {
+                    package,
+                    name: text(m["name"]),
+                },
+            )
+        })
         .collect();
     for (call, callee) in &calls {
         if let Some(func) = enclosing_function(*call, source) {
@@ -337,24 +376,57 @@ fn in_closure(mut node: Node) -> bool {
     false
 }
 
-/// The funcs in a package that skip whoever calls them: they make a skip call, or call
-/// another func that does (followed until nothing new turns up).
-pub fn skip_helpers(files: &[&GoFile]) -> HashSet<String> {
-    let mut helpers: HashSet<String> = files
+/// The module path a `go.mod` declares (`module example.com/shop`), if any.
+pub fn module_path(go_mod: &str) -> Option<String> {
+    go_mod.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("module")?;
+        let path = rest.split("//").next()?.trim().trim_matches('"');
+        (!path.is_empty() && rest.starts_with([' ', '\t'])).then(|| path.to_string())
+    })
+}
+
+/// The import path of a folder, from the modules found (folder of the go.mod, module
+/// path): the reverse of `import_dir`. The innermost module wins.
+pub fn dir_import_path(dir: &str, modules: &[(String, String)]) -> Option<String> {
+    modules
         .iter()
-        .flat_map(|f| f.skippers.iter().cloned())
-        .collect();
-    loop {
-        let known = helpers.len();
-        for (caller, callee) in files.iter().flat_map(|f| &f.calls) {
-            if helpers.contains(callee) {
-                helpers.insert(caller.clone());
-            }
-        }
-        if helpers.len() == known {
-            return helpers;
-        }
-    }
+        .filter_map(|(root, module)| {
+            let rest = if root.is_empty() {
+                dir
+            } else if dir == root {
+                ""
+            } else {
+                dir.strip_prefix(root.as_str())?.strip_prefix('/')?
+            };
+            let path = if rest.is_empty() {
+                module.clone()
+            } else {
+                format!("{module}/{rest}")
+            };
+            Some((root.len(), path))
+        })
+        .max()
+        .map(|(_, path)| path)
+}
+
+/// The folder an import path points to inside this repo, from the modules found
+/// (folder of the go.mod, module path). None for an import from outside these modules.
+/// The longest matching module path wins, so a nested module beats its parent.
+pub fn import_dir(path: &str, modules: &[(String, String)]) -> Option<String> {
+    modules
+        .iter()
+        .filter_map(|(root, module)| {
+            let rest = path.strip_prefix(module.as_str())?;
+            let dir = match rest.strip_prefix('/') {
+                _ if rest.is_empty() => root.clone(),
+                Some(rest) if root.is_empty() => rest.to_string(),
+                Some(rest) => format!("{root}/{rest}"),
+                None => return None,
+            };
+            Some((module.len(), dir))
+        })
+        .max()
+        .map(|(_, dir)| dir)
 }
 
 /// Every GOOS and GOARCH a file name suffix can select (from Go's `go/build/syslist.go`).
@@ -498,7 +570,36 @@ pub fn build_key(path: &str, source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_constraints, build_key};
+    use super::{build_constraints, build_key, dir_import_path, import_dir, module_path};
+
+    #[test]
+    fn imports_map_to_folders_through_go_mod() {
+        assert_eq!(
+            module_path("// x\nmodule example.com/shop // the shop\n\ngo 1.24\n"),
+            Some("example.com/shop".to_string())
+        );
+        assert_eq!(module_path("modules x\n"), None);
+        let modules = vec![
+            (String::new(), "example.com/shop".to_string()),
+            ("tools".to_string(), "example.com/shop/tools".to_string()),
+        ];
+        let dir = |p: &str| import_dir(p, &modules);
+        assert_eq!(dir("example.com/shop"), Some(String::new()));
+        assert_eq!(
+            dir("example.com/shop/testutil"),
+            Some("testutil".to_string())
+        );
+        assert_eq!(
+            dir("example.com/shop/tools/lint"),
+            Some("tools/lint".to_string())
+        );
+        assert_eq!(dir("example.com/shopping"), None);
+        assert_eq!(dir("github.com/stretchr/testify/assert"), None);
+        for folder in ["", "testutil", "tools/lint"] {
+            let path = dir_import_path(folder, &modules).unwrap();
+            assert_eq!(dir(&path), Some(folder.to_string()));
+        }
+    }
 
     #[test]
     fn build_keys_match_equal_builds() {
