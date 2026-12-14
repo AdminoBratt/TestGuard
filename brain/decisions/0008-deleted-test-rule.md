@@ -22,7 +22,8 @@ from a rename or a move, and what to do with a file that won't parse.
   the next letter isn't lowercase (the names `go test` runs). The pattern lives in
   `queries/go/tests.scm` ([[0003-tree-sitter-queries-in-scm]]).
 - **A test's identity** is its package (the folder) plus its name, so moving a test to another
-  file in the same folder is not a deletion.
+  file in the same folder is not a deletion. Build constraints were added to the identity
+  later ([[0010-tests-per-build]]).
 - **A rename is allowed only if the body is byte-for-byte the same.** Each new test can excuse
   one missing test. A rename that also changes the body is reported as a deletion: the
   checks inside it may be weaker, and a human must look.

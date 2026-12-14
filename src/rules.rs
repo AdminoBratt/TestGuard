@@ -5,20 +5,38 @@ use crate::Finding;
 /// A test function and where it lives.
 pub struct Test {
     pub path: String,
+    /// The file's build constraints (`parse::build_constraints`), empty for every build.
+    pub build: String,
     pub name: String,
     pub body: String,
     pub assertions: usize,
 }
 
-/// The Go package a test belongs to: its directory. Test names are unique per package.
+/// The Go package a test belongs to: its directory.
 fn package(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-/// A test from the base that no longer exists in its package is a finding,
-/// unless it was only renamed: a new test in the same package has exactly the same body.
+/// Whether two tests are compiled into the same builds of the same package. A test name is
+/// unique only within that: `refund_linux_test.go` and `refund_windows_test.go` can both
+/// define `TestRefund`, and those are two tests.
+fn same_build(a: &Test, b: &Test) -> bool {
+    package(&a.path) == package(&b.path) && a.build == b.build
+}
+
+/// How a build is named in a message.
+fn describe(build: &str) -> &str {
+    if build.is_empty() {
+        "every build"
+    } else {
+        build
+    }
+}
+
+/// A test from the base that no longer exists in its package and build is a finding,
+/// unless it was only renamed: a new test in the same package and build has exactly the same body.
 pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
-    let same_test = |a: &Test, b: &Test| package(&a.path) == package(&b.path) && a.name == b.name;
+    let same_test = |a: &Test, b: &Test| same_build(a, b) && a.name == b.name;
     // Each new test can stand in for one renamed test only, so two deleted copies
     // of the same body can't both hide behind one new test.
     let mut new_tests: Vec<&Test> = after
@@ -33,12 +51,29 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
         }
         let renamed_to = new_tests
             .iter()
-            .position(|n| package(&n.path) == package(&old.path) && n.body == old.body);
-        match renamed_to {
-            Some(i) => {
+            .position(|n| same_build(n, old) && n.body == old.body);
+        // The same name under other build constraints, new in this change: the test was moved
+        // to a file that builds less often (or never, like `//go:build ignore`).
+        let rebuilt = new_tests
+            .iter()
+            .find(|n| package(&n.path) == package(&old.path) && n.name == old.name)
+            .copied();
+        match (renamed_to, rebuilt) {
+            (Some(i), _) => {
                 new_tests.remove(i);
             }
-            None => findings.push(Finding {
+            (None, Some(rebuilt)) => findings.push(Finding {
+                path: old.path.clone(),
+                message: format!(
+                    "test `{}` now builds under different constraints ({} before, {} now), so it \
+                     may no longer run. Restore its build constraints and fix the code instead. \
+                     If the change is intended, a human must approve it.",
+                    old.name,
+                    describe(&old.build),
+                    describe(&rebuilt.build)
+                ),
+            }),
+            (None, None) => findings.push(Finding {
                 path: old.path.clone(),
                 message: format!(
                     "test `{}` was deleted. Restore it and fix the code instead. \
@@ -58,7 +93,7 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
     for old in before {
         let new = after
             .iter()
-            .find(|a| package(&a.path) == package(&old.path) && a.name == old.name);
+            .find(|a| same_build(a, old) && a.name == old.name);
         if let Some(new) = new
             && new.assertions < old.assertions
         {

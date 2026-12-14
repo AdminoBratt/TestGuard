@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M1. M0 is done; the assertion-drop rule is in review. Status checked 2026-12-14.
+**Current focus:** M1. M0 is done; the assertion-drop rule is merged and the same-name-per-build fix is in review. Status checked 2026-12-14.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,8 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-14: A test is package + build constraints + name, so same-named tests for Linux and
+  Windows are checked separately ([[0010-tests-per-build]]) ([[2026-12-14-tests-per-build]])
 - 2026-12-14: An assertion is a failure call on `t`/`b`/`f`/`tb` or a testify call, counted
   per test with subtests; a drop is a finding ([[0009-assertion-drop-rule]])
   ([[2026-12-14-assertion-drop-rule]])
@@ -79,6 +81,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-14-tests-per-build]]: same-named tests in different builds checked separately
 - [[2026-12-14-assertion-drop-rule]]: M1 ticket 1, the assertion-drop rule
 - [[2026-12-14-fixture-harness-deleted-test]]: ticket 1, the fixture harness and the deleted-test rule
 - [[2026-12-14-set-up-project]]: the project set up from the vision
