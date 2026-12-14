@@ -37,6 +37,9 @@ works here, and a roadmap worked backward from the finished product.
 - **claude-obsidian adopted on `brain/`** after I reviewed the dry run: it added 13 files and
   changed none. Its bookkeeping pages use their own schema, so the brain checker skips pages of
   `type: meta` or `overview`.
+- **Every Claude session pulls first.** A SessionStart hook in `.claude/settings.json` runs
+  `git pull --ff-only`, so a session on any PC starts from the latest brain. `--ff-only`
+  refuses rather than merging or overwriting, and a failed pull only prints a warning.
 - **Dataset and baseline (M2) come right after the MVP**, before approvals and the Action,
   so every later rule has a number to beat. This is the one change from my original order.
 - The architecture choices from the vision each got an ADR: [[0001-fail-closed]],
