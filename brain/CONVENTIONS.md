@@ -71,6 +71,11 @@ A replaced ADR stays, with `status: evergreen` and a line at the top linking its
 **Cheating cases** (`cheating-diffs/`) use the sections Source, The diff, What was weakened,
 Rule that catches it, Fixture. Every case has a fixture folder of the same name.
 
+**claude-obsidian** (adopted 2026-12-14) keeps its own bookkeeping in the vault:
+`wiki/hot.md`, `wiki/index.md`, `wiki/log.md`, `wiki/overview.md` (`type: meta` or
+`overview`), `wiki/meta/ledgers/`, `.raw/` and `.claude-obsidian.json`. They follow its schema,
+not this rulebook, and the checker skips them. Don't hand-edit them.
+
 **Inbox** should be emptied regularly: each item becomes a source or wiki page, or is deleted.
 
 ---
