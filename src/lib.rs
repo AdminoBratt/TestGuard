@@ -56,12 +56,14 @@ fn parse_version(
     let Some(source) = source else {
         return Some(Vec::new());
     };
+    let build = parse::build_constraints(path, source);
     match parse::go_tests(source) {
         Ok(found) => Some(
             found
                 .into_iter()
                 .map(|t| rules::Test {
                     path: path.to_string(),
+                    build: build.clone(),
                     name: t.name,
                     body: t.body,
                     assertions: t.assertions,

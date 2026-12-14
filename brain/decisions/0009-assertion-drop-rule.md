@@ -26,8 +26,8 @@ defined, and the definition must stay deterministic.
   - any `assert.*` or `require.*` call (testify).
 - **Count per test, subtests included**: every match inside the test's body, so a check
   removed from a `t.Run` closure still counts against its parent test.
-- **A finding when the count goes down** for a test that exists on both sides (same package
-  and name, as in [[0008-deleted-test-rule]]). Deleted and renamed tests stay the
+- **A finding when the count goes down** for a test that exists on both sides (same package,
+  build constraints and name, [[0010-tests-per-build]]). Deleted and renamed tests stay the
   deleted-test rule's job, so one change never gets two findings.
 - **Counting only, no matching of which assertion went where.** Swapping one assertion for
   another passes here; a changed expected value is M4's rule.

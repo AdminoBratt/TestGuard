@@ -83,8 +83,8 @@ Today, `testguard check [<base>]` (default `main`):
 1. `diff` finds the repo root and the merge base with the base branch, then lists changed and
    untracked `*_test.go` files and reads both versions of each.
 2. `check` parses each version; a file that won't parse becomes a finding and is left out.
-3. The deleted-test rule compares the tests before and after (package + name, identical-body
-   renames allowed, [[0008-deleted-test-rule]]); the assertion-drop rule compares each
+3. The deleted-test rule compares the tests before and after (package + build constraints +
+   name, [[0010-tests-per-build]]; identical-body renames allowed, [[0008-deleted-test-rule]]); the assertion-drop rule compares each
    surviving test's assertion count ([[0009-assertion-drop-rule]]).
 4. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
 
