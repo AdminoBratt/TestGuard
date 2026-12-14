@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M1. M0 is done; the assertion-drop rule and the same-name-per-build fix are merged, and the new-skip rule is in review. Status checked 2026-12-14.
+**Current focus:** M1, the protected-file rule next. M0 is done; the deleted-test, assertion-drop and new-skip rules are merged (PRs 3-7), with every known gap on [[blind-spots]]. Status checked 2026-12-14.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -92,6 +92,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-14-m1-rules-session]]: the day's session: PRs 3-7, the blind-spot rule, review and auto-merge
 - [[2026-12-14-cross-package-helpers]]: skip helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: M1, the new-skip rule
 - [[2026-12-14-tests-per-build]]: same-named tests in different builds checked separately
