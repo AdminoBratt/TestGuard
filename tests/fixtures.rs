@@ -1,7 +1,6 @@
 //! The fixture harness: every folder in tests/fixtures/ is one case.
-//! `before/` and `after/` are the repo on each side of a change; running the checks on the
-//! files that differ, plus the unchanged files in their folders, must print exactly
-//! `expected.txt` (empty when nothing is weakened).
+//! `before/` and `after/` are the repo on each side of a change; running the checks on all
+//! of its files must print exactly `expected.txt` (empty when nothing is weakened).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -30,17 +29,11 @@ fn run_case(case: &Path) -> String {
     let (mut before, mut after) = (BTreeMap::new(), BTreeMap::new());
     read_tree(&case.join("before"), &case.join("before"), &mut before);
     read_tree(&case.join("after"), &case.join("after"), &mut after);
+    // Every file, changed or not: a fixture holds only what the case needs, which is what
+    // `diff::changed_files` reads (the changed tests plus their packages, imports and go.mod).
     let paths: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
-    // Like `diff::changed_files`: the changed files plus the unchanged ones in their folders.
-    let folder = |p: &str| p.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
-    let dirs: BTreeSet<String> = paths
-        .iter()
-        .filter(|p| before.get(**p) != after.get(**p))
-        .map(|p| folder(p))
-        .collect();
     let changed: Vec<ChangedFile> = paths
         .into_iter()
-        .filter(|p| before.get(*p) != after.get(*p) || dirs.contains(&folder(p)))
         .map(|p| ChangedFile {
             path: p.clone(),
             before: before.get(p).cloned(),

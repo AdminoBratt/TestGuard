@@ -26,7 +26,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - Architecture decisions (ADRs) in `decisions/`: [[0001-fail-closed]], [[0002-approvals-outside-the-repo]],
   [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]],
   [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]], [[0009-assertion-drop-rule]], [[0010-tests-per-build]],
-  [[0011-new-skip-rule]]
+  [[0011-new-skip-rule]], [[0012-follow-helpers-across-the-module]]
 - Real cases of agents weakening tests in `cheating-diffs/`: none yet. Each becomes a fixture.
 
 ## Maps by domain
@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-14-cross-package-helpers]]: skip helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: M1, the new-skip rule
 - [[2026-12-14-tests-per-build]]: same-named tests in different builds checked separately
 - [[2026-12-14-assertion-drop-rule]]: M1 ticket 1, the assertion-drop rule

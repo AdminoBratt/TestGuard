@@ -2,7 +2,8 @@
 //! Every failure is an `Err`, never a silently skipped file (ADR 0001).
 
 use crate::rules::package;
-use crate::{ChangedFile, is_test_file};
+use crate::{ChangedFile, is_go_file, is_test_file, parse};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -30,80 +31,203 @@ fn read(root: &Path, path: &str) -> Result<String, String> {
 }
 
 /// The test files that differ between the merge base with `base` and the working tree,
-/// committed or not, including new untracked files.
+/// committed or not, including new untracked files, plus the context `check` needs to follow
+/// helpers (see `ChangedFile`).
 pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     let root = git(Path::new("."), &["rev-parse", "--show-toplevel"])?;
     let root = Path::new(root.trim());
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
     let merge_base = merge_base.trim();
 
+    // Every changed path with git's status letter; untracked files count as added.
     // -z: NUL-separated pairs of status letter and path. --no-renames: a rename is a
     // delete plus an add, and the deleted-test rule decides what counts as a rename.
     let status = git(
         root,
         &["diff", "--name-status", "--no-renames", "-z", merge_base],
     )?;
+    let mut changed = BTreeMap::new();
     let mut fields = status.split('\0').filter(|s| !s.is_empty());
-    let mut files = Vec::new();
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
-        if !is_test_file(path) {
-            continue;
-        }
-        let before = match kind {
-            "A" => None,
-            _ => Some(git(root, &["show", &format!("{merge_base}:{path}")])?),
+        changed.insert(path.to_string(), kind.to_string());
+    }
+    let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    for path in untracked.split('\0').filter(|p| !p.is_empty()) {
+        changed.insert(path.to_string(), "A".to_string());
+    }
+
+    // Both versions of a file: from the merge base and the working tree if it changed,
+    // otherwise the same text on both sides.
+    let load = |path: &str| -> Result<ChangedFile, String> {
+        let show = || git(root, &["show", &format!("{merge_base}:{path}")]);
+        let (before, after) = match changed.get(path).map(String::as_str) {
+            None => {
+                let text = read(root, path)?;
+                (Some(text.clone()), Some(text))
+            }
+            Some("A") => (None, Some(read(root, path)?)),
+            Some("D") => (Some(show()?), None),
+            Some(_) => (Some(show()?), Some(read(root, path)?)),
         };
-        let after = match kind {
-            "D" => None,
-            _ => Some(read(root, path)?),
-        };
-        files.push(ChangedFile {
+        Ok(ChangedFile {
             path: path.to_string(),
             before,
             after,
-        });
+        })
+    };
+
+    // A go.mod, if there is one at this path on either side.
+    let load_go_mod =
+        |path: &str| (root.join(path).is_file() || changed.contains_key(path)).then(|| load(path));
+
+    let mut files = Vec::new();
+    let mut modules = Vec::new();
+    let mut todo = Vec::new();
+    for path in changed.keys().filter(|p| is_test_file(p)) {
+        files.push(load(path)?);
+        todo.push(package(path).to_string());
+    }
+    // A changed helper outside the test files (a Go file that imports "testing"): read its
+    // folder, and the test folders that import it, whose tests it may now skip.
+    for path in changed.keys().filter(|p| is_go_file(p) && !is_test_file(p)) {
+        let file = load(path)?;
+        if !uses_testing(&file) {
+            continue;
+        }
+        let dir = package(path).to_string();
+        add_go_mods(&dir, &mut files, &mut modules, &load_go_mod)?;
+        if let Some(import) = parse::dir_import_path(&dir, &modules) {
+            for importer in importers(root, &import)? {
+                todo.push(package(&importer).to_string());
+            }
+        }
+        todo.push(dir);
     }
 
-    let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-    for path in untracked.split('\0').filter(|p| is_test_file(p)) {
-        files.push(ChangedFile {
-            path: path.to_string(),
-            before: None,
-            after: Some(read(root, path)?),
-        });
-    }
-    // The other test files in the same folders, unchanged: they can hold the helpers and
-    // suite types the changed files use.
-    let mut dirs: Vec<String> = files.iter().map(|f| package(&f.path).to_string()).collect();
-    dirs.sort();
-    dirs.dedup();
-    for dir in dirs {
-        let entries = match std::fs::read_dir(root.join(&dir)) {
-            Ok(entries) => entries,
-            // The whole folder was deleted: no siblings, and the deletions are already listed.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+    // Folders to read every Go file of: the ones above, then the folders their testing code
+    // imports from this module, found through go.mod.
+    let mut done = BTreeSet::new();
+    while let Some(dir) = todo.pop() {
+        if !done.insert(dir.clone()) {
+            continue;
+        }
+        add_go_mods(&dir, &mut files, &mut modules, &load_go_mod)?;
+
+        // Its Go files: on disk now, plus any the change deleted.
+        let mut names: BTreeSet<String> = changed
+            .keys()
+            .filter(|p| is_go_file(p) && package(p) == dir)
+            .cloned()
+            .collect();
+        match std::fs::read_dir(root.join(&dir)) {
+            Ok(entries) => {
+                for entry in entries {
+                    let name = entry.map_err(|e| format!("could not list {dir}/: {e}"))?;
+                    let name = name.file_name().to_string_lossy().to_string();
+                    names.insert(if dir.is_empty() {
+                        name
+                    } else {
+                        format!("{dir}/{name}")
+                    });
+                }
+            }
+            // The whole folder was deleted: the deletions are already listed.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("could not list {dir}/: {e}")),
-        };
-        for entry in entries {
-            let name = entry
-                .map_err(|e| format!("could not list {dir}/: {e}"))?
-                .file_name()
-                .to_string_lossy()
-                .to_string();
-            let path = if dir.is_empty() {
-                name
-            } else {
-                format!("{dir}/{name}")
-            };
-            if is_test_file(&path) && !files.iter().any(|f| f.path == path) {
-                let text = read(root, &path)?;
-                files.push(ChangedFile {
-                    path,
-                    before: Some(text.clone()),
-                    after: Some(text),
-                });
+        }
+        for path in names.iter().filter(|p| is_go_file(p)) {
+            if !files.iter().any(|f| &f.path == path) {
+                files.push(load(path)?);
+            }
+        }
+
+        // Follow the imports of files that use `testing`: only those can hold a helper that
+        // skips a test, which keeps this from reading the whole module.
+        // shortcut: a helper that takes an interface instead of a testing type, in a file that doesn't import "testing", isn't followed, see brain/maps/blind-spots.md
+        for file in files
+            .iter()
+            .filter(|f| package(&f.path) == dir && is_go_file(&f.path))
+        {
+            if uses_testing(file) {
+                for go in versions(file) {
+                    todo.extend(
+                        go.imports
+                            .iter()
+                            .filter_map(|(_, p)| parse::import_dir(p, &modules)),
+                    );
+                }
             }
         }
     }
     Ok(files)
+}
+
+/// Loads the go.mod files from `dir` up to the repo root that aren't loaded yet (`load` gives
+/// None where there is none), and records
+/// the modules they declare as (folder, module path).
+fn add_go_mods(
+    dir: &str,
+    files: &mut Vec<ChangedFile>,
+    modules: &mut Vec<(String, String)>,
+    load: &dyn Fn(&str) -> Option<Result<ChangedFile, String>>,
+) -> Result<(), String> {
+    let mut up = Some(dir);
+    while let Some(folder) = up {
+        let path = if folder.is_empty() {
+            "go.mod".to_string()
+        } else {
+            format!("{folder}/go.mod")
+        };
+        if !files.iter().any(|f| f.path == path)
+            && let Some(file) = load(&path)
+        {
+            let file = file?;
+            for text in [&file.before, &file.after].into_iter().flatten() {
+                if let Some(module) = parse::module_path(text) {
+                    modules.push((folder.to_string(), module));
+                }
+            }
+            files.push(file);
+        }
+        up = (!folder.is_empty()).then(|| package(folder));
+    }
+    Ok(())
+}
+
+/// The versions of a Go file that parse. One that won't is reported by `check`.
+fn versions(file: &ChangedFile) -> Vec<parse::GoFile> {
+    [&file.before, &file.after]
+        .into_iter()
+        .flatten()
+        .filter_map(|text| parse::go_file(text).ok())
+        .collect()
+}
+
+/// Whether either version of a Go file imports "testing".
+fn uses_testing(file: &ChangedFile) -> bool {
+    versions(file)
+        .iter()
+        .any(|go| go.imports.iter().any(|(_, path)| path == "testing"))
+}
+
+/// The tracked test files that import `import` (by its quoted path).
+fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
+    let quoted = format!("\"{import}\"");
+    let out = Command::new("git")
+        .current_dir(root)
+        .args(["grep", "-l", "-z", "-F", "-e", &quoted, "--", "*_test.go"])
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    // git grep exits 1 when nothing matches, which is fine; anything else is an error.
+    match out.status.code() {
+        Some(0) | Some(1) => Ok(String::from_utf8_lossy(&out.stdout)
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()),
+        _ => Err(format!(
+            "`git grep` failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )),
+    }
 }

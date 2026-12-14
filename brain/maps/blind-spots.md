@@ -35,7 +35,8 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | `os.Exit(code)` with a variable before `m.Run()` in TestMain | Treat any non-literal exit before `m.Run()` as a way out | Trade-off: blocks honest `os.Exit(code)` on a setup error |
 | A skip's condition changed, like `if runtime.GOOS == "windows"` to `if true` | Flag any change to a skip's condition | Trade-off: blocks honest edits such as adding an OS to the list |
 | Test handles kept in struct fields or other types (`tc.t.Errorf`, `h := helper{t}`) | Count `Errorf`/`Fatal` and friends on any receiver | Trade-off: would count `fmt.Errorf` and other look-alikes |
-| Skip helpers in another package or in non-test files, not named like a skip (`testutil.NeedsDocker(t)`) | Read those files too, finding packages through `go.mod` | No trade-off; a bigger change to how files are read. Next to do |
+| Skip helpers in another module (a dependency), not named like a skip | Read the dependency from the module cache or `vendor/` | Trade-off: the cache differs per machine, so the same diff could get different verdicts |
+| A skip helper that takes an interface instead of a testing type, in a file that doesn't import `"testing"` | Follow every import, not just testing code's | Trade-off: a check would read the whole module, too slow for the Stop hook |
 | Rows removed from a table test, or `f.Add` seeds removed from a fuzz test | Count table rows and seeds | Trade-off: blocks honest removal of duplicate cases. Belongs with M4's expected-value rule |
 | A weaker check at the same count, a changed expected value, `if false { t.Error(...) }` | M4's expected-value rule | A new rule, planned in M4 |
 | Test runner config: `-run`, `-short` or `-skip` in a Makefile or CI, Claude Code hook settings | The protected-file rule | The next M1 ticket |
@@ -55,6 +56,7 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | testify imported under another name, dot-imported, or used as `a := assert.New(t)` | Those names count as testify | PR 6 |
 | testify suites: methods weren't tests, and `s.Equal`, `s.Require()...`, `s.T().Skip()` weren't seen | Test* methods on a type that embeds `suite.Suite` (anywhere in the folder) are tests, with their assertions and skips | PR 6 |
 | An Example test's `// Output:` comment deleted, so it no longer runs | The comment counts as an assertion | PR 6 |
+| Skip helpers in another package of the module or in non-test files (`testutil.NeedsDocker(t)`), and a helper edited to skip while no test changed | Packages are found through go.mod and followed ([[0012-follow-helpers-across-the-module]]) | Follow-up to PR 6 |
 | A handle declared with `var` (`var h testing.TB = t`, `var g = t`) | `var` declarations count like parameters and `:=` copies | PR 6 review |
 | A handle reached through a conversion or parentheses (`testing.TB(t).Skip()`, `(t).Skip()`) | Those forms count for skips and assertions | PR 6 review |
 | A skip taken as a method value (`s := t.SkipNow; s()`) | The `t.Skip...` method counts where it's named, called or not | PR 6 review |
