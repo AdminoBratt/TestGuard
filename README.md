@@ -2,7 +2,8 @@
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
-> Status: being built. Nothing runs yet; see the [roadmap](brain/maps/roadmap.md).
+> Status: early. `testguard check` catches deleted Go tests; more rules and the Claude Code
+> hook are next. See the [roadmap](brain/maps/roadmap.md).
 
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
@@ -16,10 +17,21 @@ argued with. Only a human can approve a legitimate test change.
 - Notes, decisions and logs live in [`brain/`](brain/index.md), an Obsidian vault
   ([setup](docs/SECOND_BRAIN.md))
 
+## Usage
+
+```bash
+cargo build --release
+testguard check            # compare the working tree with the merge base of main
+testguard check develop    # or with another base branch
+```
+
+It prints one line per weakened test and exits 1, exits 0 when nothing was weakened, and
+exits 2 (which also blocks) when it can't check, for example when a test file doesn't parse.
+
 ## Development
 
 ```bash
-cargo test                                         # from M0 ticket 1
+cargo test                                         # the crate and the fixture suite
 pip install -r requirements-dev.txt && python -m pytest -q   # brain checks
 ```
 

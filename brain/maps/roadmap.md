@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: the first ticket, the fixture harness plus the deleted-test rule for Go.
+Next real step: merge ticket 1 (fixture harness + deleted-test rule), which completes M0; then M1.
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -141,15 +141,15 @@ session (rule in the repo's `CLAUDE.md`).
 
 | Milestone | Status | Next action |
 | --- | --- | --- |
-| M0 Foundation | Repo, vault and CI set up (2026-12-14) | Ticket 1: fixture harness + deleted-test rule |
-| M1 v0.1 Go MVP | Not started | Waits on M0 |
+| M0 Foundation | Ticket 1 built: harness, 7 fixtures, deleted-test rule, `testguard check` (2026-12-14) | Merge the ticket 1 PR with CI green; that closes M0 |
+| M1 v0.1 Go MVP | Not started | Next after M0: assertion-count rule |
 | M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M0, ticket 1.
+**Current focus:** M0, ticket 1 in review.
 
 **Blocked on:** nothing yet.
 
@@ -160,7 +160,8 @@ session (rule in the repo's `CLAUDE.md`).
 | MVP language | Go (chosen 2026-12-14) | Never for v0.1 |
 | How test files are found | `*_test.go`, functions `Test*`, `Benchmark*`, `Fuzz*`, `Example*` | A repo uses a different layout |
 | What counts as an assertion | `t.Error*`, `t.Fatal*`, `t.Fail*`, testify `assert.*` / `require.*` calls | The dataset shows misses |
-| Diff base | `git merge-base HEAD <base>`; base from `testguard.toml`, default `main` | Someone needs another base |
+| Diff base | `git merge-base HEAD <base>`; base is `testguard check [<base>]`, default `main`; moves to `testguard.toml` in M1 | Someone needs another base |
+| Rename vs deletion | Same package and byte-identical body = rename; anything else is a deletion ([[0008-deleted-test-rule]]) | The dataset shows renames with edits blocking honest work |
 | Fixture format | Plain folders compared to `expected.txt`, no snapshot crate | Expected files get painful to update |
 | Second language | Decide after M4, from what the dataset shows | M4 is done |
 
@@ -176,6 +177,7 @@ session (rule in the repo's `CLAUDE.md`).
 
 ## Next step
 
-Ticket 1 on a branch: `cargo new` the crate, add the module skeleton, write the fixture loop
-test, and the deleted-test rule with three fixtures (test deleted, test renamed only,
-untouched). Open a PR with `Ponytail applied:` and `Cleanup:` lines.
+Ticket 1 is built ([[2026-12-14-fixture-harness-deleted-test]]). It made only the modules the
+rule needs (no empty skeleton) and seven fixtures instead of three. Once it merges, start M1
+with the assertion-count rule, and add an ignore list in `testguard.toml` so testguard can run
+on this repo without flagging its own fixtures.

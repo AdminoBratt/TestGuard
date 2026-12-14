@@ -42,9 +42,7 @@ Read this first in every session. It is the shortcut to the full picture.
   `/brain-*` commands:
   - a new ADR in `brain/decisions/` for each architecture choice, including why a Rust
     construct was chosen, with an "In an interview" section;
-  - a page in `brain/cheating-diffs/` for each real cheating case, plus its fixture;
-  - the owner's Rust learning log in `brain/private/rust-learning-log.md` (gitignored): the
-    Rust concepts this ticket met, explained plainly so the owner can rewrite them in their own words.
+  - a page in `brain/cheating-diffs/` for each real cheating case, plus its fixture.
 - `brain/private/` and `brain/.obsidian/` never go to git.
 
 ## How Admino likes to work
@@ -129,14 +127,14 @@ owner does not review or merge, and the builder never merges its own work.
 - **The reviewer** is a second Claude session started for review only. It runs `/code-review` on
   the PR, has any real problems fixed, and when the review is clean and CI is green it turns on
   auto-merge (`gh pr merge --auto --squash`) so GitHub lands the PR. It never clicks merge itself.
-- **CI is the gate** (`.github/workflows/`): `tests` (cargo fmt, clippy and test once the crate
-  exists, plus pytest for the brain checker and the leftovers check), `pr-rules`, and `security-scans`. Tests fail on stray TODO/FIXME/XXX/HACK
+- **CI is the gate** (`.github/workflows/`): `tests` (cargo fmt, clippy and test,
+  plus pytest for the brain checker and the leftovers check), `pr-rules`, and `security-scans`. Tests fail on stray TODO/FIXME/XXX/HACK
   markers in code and on `shortcut:` comments not in the form `shortcut: <the limit>, <when to upgrade>`.
 
 ## Commands
 
 ```bash
-cargo test                       # the Rust crate and the fixture suite (from M0 ticket 1)
+cargo test                       # the Rust crate and the fixture suite
 cargo clippy --all-targets -- -D warnings
 python -m pytest -q              # tests (includes the brain checker and the leftovers check)
 python scripts/check_brain.py    # check brain/ against its conventions

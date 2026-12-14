@@ -23,7 +23,8 @@ are in [[CONVENTIONS]]; read them before adding anything.
 ## Decisions and cheating cases
 
 - Architecture decisions (ADRs) in `decisions/`: [[0001-fail-closed]], [[0002-approvals-outside-the-repo]],
-  [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]]
+  [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]],
+  [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]]
 - Real cases of agents weakening tests in `cheating-diffs/`: none yet. Each becomes a fixture.
 
 ## Maps by domain
@@ -44,6 +45,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-14-fixture-harness-deleted-test]]: ticket 1, the fixture harness and the deleted-test rule
 - [[2026-12-14-set-up-project]]: the project set up from the vision
 
 ## Pages to write
@@ -51,4 +53,5 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 Links here may point to pages that don't exist yet. Remove a line once its page is written.
 
 - [[reward-hacking]]: when an optimizer satisfies the measure instead of the goal (Goodhart's law for agents)
+- [[golden-file-testing]]: checking output against a stored expected file, the idea behind the fixture harness
 - [[test-weakening-taxonomy]]: the kinds of ways an agent weakens a test, each tied to a rule

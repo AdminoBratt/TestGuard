@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "brain" / "maps" / "architecture.md"
-NOT_COMPONENTS = {".git", "tests", "docs", "__pycache__", ".pytest_cache", ".venv", ".claude"}
+NOT_COMPONENTS = {".git", "tests", "target", "docs", "__pycache__", ".pytest_cache", ".venv", ".claude"}
 
 
 def test_every_component_folder_is_on_the_architecture_page():

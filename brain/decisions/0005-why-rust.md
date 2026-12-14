@@ -18,7 +18,8 @@ easy to install, and tree-sitter is a C library.
 
 ## Decision
 
-Write testguard in Rust, one crate, with clap, serde/serde_json, toml and tree-sitter.
+Write testguard in Rust, one crate, with tree-sitter, adding clap, serde/serde_json and toml
+when a feature needs them (clap waits for a second command, [[0008-deleted-test-rule]]).
 
 ## Why
 
@@ -32,7 +33,7 @@ Write testguard in Rust, one crate, with clap, serde/serde_json, toml and tree-s
 ## Consequences
 
 - I'm learning as I go, so code stays plain: owned `String`s and `Vec`s over clever lifetimes,
-  `Result` with `?` for errors, no macros of my own. Learning notes go in `private/`.
+  `Result` with `?` for errors, no macros of my own.
 - Each Rust-specific choice I make in a ticket gets a line in the ADR it belongs to, so I can
   defend it.
 

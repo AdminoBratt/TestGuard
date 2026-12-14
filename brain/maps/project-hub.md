@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M0, ticket 1 (fixture harness + deleted-test rule). Status checked 2026-12-14.
+**Current focus:** M0, ticket 1 (fixture harness + deleted-test rule) is in review. Status checked 2026-12-14.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -33,6 +33,16 @@ This page doesn't repeat them.
 
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
+
+- 2026-12-14: No Rust learning log; Rust choices are explained in the ADRs only
+  ([[2026-12-14-fixture-harness-deleted-test]])
+- 2026-12-14: Fixtures are folders checked by one test loop; the crate is a library plus a thin
+  binary ([[0007-fixture-folders-one-test-loop]]) ([[2026-12-14-fixture-harness-deleted-test]])
+- 2026-12-14: A test is package + name; a rename counts only with an identical body; an
+  unparseable file blocks; no clap until a second command ([[0008-deleted-test-rule]])
+  ([[2026-12-14-fixture-harness-deleted-test]])
+- 2026-12-14: Rust toolchain pinned to 1.100.1 in `rust-toolchain.toml`
+  ([[2026-12-14-fixture-harness-deleted-test]])
 
 - 2026-12-14: No claude-obsidian; the vault uses obsidian-skills plus the `/brain-*` commands
   ([[2026-12-14-set-up-project]])
@@ -50,7 +60,7 @@ in `decisions/`.
 ## How I work on it
 
 - Ticket by ticket, ponytail on every code-changing ticket, cleanup in the same PR.
-- At the end of each ticket the vault is updated (ADRs, cheating cases, learning log) in the
+- At the end of each ticket the vault is updated (ADRs, cheating cases) in the
   same PR as the code.
 - [[working-preferences]]: loaded into every Claude session
 - [[architecture]]: the parts and how they fit together
@@ -60,7 +70,11 @@ in `decisions/`.
 - Which second language for v0.4? Decide after M4.
 - Exactly which published reward-hacking taxonomies feed the dataset? Pick in M2.
 - Where on disk do approvals live (XDG data dir vs `~/.testguard/`)? Decide in M3.
+- How does testguard skip its own fixture files when run on this repo? Likely an ignore list
+  in `testguard.toml`, M1.
+- Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 
 ## Logs
 
+- [[2026-12-14-fixture-harness-deleted-test]]: ticket 1, the fixture harness and the deleted-test rule
 - [[2026-12-14-set-up-project]]: the project set up from the vision

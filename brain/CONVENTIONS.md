@@ -34,7 +34,7 @@ brain/
 ├── logs/               ← dated logs: what was done, decided or learned in a work session
 ├── decisions/          ← one ADR per architecture choice (testguard: public)
 ├── cheating-diffs/     ← one page per real case of an agent weakening a test (testguard: public)
-├── private/            ← Rust learning log, raw notes, ideas (gitignored, not checked)
+├── private/            ← raw notes, ideas (gitignored, not checked)
 ├── templates/          ← copy these to start a new page
 └── .obsidian/          ← Obsidian settings, local only (starter copy in docs/obsidian/)
 ```
@@ -53,7 +53,7 @@ Where a thing goes, in one question each:
 | The full text of a book or article | `sources/raw/` | same name as its source page |
 | An architecture decision (ADR) | `decisions/` | `NNNN-short-title.md`, e.g. `0001-fail-closed.md`, `type: decision` |
 | A real case of an agent weakening a test | `cheating-diffs/` | `short-name.md`, `type: case`, plus a fixture in `tests/fixtures/` |
-| A learning note, raw thought or idea to keep private | `private/` | anything |
+| A raw thought or idea to keep private | `private/` | anything |
 
 **Sources vs wiki.** A source page is about *one thing someone else made* (a book, an
 article). A wiki page is about *one idea*, which may come from many sources. Read a book,
