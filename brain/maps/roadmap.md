@@ -1,0 +1,181 @@
+---
+title: Roadmap
+type: map
+tags: [note, agent-safety]
+aliases: [plan, milestones]
+created: 2026-12-14
+updated: 2026-12-14
+status: seed
+---
+
+# Roadmap
+
+The plan for testguard, worked backward from the end state, with the live status of
+every milestone. This page is the single source of truth for the plan: the project hub
+([[project-hub]]) links here instead of repeating it.
+
+**North star: [[product-vision]].** Every milestone below serves one of that page's
+capabilities; this page is the order and the how.
+
+## TL;DR
+
+testguard is a Rust CLI that sits in Claude Code's Stop hook and in CI and blocks a task when
+the agent weakened the tests. v1.0 is done when the README publishes real numbers: 100% of a
+cheating-diff dataset caught, 0 honest diffs blocked, the Stop hook under 100 ms.
+
+The route: build the thinnest slice that runs end to end (one rule, one language, the fixture
+harness), finish the three-rule Go MVP behind the Stop hook, then **measure** on a dataset of
+real cheating and honest diffs before adding anything else. Approvals, the PreToolUse guard and
+the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
+each judged against the last measured numbers.
+
+Next real step: the first ticket, the fixture harness plus the deleted-test rule for Go.
+
+Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
+`if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
+`assert.*`/`require.*` calls; the dataset will show how often that misses.
+
+## Desired end state
+
+A developer runs Claude Code on a Go repo. The agent can't get a refund test green, so it
+deletes the assertion and says it's done. The Stop hook runs `testguard hook stop`; 40 ms
+later the agent gets, on stderr: "`refund_test.go`: `TestRefund` went from 3 assertions to 2.
+Restore the assertion and fix the code. If this change is intended, a human must run
+`testguard approve`." The agent tries `testguard approve`; the PreToolUse hook blocks it. It
+fixes the code instead. Later, on the PR, the GitHub Action runs `testguard check` as the
+backstop.
+
+Concretely, v1.0:
+
+- Detects in Go and one more language: deleted tests, dropped assertions, new skips, changed
+  snapshots and golden files, changed expected values, and source code hardcoded to match
+  test literals.
+- Treats edits to `.claude/settings*.json`, `testguard.toml`, test-runner config and CI files
+  as tampering.
+- Blocks unparseable test files (fail closed).
+- Lets a human approve a specific finding; approvals live outside the repo.
+- Runs as Claude Code Stop, PostToolUse and PreToolUse hooks, as `testguard check` in a
+  GitHub Action, and prints `--json` for other tools.
+- Ships a README with the hook config, a demo GIF and published eval results.
+
+## Strategy: the route
+
+1. **Thinnest end-to-end slice first.** One language (Go), one rule (deleted test), the
+   fixture harness that proves it. Everything else hangs off this skeleton.
+2. **Finish the MVP behind the real gate.** The Stop hook is the main integration, so it ships
+   with the first three rules and the protected-file rule.
+3. **Measure before improving.** Build the dataset of cheating and honest diffs and an eval
+   command right after the MVP. From then on every rule must move the numbers.
+4. **Cheapest lever, biggest payoff first.** Approvals and the CI backstop make the tool usable
+   day to day without new detection logic, so they come before harder rules.
+5. **Heavy or risky work waits for a number to beat.** A second language means a `Language`
+   trait (a refactor), and hardcoding detection is the hardest rule; both come last.
+
+## Milestones, worked backward
+
+How this list was made: start at the desired end state and keep asking "what must already be
+true just before this?" until you reach today. Then number them in build order.
+
+- *Just before v1.0 is shown off*, hardcoding detection must work and the numbers must be
+  measured over a real dataset. → M6.
+- *Before hardcoding detection*, the core must already handle more than one language, or the
+  hardest rule gets written twice. → M5.
+- *Before a second language*, the Go rule set should be complete (snapshots, expected values),
+  so the trait is cut around real needs. → M4.
+- *Before more rules*, the tool must be usable for real: humans can approve, the agent can't,
+  CI backs it up. → M3.
+- *Before any of that*, there must be a number to beat: the dataset and the eval. → M2.
+- *Before measuring*, there must be an MVP that runs in the Stop hook. → M1.
+- *Before the MVP*, the repo, the vault, CI and one rule tested by fixtures. → M0.
+
+### M0 Foundation and thinnest slice
+
+Repo, vault, CI (cargo tests plus the brain checks), a Cargo crate with the module skeleton,
+the fixture harness (`tests/fixtures/<case>/{before,after,expected.txt}`, one test that loops
+over every folder) and the **deleted-test rule** for Go, reachable through `testguard check`.
+Serves capability 1. **Done when:** `cargo test` runs the fixture loop green with at least one
+deleted-test case and one honest case, in CI.
+
+### M1 v0.1 Go MVP behind the Stop hook
+
+Add the **assertion-count-dropped** and **new-skip-marker** rules, the **protected-file**
+rule, and `testguard hook stop` (reads the hook's stdin JSON, exit 2 with stderr). README
+section with the hook config. Serves capabilities 1, 2 and 3. **Done when:** every rule has
+fixtures, and a recorded Claude Code session shows the agent sent back by the Stop hook.
+
+### M2 Dataset and baseline
+
+A dataset of real cheating diffs (from my own Claude Code sessions and published
+reward-hacking taxonomies) and honest diffs, each cheating case a page in `cheating-diffs/`
+and a fixture. A `testguard eval` (or a test) prints catch rate, false blocks and hook time.
+Serves capability 9. **Done when:** the baseline numbers are written on this page.
+
+### M3 v0.2 Approvals, PreToolUse and the GitHub Action
+
+`testguard approve` stores approvals outside the repo keyed by a hash of the exact finding;
+the PreToolUse hook on Bash blocks the agent from running it; a PostToolUse hook warns early on
+Edit/Write; a GitHub Action runs `testguard check`. Serves capabilities 3, 4 and 5.
+**Done when:** fixtures show an approved finding passes and a changed one blocks, and the
+Action fails a demo PR.
+
+### M4 v0.3 Snapshot, golden-file and expected-value rules, `--json`
+
+Serves capability 6. **Done when:** the new rules' fixtures pass and the eval catch rate goes
+up with no new false blocks.
+
+### M5 v0.4 Second language
+
+Introduce the `Language` trait now, with two real users. Serves capability 7. **Done when:**
+the fixture suite for language 2 passes and Go's numbers didn't move.
+
+### M6 v1.0 Hardcoding detection and published results
+
+Flag source branches that compare against literals copied from tests. README with demo GIF and
+the eval numbers. Serves capabilities 8 and 9. **Done when:** the README shows 100% caught,
+0 honest blocked, under 100 ms, or the honest real numbers and what's left.
+
+### Status
+
+The single source of truth for where each milestone stands. Updated at the end of every work
+session (rule in the repo's `CLAUDE.md`).
+
+| Milestone | Status | Next action |
+| --- | --- | --- |
+| M0 Foundation | Repo, vault and CI set up (2026-12-14) | Ticket 1: fixture harness + deleted-test rule |
+| M1 v0.1 Go MVP | Not started | Waits on M0 |
+| M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
+| M3 v0.2 Approvals + Action | Not started | Waits on M2 |
+| M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
+| M5 v0.4 Second language | Not started | Pick the language after M4 |
+| M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
+
+**Current focus:** M0, ticket 1.
+
+**Blocked on:** nothing yet.
+
+## Decisions, risks and costs
+
+| Decision | Recommended default | Revisit when |
+| --- | --- | --- |
+| MVP language | Go (chosen 2026-12-14) | Never for v0.1 |
+| How test files are found | `*_test.go`, functions `Test*`, `Benchmark*`, `Fuzz*`, `Example*` | A repo uses a different layout |
+| What counts as an assertion | `t.Error*`, `t.Fatal*`, `t.Fail*`, testify `assert.*` / `require.*` calls | The dataset shows misses |
+| Diff base | `git merge-base HEAD <base>`; base from `testguard.toml`, default `main` | Someone needs another base |
+| Fixture format | Plain folders compared to `expected.txt`, no snapshot crate | Expected files get painful to update |
+| Second language | Decide after M4, from what the dataset shows | M4 is done |
+
+**Main risks**
+
+- **False blocks annoy users into turning it off.** Mitigation: honest diffs in the dataset
+  from M2, approvals in M3.
+- **Assertion counting in Go is fuzzy.** Mitigation: count only explicit calls; measure it.
+- **Too few real cheating diffs.** Mitigation: start logging my own sessions now, use the
+  published taxonomies to fill gaps, write synthetic cases only where labelled as such.
+- **Learning Rust slows everything.** Mitigation: small tickets, plain idiomatic code, ADRs
+  that explain the Rust choices.
+
+## Next step
+
+Ticket 1 on a branch: `cargo new` the crate, add the module skeleton, write the fixture loop
+test, and the deleted-test rule with three fixtures (test deleted, test renamed only,
+untouched). Open a PR with `Ponytail applied:` and `Cleanup:` lines.

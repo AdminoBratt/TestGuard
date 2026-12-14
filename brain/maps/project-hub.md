@@ -1,0 +1,62 @@
+---
+title: "testguard project hub"
+type: map
+tags: [note, agent-safety]
+aliases: [project hub, the project, testguard]
+created: 2026-12-14
+updated: 2026-12-14
+status: growing
+---
+
+# testguard project hub
+
+The one page to open for the state of the project: what it is, where it stands, what was
+decided and why. Claude keeps it current at the end of every work session (see the repo's
+`CLAUDE.md`).
+
+## Goal
+
+A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by
+weakening the tests. It sits in Claude Code's hooks and in CI. It is also a public portfolio
+project tied to my AI-security-lab work.
+
+**North star: [[product-vision]].**
+
+## Status
+
+**Current focus:** M0, ticket 1 (fixture harness + deleted-test rule). Status checked 2026-12-14.
+
+The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
+This page doesn't repeat them.
+
+## Key decisions
+
+Newest first. Each links to the log where it was made; architecture choices also have an ADR
+in `decisions/`.
+
+- 2026-12-14: Go is the v0.1 language ([[0006-go-first]]) ([[2026-12-14-set-up-project]])
+- 2026-12-14: The vault lives in `brain/`; plan pages, logs, `decisions/` and
+  `cheating-diffs/` are committed; `private/` and `.obsidian/` stay local ([[2026-12-14-set-up-project]])
+- 2026-12-14: Fail closed, approvals outside the repo, language knowledge in `.scm` queries,
+  pure core with I/O at the edges, Rust ([[0001-fail-closed]], [[0002-approvals-outside-the-repo]],
+  [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]])
+- 2026-12-14: Dataset and baseline move right after the MVP, before approvals and CI
+  ([[2026-12-14-set-up-project]])
+
+## How I work on it
+
+- Ticket by ticket, ponytail on every code-changing ticket, cleanup in the same PR.
+- At the end of each ticket the vault is updated (ADRs, cheating cases, learning log) in the
+  same PR as the code.
+- [[working-preferences]]: loaded into every Claude session
+- [[architecture]]: the parts and how they fit together
+
+## Open questions
+
+- Which second language for v0.4? Decide after M4.
+- Exactly which published reward-hacking taxonomies feed the dataset? Pick in M2.
+- Where on disk do approvals live (XDG data dir vs `~/.testguard/`)? Decide in M3.
+
+## Logs
+
+- [[2026-12-14-set-up-project]]: the project set up from the vision

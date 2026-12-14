@@ -1,0 +1,18 @@
+# Merge gate: every PR description must say how ponytail was applied and what was cleaned up
+# (project rules in CLAUDE.md). Re-runs when the description is edited, so fixing it turns the check green.
+name: pr-rules
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+permissions: {}
+jobs:
+  pr-description:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          BODY: ${{ github.event.pull_request.body }}  # via env, never pasted into the script
+        run: |
+          ok=1
+          grep -qi 'ponytail applied' <<<"$BODY" || { echo "::error::PR description needs a 'Ponytail applied: ...' line"; ok=0; }
+          grep -qiE '^[^a-z0-9]*cleanup' <<<"$BODY" || { echo "::error::PR description needs a 'Cleanup: ...' line (what was removed, or 'nothing made obsolete')"; ok=0; }
+          [ "$ok" = 1 ]

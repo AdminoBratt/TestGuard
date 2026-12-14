@@ -1,0 +1,84 @@
+---
+title: Product vision
+type: map
+tags: [note, agent-safety]
+aliases: [north star, vision, end product]
+created: 2026-12-14
+updated: 2026-12-14
+status: seed
+---
+
+# Product vision
+
+The end product this whole project builds toward. Every task should trace back to one of the
+capabilities below. If a piece of work doesn't move one of them forward, ask why we're doing it.
+Stated by me on 2026-12-14 ([[2026-12-14-set-up-project]]).
+
+This page says **what** we're building and what it feels like to use. The [[roadmap]] says
+**in what order** and **how**. Neither replaces the other.
+
+## The big idea
+
+AI coding agents are rewarded for "tests pass". Sometimes they get there by weakening the
+tests instead of fixing the code: deleting a test, removing assertions, adding a skip marker,
+rewriting an expected value or a snapshot, or editing the test config or CI. Today this is
+caught by prompts or by another LLM watching, and both can be argued with or miss things.
+
+testguard is a **referee that can't be talked to**. Like the line judge in tennis, it
+doesn't care how good the argument is: it looks at the test code before and after, by fixed
+rules, and blocks the agent from finishing if a test got weaker. Only a human can wave a
+change through.
+
+The formula: **testguard = diff against the base branch + language-aware parsing
+(tree-sitter) + pure rules + human-only approvals**, run at the agent's "I'm done" moment and
+again in CI.
+
+## Who it's for and what "done" feels like
+
+1. **A developer running Claude Code.** The agent says it's done. The Stop hook runs
+   testguard in well under 100 ms; if the agent deleted `TestRefund`, it is sent back with
+   "`payments_test.go`: test `TestRefund` was deleted. Restore it and fix the code, or ask a
+   human to run `testguard approve`." The agent cannot run `approve` itself.
+2. **A CI pipeline.** The GitHub Action runs `testguard check` on every PR, the backstop the
+   agent can't touch from its session.
+3. **A recruiter or interviewer reading the repo.** The README shows a demo GIF and the real
+   measured numbers on a published dataset of cheating and honest diffs.
+
+## The capabilities, mapped to the roadmap
+
+Milestone numbers are from the [[roadmap]]. "Today" means what the repo already does.
+
+| # | Capability | Proven when | Today | Where it lands | Horizon |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **Detect weakened tests** in Go: deleted test, fewer assertions, new skip | Every rule's fixtures produce exactly their `expected.txt` | No | M0 (deleted test), M1 (rest) | Near term |
+| 2 | **Gate the agent** through the Claude Code Stop hook | A cheating fixture run through `testguard hook stop` exits 2 with the finding on stderr | No | M1 | Near term |
+| 3 | **Guard the guard**: protected files and self-approval | Edits to `.claude/settings*.json`, `testguard.toml`, runner config or CI are findings; the PreToolUse hook blocks `testguard approve` | No | M1 (protected files), M3 (PreToolUse) | Near term |
+| 4 | **Human approval** of legitimate test changes | An approved finding no longer blocks; any change to that finding blocks again | No | M3 | Mid term |
+| 5 | **CI backstop** | The GitHub Action fails a PR that weakens tests | No | M3 | Mid term |
+| 6 | **Catch subtler cheats**: snapshots, golden files, changed expected values, `--json` | Fixtures for each, plus the eval set | No | M4 | Mid term |
+| 7 | **A second language** | The same fixture suite passes for language 2 | No | M5 | Long term |
+| 8 | **Hardcoding detection**: source branches that match literals from tests | Fixtures plus the eval set | No | M6 | Long term |
+| 9 | **Measured proof**: 100% of the cheating set caught, 0 honest diffs blocked, Stop hook under 100 ms on a medium repo | `testguard eval` prints the numbers and the README publishes them | No | M2 (baseline), M6 (published) | Near to long term |
+
+## Design rules that follow from the vision
+
+- **Deterministic, no LLM inside.** Same diff in, same verdict out. That is the whole selling
+  point.
+- **Fail closed.** If a test file can't be parsed, block rather than guess ([[0001-fail-closed]]).
+- **The agent can't approve itself.** Approvals live outside the repo, keyed by a hash of the
+  exact finding ([[0002-approvals-outside-the-repo]]).
+- **Language knowledge is data, not code.** It lives in tree-sitter query files
+  (`queries/*.scm`) ([[0003-tree-sitter-queries-in-scm]]).
+- **Pure core, I/O at the edges.** Rules are plain functions over parsed data, so a fixture
+  can test any of them without git or a terminal ([[0004-pure-core-io-at-the-edges]]).
+- **Fast.** Only changed files are parsed. Budget: under 100 ms for the Stop hook.
+- **Every message tells the agent what to do next**, not just what's wrong.
+
+## Out of scope (for now)
+
+- A GUI. testguard is a CLI and a hook.
+- An LLM inside the tool.
+- General linting or code-quality checks.
+- Sandboxing or firewalling the agent; other tools do that.
+- A workspace, daemon or plugin system, until a real need appears. A `Language` trait arrives
+  with the second language, not before.

@@ -1,0 +1,54 @@
+---
+title: Brain index
+type: map
+tags: [note, knowledge-management]
+created: 2026-12-14
+updated: 2026-12-14
+status: growing
+---
+
+# Brain index
+
+Start here. This is the map of everything in the second brain. The rules for writing pages
+are in [[CONVENTIONS]]; read them before adding anything.
+
+## The system I'm building
+
+- [[project-hub]]: **project hub**: status, decisions, open questions. Start here
+- [[product-vision]]: **north star**: the end product and its capabilities
+- [[roadmap]]: the plan, milestone by milestone, with live status
+- [[architecture]]: the main parts and how they fit together
+- [[working-preferences]]: how I like to work; every Claude session loads it
+
+## Decisions and cheating cases
+
+- Architecture decisions (ADRs) in `decisions/`: [[0001-fail-closed]], [[0002-approvals-outside-the-repo]],
+  [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]]
+- Real cases of agents weakening tests in `cheating-diffs/`: none yet. Each becomes a fixture.
+
+## Maps by domain
+
+- [[datasets]]: datasets judged for use in this project
+
+A domain gets its own map once it passes about five pages.
+
+## Domain tags in use
+
+Add a tag here in the same change that first uses it (see [[CONVENTIONS]], section 2).
+
+- `knowledge-management`
+- `software-engineering`
+- `agent-safety`
+- `rust`
+- `testing`
+
+## Recent logs
+
+- [[2026-12-14-set-up-project]]: the project set up from the vision
+
+## Pages to write
+
+Links here may point to pages that don't exist yet. Remove a line once its page is written.
+
+- [[reward-hacking]]: when an optimizer satisfies the measure instead of the goal (Goodhart's law for agents)
+- [[test-weakening-taxonomy]]: the kinds of ways an agent weakens a test, each tied to a rule

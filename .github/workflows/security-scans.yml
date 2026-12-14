@@ -1,0 +1,43 @@
+# Milestone M1: free security scanners on every push and pull request.
+# Copy this file into your other projects' .github/workflows/ folder to protect them too.
+# Actions are pinned to commit SHAs so a hijacked tag can't swap in malicious code.
+name: security-scans
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"   # weekly, Monday 03:00 UTC
+permissions:
+  contents: read
+jobs:
+  secrets:
+    name: Leaked secrets (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # gitleaks lists the PR's commits on pull_request runs
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0       # scan the full history, not just the latest commit
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  code:
+    name: Insecure code patterns (semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.97.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: semgrep scan --config p/default --error --metrics off --exclude tests
+
+  dependencies:
+    name: Vulnerable dependencies and config (trivy)
+    runs-on: ubuntu-latest
+    container:
+      image: aquasec/trivy:0.58.1   # pinned image instead of the third-party action
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .

@@ -1,0 +1,2 @@
+# Runtime dependencies for this project go here, one per line (e.g. requests>=2.31).
+# The brain checker's own dependency (PyYAML) lives in requirements-dev.txt.

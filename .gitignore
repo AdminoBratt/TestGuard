@@ -1,0 +1,19 @@
+# Rust build output
+/target/
+
+# Python (brain checker)
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.env
+
+# Obsidian: its settings change on every machine that opens the vault, so they stay local.
+# Starter settings live in docs/obsidian/; see docs/SECOND_BRAIN.md.
+brain/.obsidian/
+brain/.trash/
+# Private vault notes: Rust learning log, raw notes, ideas.
+brain/private/
+# Full texts of books/articles stay local (large, usually copyrighted)
+brain/sources/raw/*
+!brain/sources/raw/README.md
