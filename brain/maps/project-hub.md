@@ -34,8 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
-- 2026-12-14: A skip is `Skip`/`Skipf`/`SkipNow` on `t`/`b`/`f`/`tb`, counted per test with
-  subtests; an existing test gaining one is a finding, a new test may skip
+- 2026-12-14: A skip is a `Skip`/`Skipf`/`SkipNow` call, a skip helper or an early return,
+  counted per test with subtests; an existing test gaining one is a finding, a new test may
+  skip; a TestMain that doesn't reach `m.Run()` is a finding
   ([[0011-new-skip-rule]]) ([[2026-12-14-new-skip-rule]])
 - 2026-12-14: A test is package + build constraints + name, so same-named tests for Linux and
   Windows are checked separately ([[0010-tests-per-build]]) ([[2026-12-14-tests-per-build]])

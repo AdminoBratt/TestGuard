@@ -55,9 +55,9 @@ flowchart LR
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config (planned) | `src/config.rs` | Reads `testguard.toml` (base branch, protected paths, ignored paths) | main |
 | Diff | `src/diff.rs` | Runs `git` for the merge base, changed and untracked test files, and their old and new contents. Any git or read error blocks | git |
-| Parse | `src/parse.rs` | Parses a Go file with tree-sitter and lists its tests with their assertion and skip counts; a syntax error is an error | `queries/` |
-| Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) and `queries/go/skips.scm` (what a skip is) | parse |
-| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips | lib |
+| Parse | `src/parse.rs` | Parses a Go file with tree-sitter and lists its tests with their assertion counts, skip counts (following skip helpers in the same file) and `m.Run()` calls; a syntax error is an error | `queries/` |
+| Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (calls by name, to follow helpers) and `queries/go/runs.scm` (`m.Run()`) | parse |
+| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests | lib |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
 | Hook render (planned) | `src/render.rs` | Hook: stderr + exit 2. `--json` | stdout, stderr |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
@@ -87,7 +87,7 @@ Today, `testguard check [<base>]` (default `main`):
 3. The deleted-test rule compares the tests before and after (package + build constraints +
    name, [[0010-tests-per-build]]; identical-body renames allowed, [[0008-deleted-test-rule]]); the assertion-drop rule compares each
    surviving test's assertion count ([[0009-assertion-drop-rule]]); the new-skip rule flags a surviving
-   test that gained skip calls ([[0011-new-skip-rule]]).
+   test that gained skips, and a TestMain that stopped reaching `m.Run()` ([[0011-new-skip-rule]]).
 4. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
 
 Planned, for the Stop hook:

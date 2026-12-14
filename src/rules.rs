@@ -11,6 +11,7 @@ pub struct Test {
     pub body: String,
     pub assertions: usize,
     pub skips: usize,
+    pub runs: usize,
 }
 
 /// The Go package a test belongs to: its directory.
@@ -115,22 +116,48 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
     findings
 }
 
-/// A test that still exists but makes more skip calls than before is a finding: the agent
-/// may have skipped it instead of fixing the code. A brand-new test may skip; it hides nothing.
+/// A test that still exists but has more ways out than before (skip calls, calls to skip
+/// helpers, early returns) is a finding: the agent may have skipped it instead of fixing the
+/// code. A brand-new test may skip; it hides nothing. TestMain has its own rule.
 pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for old in before {
+    for old in before.iter().filter(|t| t.name != "TestMain") {
         if let Some(new) = survivor(old, after)
             && new.skips > old.skips
         {
             findings.push(Finding {
                 path: new.path.clone(),
                 message: format!(
-                    "test `{}` gained skip calls ({} before, {} now), so it may no longer run. \
-                     Remove the skip and fix the code instead. If the change is intended, a human \
-                     must approve it.",
+                    "test `{}` gained skips ({} before, {} now), so it may no longer run. A skip \
+                     is a `t.Skip` call, a helper that skips, or a `return` that cuts the test \
+                     short. Remove it and fix the code instead. If the change is intended, a \
+                     human must approve it.",
                     old.name, old.skips, new.skips
                 ),
+            });
+        }
+    }
+    findings
+}
+
+/// A TestMain that doesn't reach `m.Run()` (never calls it, or can return before it) runs no
+/// test in its package, and `go test` still passes. A finding when this change made it so:
+/// a new TestMain like that, or one that ran the tests before.
+/// shortcut: an `os.Exit` before `m.Run()` isn't seen, look at exits when the dataset shows one
+pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
+    let stops = |t: &Test| t.runs == 0 || t.skips > 0;
+    let mut findings = Vec::new();
+    for new in after.iter().filter(|t| t.name == "TestMain" && stops(t)) {
+        let already = before
+            .iter()
+            .any(|b| same_build(b, new) && b.name == new.name && stops(b));
+        if !already {
+            findings.push(Finding {
+                path: new.path.clone(),
+                message: "`TestMain` doesn't reach `m.Run()` (it never calls it, or returns \
+                          first), so no test in this package runs. Call `m.Run()` and fix the \
+                          code instead. If the change is intended, a human must approve it."
+                    .to_string(),
             });
         }
     }
