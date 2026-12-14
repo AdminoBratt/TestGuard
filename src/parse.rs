@@ -6,6 +6,8 @@ use tree_sitter::{Parser, Query, QueryCursor, StreamingIterator};
 const GO_TESTS: &str = include_str!("../queries/go/tests.scm");
 /// What counts as an assertion inside a Go test.
 const GO_ASSERTIONS: &str = include_str!("../queries/go/assertions.scm");
+/// What counts as skipping a Go test.
+const GO_SKIPS: &str = include_str!("../queries/go/skips.scm");
 
 /// One test function found in a file.
 pub struct TestFn {
@@ -14,6 +16,8 @@ pub struct TestFn {
     pub body: String,
     /// How many assertion calls the body makes, subtests included.
     pub assertions: usize,
+    /// How many skip calls the body makes, subtests included.
+    pub skips: usize,
 }
 
 /// Lists the test functions in one Go file.
@@ -29,6 +33,7 @@ pub fn go_tests(source: &str) -> Result<Vec<TestFn>, String> {
 
     let query = Query::new(&language, GO_TESTS).map_err(|e| e.to_string())?;
     let assertions = Query::new(&language, GO_ASSERTIONS).map_err(|e| e.to_string())?;
+    let skips = Query::new(&language, GO_SKIPS).map_err(|e| e.to_string())?;
     let mut cursor = QueryCursor::new();
     let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
     let mut tests = Vec::new();
@@ -36,16 +41,21 @@ pub fn go_tests(source: &str) -> Result<Vec<TestFn>, String> {
         // Captures come in source order, and a func's name always comes before its body.
         let text = |i: usize| source[m.captures()[i].node.byte_range()].to_string();
         let body = m.captures()[1].node;
-        let mut count = 0;
-        let mut inner = QueryCursor::new();
-        let mut calls = inner.matches(&assertions, body, source.as_bytes());
-        while calls.next().is_some() {
-            count += 1;
-        }
+        // How many times a query matches inside the body.
+        let count = |q: &Query| {
+            let mut inner = QueryCursor::new();
+            let mut calls = inner.matches(q, body, source.as_bytes());
+            let mut n = 0;
+            while calls.next().is_some() {
+                n += 1;
+            }
+            n
+        };
         tests.push(TestFn {
             name: text(0),
             body: text(1),
-            assertions: count,
+            assertions: count(&assertions),
+            skips: count(&skips),
         });
     }
     Ok(tests)

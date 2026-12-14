@@ -42,6 +42,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     }
     findings.extend(rules::deleted_tests(&before, &after));
     findings.extend(rules::dropped_assertions(&before, &after));
+    findings.extend(rules::added_skips(&before, &after));
     findings
 }
 
@@ -67,6 +68,7 @@ fn parse_version(
                     name: t.name,
                     body: t.body,
                     assertions: t.assertions,
+                    skips: t.skips,
                 })
                 .collect(),
         ),

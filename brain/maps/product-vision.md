@@ -50,7 +50,7 @@ Milestone numbers are from the [[roadmap]]. "Today" means what the repo already 
 
 | # | Capability | Proven when | Today | Where it lands | Horizon |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **Detect weakened tests** in Go: deleted test, fewer assertions, new skip | Every rule's fixtures produce exactly their `expected.txt` | Partly: deleted test and fewer assertions, via `testguard check` | M0 (deleted test), M1 (rest) | Near term |
+| 1 | **Detect weakened tests** in Go: deleted test, fewer assertions, new skip | Every rule's fixtures produce exactly their `expected.txt` | Yes: deleted test, fewer assertions and new skip, via `testguard check` | M0 (deleted test), M1 (rest) | Near term |
 | 2 | **Gate the agent** through the Claude Code Stop hook | A cheating fixture run through `testguard hook stop` exits 2 with the finding on stderr | No | M1 | Near term |
 | 3 | **Guard the guard**: protected files and self-approval | Edits to `.claude/settings*.json`, `testguard.toml`, runner config or CI are findings; the PreToolUse hook blocks `testguard approve` | No | M1 (protected files), M3 (PreToolUse) | Near term |
 | 4 | **Human approval** of legitimate test changes | An approved finding no longer blocks; any change to that finding blocks again | No | M3 | Mid term |

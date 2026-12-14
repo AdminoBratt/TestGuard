@@ -17,7 +17,8 @@ status and decisions see [[project-hub]].
 
 Everything marked "planned" doesn't exist yet. Ticket 1 built the first slice: `testguard
 check` with the deleted-test rule for Go ([[2026-12-14-fixture-harness-deleted-test]]); the
-assertion-drop rule followed ([[2026-12-14-assertion-drop-rule]]).
+assertion-drop rule ([[2026-12-14-assertion-drop-rule]]) and the new-skip rule
+([[2026-12-14-new-skip-rule]]) followed.
 
 ## The picture
 
@@ -54,9 +55,9 @@ flowchart LR
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config (planned) | `src/config.rs` | Reads `testguard.toml` (base branch, protected paths, ignored paths) | main |
 | Diff | `src/diff.rs` | Runs `git` for the merge base, changed and untracked test files, and their old and new contents. Any git or read error blocks | git |
-| Parse | `src/parse.rs` | Parses a Go file with tree-sitter and lists its tests with their assertion counts; a syntax error is an error | `queries/` |
-| Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is) and `queries/go/assertions.scm` (what an assertion is) | parse |
-| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions | lib |
+| Parse | `src/parse.rs` | Parses a Go file with tree-sitter and lists its tests with their assertion and skip counts; a syntax error is an error | `queries/` |
+| Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) and `queries/go/skips.scm` (what a skip is) | parse |
+| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips | lib |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
 | Hook render (planned) | `src/render.rs` | Hook: stderr + exit 2. `--json` | stdout, stderr |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
@@ -85,7 +86,8 @@ Today, `testguard check [<base>]` (default `main`):
 2. `check` parses each version; a file that won't parse becomes a finding and is left out.
 3. The deleted-test rule compares the tests before and after (package + build constraints +
    name, [[0010-tests-per-build]]; identical-body renames allowed, [[0008-deleted-test-rule]]); the assertion-drop rule compares each
-   surviving test's assertion count ([[0009-assertion-drop-rule]]).
+   surviving test's assertion count ([[0009-assertion-drop-rule]]); the new-skip rule flags a surviving
+   test that gained skip calls ([[0011-new-skip-rule]]).
 4. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
 
 Planned, for the Stop hook:
@@ -103,6 +105,7 @@ Planned, for the Stop hook:
 
 ## Logs
 
+- [[2026-12-14-new-skip-rule]]: third rule, skip counts
 - [[2026-12-14-assertion-drop-rule]]: second rule, assertion counts
 - [[2026-12-14-fixture-harness-deleted-test]]: first code: diff, parse, rules, fixtures
 - [[2026-12-14-set-up-project]]: the first sketch
