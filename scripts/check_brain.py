@@ -21,8 +21,6 @@ DATASET_FIELDS = ["url", "publisher", "license", "verdict", "use", "local_path"]
 DATASET_VERDICTS = {"train", "eval", "reference", "reject", "undecided"}
 DATASET_SECTIONS = ["What it is", "Schema", "Size, format and licence", "Provenance and quality",
                     "Fit for this project", "Verdict", "How it enters the pipeline", "Connections"]
-# claude-obsidian's own bookkeeping pages follow its schema, not CONVENTIONS.md.
-CLAUDE_OBSIDIAN_TYPES = {"meta", "overview"}
 SKIP_DIRS = {"inbox", "templates", "raw", "private"}  # private/ is gitignored free-form notes
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
@@ -73,10 +71,6 @@ def check(brain: Path) -> list[str]:
         p: p.read_text(encoding="utf-8")
         for p in sorted(brain.rglob("*.md"))
         if not (set(p.relative_to(brain).parts[:-1]) & SKIP_DIRS)
-    }
-    pages = {
-        p: t for p, t in pages.items()
-        if ((split_frontmatter(t)[0] or {}).get("type")) not in CLAUDE_OBSIDIAN_TYPES
     }
     names = {p.stem for p in brain.rglob("*.md")}
     inbound: dict[str, int] = {p.stem: 0 for p in pages}

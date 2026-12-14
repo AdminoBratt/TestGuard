@@ -38,8 +38,8 @@ Read this first in every session. It is the shortcut to the full picture.
   (`Cleanup: ...`).
 - Every new rule gets fixtures: `tests/fixtures/<case>/{before,after,expected.txt}`.
 - **Update the vault in the same PR as the code**, using the obsidian skills
-  (`obsidian:obsidian-markdown`) and claude-obsidian, whose workspace config is
-  `.claude-obsidian.json` (relative path to `brain/`):
+  (`obsidian:obsidian-markdown` and friends, from obsidianmd/obsidian-skills) and the
+  `/brain-*` commands:
   - a new ADR in `brain/decisions/` for each architecture choice, including why a Rust
     construct was chosen, with an "In an interview" section;
   - a page in `brain/cheating-diffs/` for each real cheating case, plus its fixture;

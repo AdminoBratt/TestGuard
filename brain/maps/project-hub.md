@@ -34,6 +34,8 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-14: No claude-obsidian; the vault uses obsidian-skills plus the `/brain-*` commands
+  ([[2026-12-14-set-up-project]])
 - 2026-12-14: Every Claude session runs `git pull --ff-only` at start, so all PCs share one
   up-to-date brain ([[2026-12-14-set-up-project]])
 - 2026-12-14: Go is the v0.1 language ([[0006-go-first]]) ([[2026-12-14-set-up-project]])
