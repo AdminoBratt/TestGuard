@@ -39,6 +39,8 @@ rule for Go, reachable through `testguard check`, with the Rust toolchain pinned
   clear message ([[0001-fail-closed]]).
 - No module skeleton and no clap yet: only what this rule needs. Types, classify and render
   live in `lib.rs` until they grow.
+- Dropped the private Rust learning log at my request; the ADRs keep explaining the Rust
+  choices.
 - No cheating-diff page: the fixtures are synthetic, and `cheating-diffs/` is for real cases.
 
 ## Open questions / next steps

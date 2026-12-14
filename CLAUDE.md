@@ -42,9 +42,7 @@ Read this first in every session. It is the shortcut to the full picture.
   `/brain-*` commands:
   - a new ADR in `brain/decisions/` for each architecture choice, including why a Rust
     construct was chosen, with an "In an interview" section;
-  - a page in `brain/cheating-diffs/` for each real cheating case, plus its fixture;
-  - the owner's Rust learning log in `brain/private/rust-learning-log.md` (gitignored): the
-    Rust concepts this ticket met, explained plainly so the owner can rewrite them in their own words.
+  - a page in `brain/cheating-diffs/` for each real cheating case, plus its fixture.
 - `brain/private/` and `brain/.obsidian/` never go to git.
 
 ## How Admino likes to work

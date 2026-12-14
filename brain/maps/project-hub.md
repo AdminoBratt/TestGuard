@@ -34,6 +34,8 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-14: No Rust learning log; Rust choices are explained in the ADRs only
+  ([[2026-12-14-fixture-harness-deleted-test]])
 - 2026-12-14: Fixtures are folders checked by one test loop; the crate is a library plus a thin
   binary ([[0007-fixture-folders-one-test-loop]]) ([[2026-12-14-fixture-harness-deleted-test]])
 - 2026-12-14: A test is package + name; a rename counts only with an identical body; an
@@ -58,7 +60,7 @@ in `decisions/`.
 ## How I work on it
 
 - Ticket by ticket, ponytail on every code-changing ticket, cleanup in the same PR.
-- At the end of each ticket the vault is updated (ADRs, cheating cases, learning log) in the
+- At the end of each ticket the vault is updated (ADRs, cheating cases) in the
   same PR as the code.
 - [[working-preferences]]: loaded into every Claude session
 - [[architecture]]: the parts and how they fit together

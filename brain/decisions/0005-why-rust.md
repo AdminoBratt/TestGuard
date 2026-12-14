@@ -33,7 +33,7 @@ when a feature needs them (clap waits for a second command, [[0008-deleted-test-
 ## Consequences
 
 - I'm learning as I go, so code stays plain: owned `String`s and `Vec`s over clever lifetimes,
-  `Result` with `?` for errors, no macros of my own. Learning notes go in `private/`.
+  `Result` with `?` for errors, no macros of my own.
 - Each Rust-specific choice I make in a ticket gets a line in the ADR it belongs to, so I can
   defend it.
 

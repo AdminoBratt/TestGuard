@@ -82,14 +82,14 @@ with the date they were added. Carried over from my earlier projects on 2026-12-
   it's worth using, and record it as a card in the datasets catalog so the data pipeline can
   use it later. (2026-11-27)
 - **Ticket by ticket, vault in the same PR.** I work one ticket at a time. At the end of each
-  ticket the vault is updated (new ADRs, new cheating cases, my learning log) in the same PR
-  as the code, using the obsidian skills. (2026-12-14)
+  ticket the vault is updated (new ADRs, new cheating cases) in the same PR as the
+  code, using the obsidian skills. (2026-12-14, learning log dropped 2026-12-14)
 
 ## Learning
 
 - **Explain the Rust choices so I can defend them.** I'm new to Rust and stronger in Go and C#.
-  Keep the code simple and idiomatic, explain Rust-specific choices in the ADRs, and log the
-  Rust concepts each ticket met in my private learning log. (2026-12-14)
+  Keep the code simple and idiomatic, explain Rust-specific choices in the ADRs. No separate
+  learning log. (2026-12-14, learning log dropped 2026-12-14)
 - **Portfolio projects are public-facing.** README, demo GIF and measured results matter as
   much as the code, and the project should connect to my AI-security-lab work. (2026-12-14)
 
