@@ -57,6 +57,7 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | testify suites: methods weren't tests, and `s.Equal`, `s.Require()...`, `s.T().Skip()` weren't seen | Test* methods on a type that embeds `suite.Suite` (anywhere in the folder) are tests, with their assertions and skips | PR 6 |
 | An Example test's `// Output:` comment deleted, so it no longer runs | The comment counts as an assertion | PR 6 |
 | Skip helpers in another package of the module or in non-test files (`testutil.NeedsDocker(t)`), and a helper edited to skip while no test changed | Packages are found through go.mod and followed ([[0012-follow-helpers-across-the-module]]) | Follow-up to PR 6 |
+| A changed helper two or more packages away from the test (test → `y.NeedsDB` → changed `x.Setup`) wasn't found, because only test files were searched for importers | The importer search climbs the chain through helper packages that use `testing` | PR 7 review |
 | A handle declared with `var` (`var h testing.TB = t`, `var g = t`) | `var` declarations count like parameters and `:=` copies | PR 6 review |
 | A handle reached through a conversion or parentheses (`testing.TB(t).Skip()`, `(t).Skip()`) | Those forms count for skips and assertions | PR 6 review |
 | A skip taken as a method value (`s := t.SkipNow; s()`) | The `t.Skip...` method counts where it's named, called or not | PR 6 review |

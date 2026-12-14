@@ -30,8 +30,9 @@ change no test file, and testguard wouldn't even run.
   - the go.mod files above those folders;
   - the folders that **testing code** (a file that imports `"testing"`) imports from the
     module, followed from there in the same way;
-  - when a non-test file that imports `"testing"` changed (a helper), its folder and the
-    test folders that import it, found with one `git grep` for its quoted import path.
+  - when a non-test file that imports `"testing"` changed (a helper), its folder and every
+    folder that imports it, found with `git grep` for its quoted import path, climbing
+    through importers that are helpers themselves, so a test two packages away is found.
 - **`check` resolves each helper call** to `folder::name`: a plain call stays in its folder;
   `pkg.Name(...)` goes to the folder its import points to, matched by the import's alias or
   the package clause there (a folder `internal/testhelp` can hold `package testutil`).

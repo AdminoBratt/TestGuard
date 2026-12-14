@@ -25,6 +25,9 @@ file changed.
 - Fixtures `skip-helper-in-other-package` (aliased import, a folder whose package name differs,
   a helper chain across two packages, a helper that never skips) and `helper-starts-skipping`;
   a CLI test for both through a real git repo; unit tests for go.mod parsing and import paths.
+- Review found that a helper changed two packages away from the test wasn't found (only test
+  files were searched for importers). The search now climbs through helper packages; fixture
+  `helper-changed-two-packages-away` and a CLI test.
 
 ## Decisions (and why)
 

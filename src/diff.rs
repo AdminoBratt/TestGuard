@@ -88,17 +88,27 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         todo.push(package(path).to_string());
     }
     // A changed helper outside the test files (a Go file that imports "testing"): read its
-    // folder, and the test folders that import it, whose tests it may now skip.
+    // folder, and every folder that reaches it through imports, whose tests it may now skip.
+    // The search goes up the chain through helper packages in between (test -> y -> x).
+    let mut helper_dirs = Vec::new();
     for path in changed.keys().filter(|p| is_go_file(p) && !is_test_file(p)) {
-        let file = load(path)?;
-        if !uses_testing(&file) {
+        if uses_testing(&load(path)?) {
+            helper_dirs.push(package(path).to_string());
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(dir) = helper_dirs.pop() {
+        if !seen.insert(dir.clone()) {
             continue;
         }
-        let dir = package(path).to_string();
         add_go_mods(&dir, &mut files, &mut modules, &load_go_mod)?;
         if let Some(import) = parse::dir_import_path(&dir, &modules) {
             for importer in importers(root, &import)? {
-                todo.push(package(&importer).to_string());
+                if is_test_file(&importer) {
+                    todo.push(package(&importer).to_string());
+                } else if uses_testing(&load(&importer)?) {
+                    helper_dirs.push(package(&importer).to_string());
+                }
             }
         }
         todo.push(dir);
@@ -210,12 +220,12 @@ fn uses_testing(file: &ChangedFile) -> bool {
         .any(|go| go.imports.iter().any(|(_, path)| path == "testing"))
 }
 
-/// The tracked test files that import `import` (by its quoted path).
+/// The tracked Go files that import `import` (by its quoted path).
 fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
     let quoted = format!("\"{import}\"");
     let out = Command::new("git")
         .current_dir(root)
-        .args(["grep", "-l", "-z", "-F", "-e", &quoted, "--", "*_test.go"])
+        .args(["grep", "-l", "-z", "-F", "-e", &quoted, "--", "*.go"])
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     // git grep exits 1 when nothing matches, which is fine; anything else is an error.

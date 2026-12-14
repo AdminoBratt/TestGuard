@@ -135,3 +135,31 @@ func TestRefund(t *testing.T) { testutil.Setup(t); t.Fatal(\"b\") }\n";
     assert!(gained(&run(&dir, testguard, &["check"])));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn check_finds_tests_two_packages_away_from_a_changed_helper() {
+    let go_mod = "module example.com/shop\n\ngo 1.24\n";
+    let x = "package x\n\nimport \"testing\"\n\nfunc Setup(t testing.TB) {}\n";
+    let y = "package y\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/x\"\n)\n\n\
+func NeedsDB(t testing.TB) { x.Setup(t) }\n";
+    let z = "package z\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/y\"\n)\n\n\
+func TestA(t *testing.T) { y.NeedsDB(t); t.Fatal(\"a\") }\n";
+    let dir = repo(
+        "chain",
+        &[
+            ("go.mod", go_mod),
+            ("x/x.go", x),
+            ("y/y.go", y),
+            ("z/z_test.go", z),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    // Only x changed; z's test reaches it through y.
+    let skips = x.replace("t testing.TB) {}", "t testing.TB) { t.Skip(\"nope\") }");
+    fs::write(dir.join("x/x.go"), skips).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestA` gained skips"));
+    fs::remove_dir_all(&dir).unwrap();
+}
