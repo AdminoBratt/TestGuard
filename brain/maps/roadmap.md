@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: M1. The assertion-drop and new-skip rules are built; the protected-file rule is next.
+Next real step: M1. The deleted-test, assertion-drop and new-skip rules are built and merged; the protected-file rule is next.
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -149,7 +149,7 @@ session (rule in the repo's `CLAUDE.md`).
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M1, cross-package skip helpers in review; then the protected-file rule.
+**Current focus:** M1, the protected-file rule (PRs 3-7 merged, [[2026-12-14-m1-rules-session]]).
 
 **Blocked on:** nothing yet. Known blind spots and false blocks: [[blind-spots]].
 
@@ -181,5 +181,6 @@ session (rule in the repo's `CLAUDE.md`).
 M0 is done ([[2026-12-14-fixture-harness-deleted-test]]). M1's first ticket, the
 assertion-drop rule, is built ([[2026-12-14-assertion-drop-rule]]), and both rules now tell
 apart same-named tests in different builds ([[2026-12-14-tests-per-build]]). The new-skip rule is
-built ([[2026-12-14-new-skip-rule]]). Next: the protected-file rule and `testguard hook stop`, and an ignore list in
+built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
+([[2026-12-14-cross-package-helpers]]). Next: the protected-file rule and `testguard hook stop`, and an ignore list in
 `testguard.toml` so testguard can run on this repo without flagging its own fixtures.
