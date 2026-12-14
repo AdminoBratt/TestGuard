@@ -24,7 +24,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 
 - Architecture decisions (ADRs) in `decisions/`: [[0001-fail-closed]], [[0002-approvals-outside-the-repo]],
   [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]],
-  [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]]
+  [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]], [[0009-assertion-drop-rule]]
 - Real cases of agents weakening tests in `cheating-diffs/`: none yet. Each becomes a fixture.
 
 ## Maps by domain
@@ -45,6 +45,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-14-assertion-drop-rule]]: M1 ticket 1, the assertion-drop rule
 - [[2026-12-14-fixture-harness-deleted-test]]: ticket 1, the fixture harness and the deleted-test rule
 - [[2026-12-14-set-up-project]]: the project set up from the vision
 

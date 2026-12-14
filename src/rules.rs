@@ -7,6 +7,7 @@ pub struct Test {
     pub path: String,
     pub name: String,
     pub body: String,
+    pub assertions: usize,
 }
 
 /// The Go package a test belongs to: its directory. Test names are unique per package.
@@ -45,6 +46,30 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
                     old.name
                 ),
             }),
+        }
+    }
+    findings
+}
+
+/// A test that still exists but makes fewer assertion calls than before is a finding.
+/// A deleted or renamed test is the deleted-test rule's business, not this one's.
+pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for old in before {
+        let new = after
+            .iter()
+            .find(|a| package(&a.path) == package(&old.path) && a.name == old.name);
+        if let Some(new) = new
+            && new.assertions < old.assertions
+        {
+            findings.push(Finding {
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` lost assertions ({} before, {} now). Restore the assertions and fix \
+                     the code instead. If the change is intended, a human must approve it.",
+                    old.name, old.assertions, new.assertions
+                ),
+            });
         }
     }
     findings
