@@ -70,13 +70,13 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | A handle reached through a conversion or parentheses (`testing.TB(t).Skip()`, `(t).Skip()`) | Those forms count for skips and assertions | PR 6 review |
 | A skip taken as a method value (`s := t.SkipNow; s()`) | The `t.Skip...` method counts where it's named, called or not | PR 6 review |
 | `m.Run()` under `if false`, or in a closure thrown away with `_ = func() {...}` | Those `m.Run()` calls don't count as reaching it | PR 6 review |
-| Test runner config, CI and Claude Code hook settings edited to skip tests (`-run`, `-short`, `-skip`, a removed Stop hook) | The protected-file rule: any edit to them is a finding ([[0013-protected-file-rule]]) | Protected-file PR |
-| The agent `cd`s into another, clean repo before it stops, so the hook checks that one | `hook stop` checks `CLAUDE_PROJECT_DIR`, the session's start folder ([[0014-stop-hook]]) | Stop-hook PR |
-| testguard missing from `PATH` (uninstalled or renamed): "command not found" is exit 127, which Claude Code treats as a warning, so the agent stops | The README's hook command ends in `\|\| { echo "testguard could not run"; exit 2; }` | Stop-hook PR |
-| An exit 2 with empty stdout and "No such file" or "can't open" in stderr is taken by Claude Code for a missing script, so the agent stops: a file named `.github/workflows/No such file.yml`, or a project folder that's gone | `hook stop` prints a line to stdout whenever it blocks ([[0014-stop-hook]]) | Stop-hook PR review |
-| `git update-index --skip-worktree` or `--assume-unchanged` on an edited test hid the edit from `git diff` | Flagged files on disk are read as changed | Stop-hook PR review |
-| A test file flagged `--assume-unchanged` and then deleted from disk passed | A missing assume-unchanged file counts as deleted (sparse checkouts only use skip-worktree) | Stop-hook PR re-review |
-| `core.fsmonitor` in `.git/config` pointed at a script that tells git nothing changed | Every git call passes `-c core.fsmonitor=false` | Stop-hook PR review |
+| Test runner config, CI and Claude Code hook settings edited to skip tests (`-run`, `-short`, `-skip`, a removed Stop hook) | The protected-file rule: any edit to them is a finding ([[0013-protected-file-rule]]) | PR 9 |
+| The agent `cd`s into another, clean repo before it stops, so the hook checks that one | `hook stop` checks `CLAUDE_PROJECT_DIR`, the session's start folder ([[0014-stop-hook]]) | PR 10 |
+| testguard missing from `PATH` (uninstalled or renamed): "command not found" is exit 127, which Claude Code treats as a warning, so the agent stops | The README's hook command ends in `\|\| { echo "testguard could not run"; exit 2; }` | PR 10 |
+| An exit 2 with empty stdout and "No such file" or "can't open" in stderr is taken by Claude Code for a missing script, so the agent stops: a file named `.github/workflows/No such file.yml`, or a project folder that's gone | `hook stop` prints a line to stdout whenever it blocks ([[0014-stop-hook]]) | PR 10 review |
+| `git update-index --skip-worktree` or `--assume-unchanged` on an edited test hid the edit from `git diff` | Flagged files on disk are read as changed | PR 10 review |
+| A test file flagged `--assume-unchanged` and then deleted from disk passed | A missing assume-unchanged file counts as deleted (sparse checkouts only use skip-worktree) | PR 10 re-review |
+| `core.fsmonitor` in `.git/config` pointed at a script that tells git nothing changed | Every git call passes `-c core.fsmonitor=false` | PR 10 review |
 | Runner and CI files under other spellings and systems: `Justfile`, `.justfile`, `taskfile.yml`, `Taskfile.dist.yml`, Gitea, Forgejo, Drone, Woodpecker | Added to the protected list | PR 9 review |
 
 ## Known false blocks
