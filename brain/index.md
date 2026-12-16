@@ -48,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-16-ignore-list]]: M1, the `testguard.toml` ignore list
 - [[2026-12-16-m1-code-done-session]]: the day's session: PRs 9 and 10 merged, all M1 code in, work paused
 - [[2026-12-16-stop-hook]]: M1, `testguard hook stop` and the README hook config
 - [[2026-12-16-protected-file-rule]]: M1, the protected-file rule

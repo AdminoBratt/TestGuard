@@ -36,11 +36,13 @@ flowchart LR
     render["render<br/>stderr + exit 2, text + exit 1, --json"]
   end
   subgraph core [pure core]
+    config["config<br/>testguard.toml ignore list"]
     classify["classify<br/>test, snapshot, protected, other"]
     parse["parse<br/>tree-sitter + queries/*.scm"]
     rules["rules<br/>pure functions"]
   end
   main --> diff --> classify --> parse --> rules --> approve --> render
+  config -->|drop ignored findings| rules
   render -->|block or pass| agent
   brain["Second brain<br/>brain/ + CLAUDE.md"] -. context for every Claude session .-> agent
 ```
@@ -53,7 +55,7 @@ flowchart LR
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
 | CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]). `approve` is planned | `lib`, `diff` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
-| Config (planned) | `src/config.rs` | Reads `testguard.toml` (base branch, protected paths, ignored paths) | main |
+| Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
 | Diff | `src/diff.rs` | Runs `git` (with `core.fsmonitor` off) for the merge base, changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
 | Parse | `src/parse.rs` | Parses a Go file with tree-sitter (queries compiled once per run) and lists its tests with their assertion and skip counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`) | parse |
@@ -71,6 +73,8 @@ flowchart LR
   agent ([[0002-approvals-outside-the-repo]]).
 - **The guard's own config is protected.** Edits to `.claude/settings*.json`, `testguard.toml`,
   test-runner config and `.github/workflows/` are findings, so the agent can't switch the guard off.
+- **The agent can't mute findings.** The ignore list is read from the merge base, so an
+  agent's edit to it counts only once a human merges it ([[0015-ignore-list]]).
 - **Fail closed.** An unparseable test file blocks ([[0001-fail-closed]]).
 - **No network, no LLM.** testguard reads the repo and git, nothing else. Same input, same output.
 - **Only `diff` and `approve` touch the disk; only `main` and `render` touch the terminal.**
@@ -84,7 +88,7 @@ Today, `testguard check [<base>]` (default `main`):
 1. `diff` finds the repo root and the merge base with the base branch, then lists changed and
    untracked `*_test.go` and protected files and reads both versions of each, plus the context
    helpers need: every Go file in those folders, go.mod, and the module packages testing code
-   imports.
+   imports. It also reads the root `testguard.toml`, changed or not.
 2. `check` parses each version; a file that won't parse becomes a finding and is left out.
    Per side, it settles which funcs skip their caller (across packages, through go.mod) and
    which types are testify suites, since those can live in another file.
@@ -94,7 +98,9 @@ Today, `testguard check [<base>]` (default `main`):
    test that gained skips, and a TestMain that stopped reaching `m.Run()` ([[0011-new-skip-rule]]);
    the protected-file rule flags any added, changed or deleted protected file
    ([[0013-protected-file-rule]]).
-4. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
+4. `check` drops findings under a path the base's `testguard.toml` ignores; a list it can't
+   read ignores nothing and is a finding itself ([[0015-ignore-list]]).
+5. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
 
 `testguard hook stop [<base>]`, run by Claude Code's Stop hook when the agent says it's done
 ([[0014-stop-hook]]):
@@ -102,13 +108,14 @@ Today, `testguard check [<base>]` (default `main`):
 1. `main` moves into `CLAUDE_PROJECT_DIR`, the folder the session started in, so an agent that
    `cd`-ed into another repo is still checked there. The stdin JSON isn't read: nothing in it
    is needed.
-2. Steps 1 to 3 above run unchanged.
+2. Steps 1 to 4 above run unchanged.
 3. Findings go to stderr under one header line and the exit code is 2, which sends the agent
    back to work with that text. Any error exits 2 too. No findings: exit 0.
 4. Planned: `approve` drops findings a human approved before step 3.
 
 ## Logs
 
+- [[2026-12-16-ignore-list]]: the `testguard.toml` ignore list
 - [[2026-12-16-stop-hook]]: `testguard hook stop` and the README hook config
 - [[2026-12-16-protected-file-rule]]: fourth rule, protected files
 - [[2026-12-14-cross-package-helpers]]: helpers followed across the module

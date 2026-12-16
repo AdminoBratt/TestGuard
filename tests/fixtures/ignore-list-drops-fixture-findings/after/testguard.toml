@@ -1,0 +1,2 @@
+# These folders hold cheating diffs on purpose, as test data.
+ignore = ["testdata/cases/", "docs/example.yml"]
