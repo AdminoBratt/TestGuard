@@ -285,3 +285,36 @@ fn check_sees_edits_git_was_told_to_ignore() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("`TestCharge` was deleted"));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
+    let dir = repo(
+        "ignore",
+        &[
+            ("testguard.toml", "ignore = [\"fixtures\"]\n"),
+            ("fixtures/pay_test.go", BASE),
+            ("pay_test.go", BASE),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("fixtures/pay_test.go"), without_refund).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.starts_with("pay_test.go: test `TestRefund` was deleted"),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    fs::remove_dir_all(&dir).unwrap();
+}

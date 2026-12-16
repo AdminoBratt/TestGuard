@@ -1,0 +1,2 @@
+# Shared test helpers, ignored by mistake.
+ignore = ["testhelp"]

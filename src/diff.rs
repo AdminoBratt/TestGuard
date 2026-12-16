@@ -1,5 +1,5 @@
 //! Asks git which test and protected files changed since the base branch, and reads both
-//! versions.
+//! versions, plus testguard's own config.
 //! Every failure is an `Err`, never a silently skipped file (ADR 0001).
 
 use crate::rules::package;
@@ -114,13 +114,20 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         })
     };
 
-    // A go.mod, if there is one at this path on either side.
-    let load_go_mod =
+    // A file, if there is one at this path on either side.
+    let load_if_present =
         |path: &str| (root.join(path).is_file() || changed.contains_key(path)).then(|| load(path));
 
     // Changed protected files (CI, runner and hook config). A test file among them is loaded
     // with the test files below, so it isn't read twice.
     let mut files = Vec::new();
+    // testguard's own config, changed or not: its base version says which paths to ignore.
+    // A changed one is protected and loaded below.
+    if !changed.contains_key(crate::config::PATH)
+        && let Some(file) = load_if_present(crate::config::PATH)
+    {
+        files.push(file?);
+    }
     for path in changed
         .keys()
         .filter(|p| protected(p).is_some() && !is_test_file(p))
@@ -147,7 +154,7 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         if !seen.insert(dir.clone()) {
             continue;
         }
-        add_go_mods(&dir, &mut files, &mut modules, &load_go_mod)?;
+        add_go_mods(&dir, &mut files, &mut modules, &load_if_present)?;
         if let Some(import) = parse::dir_import_path(&dir, &modules) {
             for importer in importers(root, &import)? {
                 if is_test_file(&importer) {
@@ -167,7 +174,7 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         if !done.insert(dir.clone()) {
             continue;
         }
-        add_go_mods(&dir, &mut files, &mut modules, &load_go_mod)?;
+        add_go_mods(&dir, &mut files, &mut modules, &load_if_present)?;
 
         // Its Go files: on disk now, plus any the change deleted.
         let mut names: BTreeSet<String> = changed

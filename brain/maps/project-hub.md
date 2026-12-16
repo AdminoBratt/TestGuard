@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** paused until I say go (2026-12-16). When work resumes: M1's last steps, a recorded session showing the Stop hook send the agent back, and the `testguard.toml` ignore list. M0 is done; all M1 code is merged: the four rules (PRs 3-9) and `testguard hook stop` (PR 10), with every known gap on [[blind-spots]]. Status checked 2026-12-16.
+**Current focus:** M1's last step, a recorded Claude Code session showing the Stop hook send the agent back; it needs my machine. M0 is done; all M1 code is built: the four rules (PRs 3-9), `testguard hook stop` (PR 10) and the `testguard.toml` ignore list (PR 12), with every known gap on [[blind-spots]]. Status checked 2026-12-16.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-16: `testguard.toml` gets an `ignore` list, read from the merge base so only a
+  merged edit counts; findings under it are dropped after the rules run. The base branch stays
+  on the command line ([[0015-ignore-list]]) ([[2026-12-16-ignore-list]])
 - 2026-12-16: Work pauses after PR 10, with all M1 code merged, until I say go
   ([[2026-12-16-m1-code-done-session]])
 - 2026-12-16: `testguard hook stop` is the Stop hook: findings on stderr with exit 2, run in
@@ -97,12 +100,11 @@ in `decisions/`.
 - Which second language for v0.4? Decide after M4.
 - Exactly which published reward-hacking taxonomies feed the dataset? Pick in M2.
 - Where on disk do approvals live (XDG data dir vs `~/.testguard/`)? Decide in M3.
-- How does testguard skip its own fixture files when run on this repo? Likely an ignore list
-  in `testguard.toml`, M1.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 
 ## Logs
 
+- [[2026-12-16-ignore-list]]: M1, the `testguard.toml` ignore list
 - [[2026-12-16-m1-code-done-session]]: the day's session: PRs 9 and 10 merged after review, all M1 code in, work paused
 - [[2026-12-16-stop-hook]]: M1, `testguard hook stop` and the README hook config
 - [[2026-12-16-protected-file-rule]]: M1, the protected-file rule

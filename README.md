@@ -30,6 +30,20 @@ testguard check develop    # or with another base branch
 It prints one line per weakened test or edited protected file and exits 1, exits 0 when nothing was weakened, and
 exits 2 (which also blocks) when it can't check, for example when a test file doesn't parse.
 
+## Ignoring test data
+
+Folders that hold cheats on purpose, like test fixtures, can be muted in a `testguard.toml` at
+the repo root:
+
+```toml
+ignore = ["tests/fixtures", "testdata/cheats"]
+```
+
+Each entry is a file or folder from the repo root; findings in it are dropped. testguard reads
+this list from the base branch, not from your working copy, so an edit to it counts only after
+it's merged, and the edit itself is a finding (`testguard.toml` is a protected file). Anything
+it can't read, such as a typo in the key, blocks.
+
 ## Claude Code hook
 
 A Stop hook runs when the agent says it's done. With testguard there, an agent that weakened

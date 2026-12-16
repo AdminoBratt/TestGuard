@@ -1,0 +1,2 @@
+testguard.toml: the base version can't be read (unknown key `ignored` (the only key is `ignore`)), so testguard ignores nothing and blocks. A human must fix it on the base branch.
+payments/payments_test.go: test `TestRefund` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.

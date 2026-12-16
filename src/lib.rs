@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+mod config;
 pub mod diff;
 mod parse;
 mod rules;
@@ -12,7 +13,7 @@ mod rules;
 /// `None` means the file did not exist on that side. Besides changed test files and changed
 /// protected files (`rules::protected`) this holds context, changed or not: the other Go files
 /// of their packages, the packages they import from the same module, and the `go.mod` files
-/// that say where those packages are.
+/// that say where those packages are, and the root `testguard.toml` if there is one.
 pub struct ChangedFile {
     pub path: String,
     pub before: Option<String>,
@@ -40,9 +41,30 @@ pub fn is_go_mod(path: &str) -> bool {
     path == "go.mod" || path.ends_with("/go.mod")
 }
 
-/// Runs every rule over a set of files (see `ChangedFile`). Findings come in input order.
+/// Runs every rule over a set of files (see `ChangedFile`), then drops the findings in paths
+/// the base's `testguard.toml` ignores. Findings come in input order.
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = rules::changed_protected_files(files);
+    // The base version, so an agent's edit to the list can't silence anything before a human
+    // has merged it (ADR 0015). A list that can't be read ignores nothing and blocks.
+    let base_config = files
+        .iter()
+        .find(|f| f.path == config::PATH)
+        .and_then(|f| f.before.as_deref());
+    let ignored = match base_config.map(config::ignored) {
+        Some(Err(e)) => {
+            findings.push(Finding {
+                path: config::PATH.to_string(),
+                message: format!(
+                    "the base version can't be read ({e}), so testguard ignores nothing and \
+                     blocks. A human must fix it on the base branch."
+                ),
+            });
+            Vec::new()
+        }
+        Some(Ok(list)) => list,
+        None => Vec::new(),
+    };
     let mut before = Vec::new();
     let mut after = Vec::new();
     for file in files.iter().filter(|f| is_go_file(&f.path)) {
@@ -73,6 +95,9 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::dropped_assertions(&before, &after));
     findings.extend(rules::added_skips(&before, &after));
     findings.extend(rules::test_main_never_runs(&before, &after));
+    // The rules above saw every file, so a helper in an ignored folder still counts for the
+    // tests outside it. The config itself is never ignored.
+    findings.retain(|f| f.path == config::PATH || !config::is_ignored(&f.path, &ignored));
     findings
 }
 
