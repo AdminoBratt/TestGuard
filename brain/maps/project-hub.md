@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M1, `testguard hook stop` next. M0 is done; the deleted-test, assertion-drop and new-skip rules are merged (PRs 3-7) and the protected-file rule is built, with every known gap on [[blind-spots]]. Status checked 2026-12-16.
+**Current focus:** M1's last steps: a recorded session showing the Stop hook send the agent back, and the `testguard.toml` ignore list. M0 is done; the four rules are merged (PRs 3-9) and `testguard hook stop` is built, with every known gap on [[blind-spots]]. Status checked 2026-12-16.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-16: `testguard hook stop` is the Stop hook: findings on stderr with exit 2, run in
+  `CLAUDE_PROJECT_DIR`, the stdin JSON ignored so the agent is sent back every time; the README
+  config ends in `|| exit 2` so a missing binary blocks ([[0014-stop-hook]]) ([[2026-12-16-stop-hook]])
 - 2026-12-16: Protected files are a fixed list in code (CI, runner config, Claude Code
   settings and hook scripts, `testguard.toml`); any edit to one is a finding
   ([[0013-protected-file-rule]]) ([[2026-12-16-protected-file-rule]])
@@ -98,6 +101,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-16-stop-hook]]: M1, `testguard hook stop` and the README hook config
 - [[2026-12-14-m1-rules-session]]: the day's session: PRs 3-7, the blind-spot rule, the reviewer session that merges
 - [[2026-12-14-cross-package-helpers]]: skip helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: M1, the new-skip rule

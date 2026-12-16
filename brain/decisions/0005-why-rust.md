@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [why rust]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 source: "[[2026-12-14-set-up-project]]"
 status: seed
 ---
@@ -19,7 +19,7 @@ easy to install, and tree-sitter is a C library.
 ## Decision
 
 Write testguard in Rust, one crate, with tree-sitter, adding clap, serde/serde_json and toml
-when a feature needs them (clap waits for a second command, [[0008-deleted-test-rule]]).
+when a feature needs them (clap waits for `approve` and its flags, [[0014-stop-hook]]).
 
 ## Why
 

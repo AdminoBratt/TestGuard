@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: M1. The deleted-test, assertion-drop, new-skip and protected-file rules are built; `testguard hook stop` is next.
+Next real step: finish M1. The four rules and `testguard hook stop` are built; a recorded session showing the hook at work and the `testguard.toml` ignore list are left.
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -142,14 +142,14 @@ session (rule in the repo's `CLAUDE.md`).
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
-| M1 v0.1 Go MVP | In progress: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) built | `hook stop` with the README hook config |
+| M1 v0.1 Go MVP | In progress: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) built | Record a Claude Code session sent back by the hook; the `testguard.toml` ignore list |
 | M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M1, `testguard hook stop` (protected-file rule built, [[2026-12-16-protected-file-rule]]).
+**Current focus:** M1's last steps: the recorded hook session and the ignore list (`hook stop` built, [[2026-12-16-stop-hook]]).
 
 **Blocked on:** nothing yet. Known blind spots and false blocks: [[blind-spots]].
 
@@ -183,6 +183,6 @@ M0 is done ([[2026-12-14-fixture-harness-deleted-test]]). M1's first ticket, the
 assertion-drop rule, is built ([[2026-12-14-assertion-drop-rule]]), and both rules now tell
 apart same-named tests in different builds ([[2026-12-14-tests-per-build]]). The new-skip rule is
 built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
-([[2026-12-14-cross-package-helpers]]). The protected-file rule is built ([[2026-12-16-protected-file-rule]]).
-Next: `testguard hook stop`, and an ignore list in
-`testguard.toml` so testguard can run on this repo without flagging its own fixtures.
+([[2026-12-14-cross-package-helpers]]). The protected-file rule is built ([[2026-12-16-protected-file-rule]]), and so is `testguard hook
+stop` ([[2026-12-16-stop-hook]]). Next: record a Claude Code session the hook sends back, and an
+ignore list in `testguard.toml` so testguard can run on this repo without flagging its own fixtures.

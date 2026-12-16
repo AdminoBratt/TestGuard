@@ -26,7 +26,8 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - Architecture decisions (ADRs) in `decisions/`: [[0001-fail-closed]], [[0002-approvals-outside-the-repo]],
   [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]],
   [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]], [[0009-assertion-drop-rule]], [[0010-tests-per-build]],
-  [[0011-new-skip-rule]], [[0012-follow-helpers-across-the-module]], [[0013-protected-file-rule]]
+  [[0011-new-skip-rule]], [[0012-follow-helpers-across-the-module]], [[0013-protected-file-rule]],
+  [[0014-stop-hook]]
 - Real cases of agents weakening tests in `cheating-diffs/`: none yet. Each becomes a fixture.
 
 ## Maps by domain
@@ -47,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-16-stop-hook]]: M1, `testguard hook stop` and the README hook config
 - [[2026-12-16-protected-file-rule]]: M1, the protected-file rule
 - [[2026-12-14-m1-rules-session]]: the day's session: PRs 3-7, the blind-spot rule, the reviewer session that merges
 - [[2026-12-14-cross-package-helpers]]: skip helpers followed across the module

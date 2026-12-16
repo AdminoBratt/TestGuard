@@ -3,8 +3,9 @@
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
 > Status: early. `testguard check` catches deleted Go tests, dropped assertions, new skips and
-> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`);
-> the Claude Code hook is next. See the [roadmap](brain/maps/roadmap.md).
+> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
+> and `testguard hook stop` runs it as a Claude Code Stop hook. Approvals come next. See the
+> [roadmap](brain/maps/roadmap.md).
 
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
@@ -28,6 +29,48 @@ testguard check develop    # or with another base branch
 
 It prints one line per weakened test or edited protected file and exits 1, exits 0 when nothing was weakened, and
 exits 2 (which also blocks) when it can't check, for example when a test file doesn't parse.
+
+## Claude Code hook
+
+A Stop hook runs when the agent says it's done. With testguard there, an agent that weakened
+a test is sent back to work with the findings instead of finishing. Install the binary on your
+`PATH`, then add this to your repo's `.claude/settings.json`:
+
+```bash
+cargo install --path .     # from a clone of this repo; puts testguard in ~/.cargo/bin
+```
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "testguard hook stop || { echo \"testguard could not run\"; exit 2; }"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- `testguard hook stop` checks the folder the session started in (`CLAUDE_PROJECT_DIR`), even
+  if the agent moved elsewhere. Add a branch name (`testguard hook stop develop`) if your base
+  isn't `main`.
+- Findings go to stderr with exit code 2, the one code that makes Claude Code send the agent
+  back. Any other failure exits 2 too, so the hook fails closed. A line also goes to stdout,
+  because Claude Code lets the agent stop after an exit 2 with empty stdout whose stderr says
+  "No such file" (it takes that for a missing script).
+- The part after `||` keeps it closed when testguard itself is missing or won't start: without
+  it, "command not found" (exit 127) would only be a warning and the agent would stop anyway.
+  The `echo` is there for the same empty-stdout reason.
+- The agent keeps being sent back until the tests are restored. If you meant the test change,
+  press Esc to stop the agent; approving a finding comes with `testguard approve` (planned).
+- `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
+  finding wherever testguard runs.
 
 ## Development
 

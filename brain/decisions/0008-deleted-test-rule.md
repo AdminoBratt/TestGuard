@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [deleted-test rule]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 source: "[[2026-12-14-fixture-harness-deleted-test]]"
 status: seed
 ---
@@ -36,7 +36,8 @@ from a rename or a move, and what to do with a file that won't parse.
 Rust choices:
 
 - **`std::env::args` and a `match` on a slice** instead of clap, for one command. clap comes
-  when `hook` and `approve` arrive, replacing ADR 0005's "clap from day one".
+  when `approve` arrives with its flags, replacing ADR 0005's "clap from day one". `hook stop` still
+  fit the `match` ([[0014-stop-hook]]).
 - **`Result<_, String>` with `?`** for errors: the message is all that's needed, and `?`
   passes it up like Go's `if err != nil { return err }` in one character.
 - **`Option<String>` for a file's before and after**: `None` means "the file didn't exist on
