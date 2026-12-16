@@ -174,6 +174,9 @@ fn check_reads_changed_and_untracked_protected_files() {
     let testguard = env!("CARGO_BIN_EXE_testguard");
 
     fs::write(dir.join("Makefile"), "test:\n\tgo test -short ./...\n").unwrap();
+    // A test file in a protected folder is one file, reported once.
+    fs::create_dir_all(dir.join(".github/actions/setup")).unwrap();
+    fs::write(dir.join(".github/actions/setup/main_test.go"), BASE).unwrap();
     fs::create_dir_all(dir.join(".claude")).unwrap();
     fs::write(dir.join(".claude/settings.local.json"), "{}\n").unwrap();
     let out = run(&dir, testguard, &["check"]);
@@ -185,6 +188,13 @@ fn check_reads_changed_and_untracked_protected_files() {
     );
     assert!(
         stdout.contains(".claude/settings.local.json: protected file was added"),
+        "{stdout}"
+    );
+    assert_eq!(
+        stdout
+            .matches(".github/actions/setup/main_test.go:")
+            .count(),
+        1,
         "{stdout}"
     );
     fs::remove_dir_all(&dir).unwrap();

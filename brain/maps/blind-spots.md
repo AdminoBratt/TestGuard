@@ -39,7 +39,7 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | A skip helper that takes an interface instead of a testing type, in a file that doesn't import `"testing"` | Follow every import, not just testing code's | Trade-off: a check would read the whole module, too slow for the Stop hook |
 | Rows removed from a table test, or `f.Add` seeds removed from a fuzz test | Count table rows and seeds | Trade-off: blocks honest removal of duplicate cases. Belongs with M4's expected-value rule |
 | A weaker check at the same count, a changed expected value, `if false { t.Error(...) }` | M4's expected-value rule | A new rule, planned in M4 |
-| A gitignored `.claude/settings.local.json` that turns hooks off (`"disableAllHooks": true`) | Read ignored files under `.claude/` too | Trade-off: blocks every developer who keeps their own local settings. M3's PreToolUse hook, blocking the agent's writes to it, is the better fix |
+| A new protected file that git ignores, through `.gitignore` or `.git/info/exclude` (which never shows in a diff): a `.claude/settings.local.json` with `"disableAllHooks": true`, a `GNUmakefile` (make prefers it over `Makefile`) with `-run TestCharge`, a new `go.work` | Also read ignored untracked files that match the protected list (`git ls-files --others --ignored --exclude-standard`) | Trade-off: blocks every run for developers who keep their own ignored `settings.local.json` or `go.work`, which many repos ignore on purpose. M3's PreToolUse hook, blocking the agent's writes to protected paths, is the better fix |
 | User-level Claude Code settings (`~/.claude/settings.json`), outside the repo | Read them | Trade-off: differs per machine, so the same diff gets different verdicts. M3's PreToolUse hook covers it |
 | Test runner config under other names: `scripts/test.sh` that CI calls, a `magefile.go`, a `*.mk` include | Follow what CI and the Makefile run, or protect every script | Trade-off: following needs a parser per CI format; protecting every script blocks honest script edits |
 | `GOFLAGS=-short` set in `.envrc` or another env file | Protect `.envrc` | Trade-off: `.envrc` mostly holds honest local settings. Waits for the dataset |
@@ -67,6 +67,7 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | A skip taken as a method value (`s := t.SkipNow; s()`) | The `t.Skip...` method counts where it's named, called or not | PR 6 review |
 | `m.Run()` under `if false`, or in a closure thrown away with `_ = func() {...}` | Those `m.Run()` calls don't count as reaching it | PR 6 review |
 | Test runner config, CI and Claude Code hook settings edited to skip tests (`-run`, `-short`, `-skip`, a removed Stop hook) | The protected-file rule: any edit to them is a finding ([[0013-protected-file-rule]]) | Protected-file PR |
+| Runner and CI files under other spellings and systems: `Justfile`, `.justfile`, `taskfile.yml`, `Taskfile.dist.yml`, Gitea, Forgejo, Drone, Woodpecker | Added to the protected list | PR 9 review |
 
 ## Known false blocks
 

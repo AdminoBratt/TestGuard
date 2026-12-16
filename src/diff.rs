@@ -82,9 +82,13 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     let load_go_mod =
         |path: &str| (root.join(path).is_file() || changed.contains_key(path)).then(|| load(path));
 
-    // Changed protected files (CI, runner and hook config); none of them is a Go file.
+    // Changed protected files (CI, runner and hook config). A test file among them is loaded
+    // with the test files below, so it isn't read twice.
     let mut files = Vec::new();
-    for path in changed.keys().filter(|p| protected(p).is_some()) {
+    for path in changed
+        .keys()
+        .filter(|p| protected(p).is_some() && !is_test_file(p))
+    {
         files.push(load(path)?);
     }
     let mut modules = Vec::new();

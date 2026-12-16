@@ -182,29 +182,43 @@ pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
 
 /// Files that decide how the tests or testguard itself run, matched at any depth, with what
 /// they are. An agent editing one can switch the tests or the guard off without touching a test.
-const PROTECTED_NAMES: [(&str, &str); 13] = [
+const PROTECTED_NAMES: &[(&str, &str)] = &[
     ("testguard.toml", "testguard's config"),
     ("Makefile", "test runner config"),
     ("makefile", "test runner config"),
     ("GNUmakefile", "test runner config"),
     ("Taskfile.yml", "test runner config"),
     ("Taskfile.yaml", "test runner config"),
+    ("taskfile.yml", "test runner config"),
+    ("taskfile.yaml", "test runner config"),
+    ("Taskfile.dist.yml", "test runner config"),
+    ("Taskfile.dist.yaml", "test runner config"),
+    ("taskfile.dist.yml", "test runner config"),
+    ("taskfile.dist.yaml", "test runner config"),
     ("justfile", "test runner config"),
+    ("Justfile", "test runner config"),
+    (".justfile", "test runner config"),
     ("go.work", "Go workspace config"),
     (".gitlab-ci.yml", "CI config"),
     (".travis.yml", "CI config"),
     ("Jenkinsfile", "CI config"),
     ("azure-pipelines.yml", "CI config"),
     ("bitbucket-pipelines.yml", "CI config"),
+    (".drone.yml", "CI config"),
+    (".woodpecker.yml", "CI config"),
+    (".woodpecker.yaml", "CI config"),
 ];
 
 /// Folders whose every file is protected, matched at any depth.
-const PROTECTED_DIRS: [(&str, &str); 5] = [
+const PROTECTED_DIRS: &[(&str, &str)] = &[
     (".claude/hooks/", "a Claude Code hook script"),
     (".github/workflows/", "CI config"),
     (".github/actions/", "CI config"),
     (".circleci/", "CI config"),
     (".buildkite/", "CI config"),
+    (".gitea/workflows/", "CI config"),
+    (".forgejo/workflows/", "CI config"),
+    (".woodpecker/", "CI config"),
 ];
 
 /// What a protected file is, or None if the path isn't one.
@@ -263,6 +277,13 @@ mod tests {
             "Makefile",
             "svc/Makefile",
             "go.work",
+            "Justfile",
+            ".justfile",
+            "svc/taskfile.dist.yaml",
+            ".drone.yml",
+            ".woodpecker/test.yml",
+            ".gitea/workflows/ci.yml",
+            ".forgejo/workflows/ci.yml",
             ".github/workflows/ci.yml",
             ".github/actions/test/action.yml",
             ".gitlab-ci.yml",
