@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [plan, milestones]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 status: seed
 ---
 
@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: M1. The deleted-test, assertion-drop and new-skip rules are built and merged; the protected-file rule is next.
+Next real step: M1. The deleted-test, assertion-drop, new-skip and protected-file rules are built; `testguard hook stop` is next.
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -142,14 +142,14 @@ session (rule in the repo's `CLAUDE.md`).
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
-| M1 v0.1 Go MVP | In progress: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) built | Protected-file rule, then `hook stop` |
+| M1 v0.1 Go MVP | In progress: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) built | `hook stop` with the README hook config |
 | M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M1, the protected-file rule (PRs 3-7 merged, [[2026-12-14-m1-rules-session]]).
+**Current focus:** M1, `testguard hook stop` (protected-file rule built, [[2026-12-16-protected-file-rule]]).
 
 **Blocked on:** nothing yet. Known blind spots and false blocks: [[blind-spots]].
 
@@ -164,6 +164,7 @@ session (rule in the repo's `CLAUDE.md`).
 | What counts as a skip | `Skip`, `Skipf`, `SkipNow` on any test handle or `s.T()`, a skip-named helper, a same-package func or suite method that skips, a `return` with code after it or a bare `if ... { return }` at a test's top; a finding when an existing test gains one; a TestMain that doesn't reach `m.Run()` is a finding too ([[0011-new-skip-rule]]) | The dataset shows misses |
 | Rename vs deletion | Same package, same build constraints and byte-identical body = rename; anything else is a deletion ([[0008-deleted-test-rule]]) | The dataset shows renames with edits blocking honest work |
 | Fixture format | Plain folders compared to `expected.txt`, no snapshot crate | Expected files get painful to update |
+| Protected files | A fixed list in code (CI, runner config, `.claude/settings*.json` and hooks, `testguard.toml`); any edit is a finding ([[0013-protected-file-rule]]) | Someone needs another path protected |
 | Second language | Decide after M4, from what the dataset shows | M4 is done |
 
 **Main risks**
@@ -182,5 +183,6 @@ M0 is done ([[2026-12-14-fixture-harness-deleted-test]]). M1's first ticket, the
 assertion-drop rule, is built ([[2026-12-14-assertion-drop-rule]]), and both rules now tell
 apart same-named tests in different builds ([[2026-12-14-tests-per-build]]). The new-skip rule is
 built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
-([[2026-12-14-cross-package-helpers]]). Next: the protected-file rule and `testguard hook stop`, and an ignore list in
+([[2026-12-14-cross-package-helpers]]). The protected-file rule is built ([[2026-12-16-protected-file-rule]]).
+Next: `testguard hook stop`, and an ignore list in
 `testguard.toml` so testguard can run on this repo without flagging its own fixtures.

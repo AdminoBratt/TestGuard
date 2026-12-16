@@ -163,3 +163,29 @@ func TestA(t *testing.T) { y.NeedsDB(t); t.Fatal(\"a\") }\n";
     assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestA` gained skips"));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn check_reads_changed_and_untracked_protected_files() {
+    let makefile = "test:\n\tgo test ./...\n";
+    let dir = repo(
+        "protected",
+        &[("pay_test.go", BASE), ("Makefile", makefile)],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    fs::write(dir.join("Makefile"), "test:\n\tgo test -short ./...\n").unwrap();
+    fs::create_dir_all(dir.join(".claude")).unwrap();
+    fs::write(dir.join(".claude/settings.local.json"), "{}\n").unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Makefile: protected file was changed"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(".claude/settings.local.json: protected file was added"),
+        "{stdout}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}

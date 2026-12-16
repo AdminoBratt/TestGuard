@@ -1,7 +1,9 @@
-//! Asks git which test files changed since the base branch, and reads both versions.
+//! Asks git which test and protected files changed since the base branch, and reads both
+//! versions.
 //! Every failure is an `Err`, never a silently skipped file (ADR 0001).
 
 use crate::rules::package;
+use crate::rules::protected;
 use crate::{ChangedFile, is_go_file, is_test_file, parse};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -80,7 +82,11 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     let load_go_mod =
         |path: &str| (root.join(path).is_file() || changed.contains_key(path)).then(|| load(path));
 
+    // Changed protected files (CI, runner and hook config); none of them is a Go file.
     let mut files = Vec::new();
+    for path in changed.keys().filter(|p| protected(p).is_some()) {
+        files.push(load(path)?);
+    }
     let mut modules = Vec::new();
     let mut todo = Vec::new();
     for path in changed.keys().filter(|p| is_test_file(p)) {

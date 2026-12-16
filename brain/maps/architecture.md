@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [architecture, system design]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 status: seed
 ---
 
@@ -54,10 +54,10 @@ flowchart LR
 | CLI entry | `src/main.rs` | Parses `testguard check [<base>]` with plain `std::env::args`; exit 0 clean, 1 findings, 2 error. `hook <event>` and `approve` (with clap) are planned | `lib`, `diff` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config (planned) | `src/config.rs` | Reads `testguard.toml` (base branch, protected paths, ignored paths) | main |
-| Diff | `src/diff.rs` | Runs `git` for the merge base, changed and untracked test files, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
+| Diff | `src/diff.rs` | Runs `git` for the merge base, changed and untracked test and protected files, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
 | Parse | `src/parse.rs` | Parses a Go file with tree-sitter (queries compiled once per run) and lists its tests with their assertion and skip counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`) | parse |
-| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests | lib |
+| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]) | lib, diff |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
 | Hook render (planned) | `src/render.rs` | Hook: stderr + exit 2. `--json` | stdout, stderr |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
@@ -82,15 +82,18 @@ flowchart LR
 Today, `testguard check [<base>]` (default `main`):
 
 1. `diff` finds the repo root and the merge base with the base branch, then lists changed and
-   untracked `*_test.go` files and reads both versions of each, plus the context helpers need:
-   every Go file in those folders, go.mod, and the module packages testing code imports.
+   untracked `*_test.go` and protected files and reads both versions of each, plus the context
+   helpers need: every Go file in those folders, go.mod, and the module packages testing code
+   imports.
 2. `check` parses each version; a file that won't parse becomes a finding and is left out.
    Per side, it settles which funcs skip their caller (across packages, through go.mod) and
    which types are testify suites, since those can live in another file.
 3. The deleted-test rule compares the tests before and after (package + build constraints +
    name, [[0010-tests-per-build]]; identical-body renames allowed, [[0008-deleted-test-rule]]); the assertion-drop rule compares each
    surviving test's assertion count ([[0009-assertion-drop-rule]]); the new-skip rule flags a surviving
-   test that gained skips, and a TestMain that stopped reaching `m.Run()` ([[0011-new-skip-rule]]).
+   test that gained skips, and a TestMain that stopped reaching `m.Run()` ([[0011-new-skip-rule]]);
+   the protected-file rule flags any added, changed or deleted protected file
+   ([[0013-protected-file-rule]]).
 4. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
 
 Planned, for the Stop hook:
@@ -108,6 +111,7 @@ Planned, for the Stop hook:
 
 ## Logs
 
+- [[2026-12-16-protected-file-rule]]: fourth rule, protected files
 - [[2026-12-14-cross-package-helpers]]: helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: third rule, skip counts, and the blind-spot fixes
 - [[2026-12-14-assertion-drop-rule]]: second rule, assertion counts

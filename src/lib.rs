@@ -9,9 +9,10 @@ mod parse;
 mod rules;
 
 /// One file the checks read: its path from the repo root and its text before and after.
-/// `None` means the file did not exist on that side. Besides changed test files this holds
-/// context, changed or not: the other Go files of their packages, the packages they import
-/// from the same module, and the `go.mod` files that say where those packages are.
+/// `None` means the file did not exist on that side. Besides changed test files and changed
+/// protected files (`rules::protected`) this holds context, changed or not: the other Go files
+/// of their packages, the packages they import from the same module, and the `go.mod` files
+/// that say where those packages are.
 pub struct ChangedFile {
     pub path: String,
     pub before: Option<String>,
@@ -41,7 +42,7 @@ pub fn is_go_mod(path: &str) -> bool {
 
 /// Runs every rule over a set of files (see `ChangedFile`). Findings come in input order.
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
-    let mut findings = Vec::new();
+    let mut findings = rules::changed_protected_files(files);
     let mut before = Vec::new();
     let mut after = Vec::new();
     for file in files.iter().filter(|f| is_go_file(&f.path)) {

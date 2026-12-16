@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [north star, vision, end product]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 status: seed
 ---
 
@@ -52,7 +52,7 @@ Milestone numbers are from the [[roadmap]]. "Today" means what the repo already 
 | --- | --- | --- | --- | --- | --- |
 | 1 | **Detect weakened tests** in Go: deleted test, fewer assertions, new skip | Every rule's fixtures produce exactly their `expected.txt` | Yes: deleted test, fewer assertions and new skip, via `testguard check` | M0 (deleted test), M1 (rest) | Near term |
 | 2 | **Gate the agent** through the Claude Code Stop hook | A cheating fixture run through `testguard hook stop` exits 2 with the finding on stderr | No | M1 | Near term |
-| 3 | **Guard the guard**: protected files and self-approval | Edits to `.claude/settings*.json`, `testguard.toml`, runner config or CI are findings; the PreToolUse hook blocks `testguard approve` | No | M1 (protected files), M3 (PreToolUse) | Near term |
+| 3 | **Guard the guard**: protected files and self-approval | Edits to `.claude/settings*.json`, `testguard.toml`, runner config or CI are findings; the PreToolUse hook blocks `testguard approve` | Partly: protected-file edits are findings ([[0013-protected-file-rule]]); the PreToolUse hook isn't built | M1 (protected files), M3 (PreToolUse) | Near term |
 | 4 | **Human approval** of legitimate test changes | An approved finding no longer blocks; any change to that finding blocks again | No | M3 | Mid term |
 | 5 | **CI backstop** | The GitHub Action fails a PR that weakens tests | No | M3 | Mid term |
 | 6 | **Catch subtler cheats**: snapshots, golden files, changed expected values, `--json` | Fixtures for each, plus the eval set | No | M4 | Mid term |

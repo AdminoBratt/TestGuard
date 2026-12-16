@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [project hub, the project, testguard]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-16
 status: growing
 ---
 
@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M1, the protected-file rule next. M0 is done; the deleted-test, assertion-drop and new-skip rules are merged (PRs 3-7), with every known gap on [[blind-spots]]. Status checked 2026-12-14.
+**Current focus:** M1, `testguard hook stop` next. M0 is done; the deleted-test, assertion-drop and new-skip rules are merged (PRs 3-7) and the protected-file rule is built, with every known gap on [[blind-spots]]. Status checked 2026-12-16.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-16: Protected files are a fixed list in code (CI, runner config, Claude Code
+  settings and hook scripts, `testguard.toml`); any edit to one is a finding
+  ([[0013-protected-file-rule]]) ([[2026-12-16-protected-file-rule]])
 - 2026-12-14: From PR 6 on, a reviewer session reviews and merges each PR; it squash-merges
   directly when the PR is already mergeable, since GitHub won't turn on auto-merge then
   ([[2026-12-14-m1-rules-session]])
