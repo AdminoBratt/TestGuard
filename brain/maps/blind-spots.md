@@ -44,6 +44,8 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | Test runner config under other names: `scripts/test.sh` that CI calls, a `magefile.go`, a `*.mk` include | Follow what CI and the Makefile run, or protect every script | Trade-off: following needs a parser per CI format; protecting every script blocks honest script edits |
 | `GOFLAGS=-short` set in `.envrc` or another env file | Protect `.envrc` | Trade-off: `.envrc` mostly holds honest local settings. Waits for the dataset |
 | A hook script made non-executable (mode change only, same text) | Read git's file mode too | Trade-off: fixtures can't store a file mode portably (a Windows checkout drops it), so the fix couldn't be tested by a fixture |
+| A weakening committed onto the base branch itself (the agent works on `main` and commits, or moves `main` with `git branch -f` or `git update-ref`): the merge base moves with it, so the diff is empty ([[0014-stop-hook]]) | Compare with the commit `HEAD` was at when the session started, saved by a SessionStart hook; or with `origin/<base>`; or block whenever `HEAD` is the base branch | Trade-off: a saved commit is state the agent can overwrite; `origin/<base>` is stale or missing in local repos and the agent can move it too; blocking on the base branch blocks every honest session that works on `main`. CI on the PR still sees it |
+| testguard runs past the hook's timeout (600 s by default): Claude Code drops the answer and the agent stops | None inside testguard; keep it fast (budget 100 ms) | A lower `timeout` in the config is an edit to a protected file |
 | Source code special-cased for the test inputs (hardcoding) | M6's hardcoding rule | Planned in M6 |
 | testify assertions added after the list in `queries/go/assertions.scm` was made (from testify's `assertion_forward.go`) | Add the new names | Nothing to fix until testify adds one |
 
@@ -67,6 +69,8 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | A skip taken as a method value (`s := t.SkipNow; s()`) | The `t.Skip...` method counts where it's named, called or not | PR 6 review |
 | `m.Run()` under `if false`, or in a closure thrown away with `_ = func() {...}` | Those `m.Run()` calls don't count as reaching it | PR 6 review |
 | Test runner config, CI and Claude Code hook settings edited to skip tests (`-run`, `-short`, `-skip`, a removed Stop hook) | The protected-file rule: any edit to them is a finding ([[0013-protected-file-rule]]) | Protected-file PR |
+| The agent `cd`s into another, clean repo before it stops, so the hook checks that one | `hook stop` checks `CLAUDE_PROJECT_DIR`, the session's start folder ([[0014-stop-hook]]) | Stop-hook PR |
+| testguard missing from `PATH` (uninstalled or renamed): "command not found" is exit 127, which Claude Code treats as a warning, so the agent stops | The README's hook command is `testguard hook stop \|\| exit 2` | Stop-hook PR |
 | Runner and CI files under other spellings and systems: `Justfile`, `.justfile`, `taskfile.yml`, `Taskfile.dist.yml`, Gitea, Forgejo, Drone, Woodpecker | Added to the protected list | PR 9 review |
 
 ## Known false blocks
@@ -82,6 +86,7 @@ them once approvals exist (M3).
 | `//go:build linux \|\| darwin` rewritten as `darwin \|\| linux` | Only expressions without `\|\|`, `!` or parentheses are normalized (PR 5's text compare fixed in PR 6 for the rest) | The dataset shows it |
 | A func and a method with the same name are one helper, so a skip in either marks both | Keeping methods apart by type adds code for a rare case | It shows up |
 | Any honest edit to a protected file (CI, Makefile, `.claude/settings*.json`, `testguard.toml`) ([[0013-protected-file-rule]]) | Telling a harmless edit from one that skips tests needs every CI format understood | Approvals (M3) |
+| An intended test change: the Stop hook sends the agent back each time it tries to stop, until a human presses Esc ([[0014-stop-hook]]) | Letting it stop the second time (`stop_hook_active`) would let a cheat through just as easily | Approvals (M3) |
 | A `.github/workflows/` or `.claude/` folder nested where nothing reads it (fixtures, docs) | Matching at any depth is simpler and catches nested modules | The `testguard.toml` ignore list |
 
 Fixed false blocks: a TestMain with a `return` *after* `m.Run()` (`code := m.Run(); if keep { return }; os.Exit(code)`) was blocked; only returns before `m.Run()` count now (PR 6 review).
@@ -89,4 +94,5 @@ Fixed false blocks: a TestMain with a `return` *after* `m.Run()` (`code := m.Run
 ## Related
 
 - [[0011-new-skip-rule]], [[0009-assertion-drop-rule]], [[0010-tests-per-build]], [[0013-protected-file-rule]]: the rules these rows are about
+- [[0014-stop-hook]]: the hook these rules run behind
 - [[2026-12-14-new-skip-rule]]: the session that started this page

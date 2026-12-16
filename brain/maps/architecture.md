@@ -28,9 +28,9 @@ station does one job, and only the first and last stations touch the outside wor
 
 ```mermaid
 flowchart LR
-  agent([Claude Code hook<br/>or CI]) -->|stdin JSON / CLI args| main
+  agent([Claude Code hook<br/>or CI]) -->|CLI args, CLAUDE_PROJECT_DIR| main
   subgraph edges [I/O at the edges]
-    main["main<br/>check (hook, approve planned)"]
+    main["main<br/>check, hook stop (approve planned)"]
     diff["diff<br/>shells out to git"]
     approve["approve<br/>store outside the repo"]
     render["render<br/>stderr + exit 2, text + exit 1, --json"]
@@ -51,7 +51,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Second brain | `brain/`, `CLAUDE.md`, `.claude/commands/` | Knowledge and project memory, so every Claude session starts with the full picture | Claude sessions, me in Obsidian |
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
-| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` with plain `std::env::args`; exit 0 clean, 1 findings, 2 error. `hook <event>` and `approve` (with clap) are planned | `lib`, `diff` |
+| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]). `approve` is planned | `lib`, `diff` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config (planned) | `src/config.rs` | Reads `testguard.toml` (base branch, protected paths, ignored paths) | main |
 | Diff | `src/diff.rs` | Runs `git` for the merge base, changed and untracked test and protected files, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
@@ -59,7 +59,7 @@ flowchart LR
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`) | parse |
 | Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]) | lib, diff |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
-| Hook render (planned) | `src/render.rs` | Hook: stderr + exit 2. `--json` | stdout, stderr |
+| JSON render (planned) | `src/render.rs` | `--json`. The hook's stderr + exit 2 lives in `main` today | stdout |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
 | Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
 | CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans` | GitHub |
@@ -96,21 +96,20 @@ Today, `testguard check [<base>]` (default `main`):
    ([[0013-protected-file-rule]]).
 4. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
 
-Planned, for the Stop hook:
+`testguard hook stop [<base>]`, run by Claude Code's Stop hook when the agent says it's done
+([[0014-stop-hook]]):
 
-1. The agent says it's done; Claude Code runs `testguard hook stop` with JSON on stdin.
-2. `diff` asks git for files changed since the merge base with the base branch.
-3. `classify` keeps test files, snapshots and protected files; everything else is ignored.
-4. `parse` reads old and new versions of each changed test file with tree-sitter and the
-   Go queries. A parse error becomes a blocking finding.
-5. `rules` compares old and new: deleted tests, fewer assertions, new skips, touched
-   protected files.
-6. `approve` drops findings a human approved.
-7. `render` prints what was weakened and what to do on stderr and exits 2, which sends the
-   agent back to work. No findings: exit 0.
+1. `main` moves into `CLAUDE_PROJECT_DIR`, the folder the session started in, so an agent that
+   `cd`-ed into another repo is still checked there. The stdin JSON isn't read: nothing in it
+   is needed.
+2. Steps 1 to 3 above run unchanged.
+3. Findings go to stderr under one header line and the exit code is 2, which sends the agent
+   back to work with that text. Any error exits 2 too. No findings: exit 0.
+4. Planned: `approve` drops findings a human approved before step 3.
 
 ## Logs
 
+- [[2026-12-16-stop-hook]]: `testguard hook stop` and the README hook config
 - [[2026-12-16-protected-file-rule]]: fourth rule, protected files
 - [[2026-12-14-cross-package-helpers]]: helpers followed across the module
 - [[2026-12-14-new-skip-rule]]: third rule, skip counts, and the blind-spot fixes

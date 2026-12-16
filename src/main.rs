@@ -1,26 +1,48 @@
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: testguard check [<base-branch>]   (base defaults to main)";
+const USAGE: &str = "usage: testguard check [<base-branch>]       print findings, exit 1 if any
+       testguard hook stop [<base-branch>]   Claude Code Stop hook: findings on stderr, exit 2
+(the base branch defaults to main)";
 
-/// Exit codes: 0 no findings, 1 findings, 2 usage or other error (which also blocks).
+/// Exit codes for `check`: 0 no findings, 1 findings, 2 usage or other error (which also
+/// blocks). `hook stop` uses 2 for findings too, the only code that makes Claude Code's Stop
+/// hook send the agent back to work (ADR 0014).
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let base = match args.as_slice() {
-        [cmd] if cmd == "check" => "main",
-        [cmd, base] if cmd == "check" => base.as_str(),
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (hook, base) = match args.as_slice() {
+        ["check"] => (false, "main"),
+        ["check", base] => (false, *base),
+        ["hook", "stop"] => (true, "main"),
+        ["hook", "stop", base] => (true, *base),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
 
+    // The hook checks the folder the session started in, not wherever the agent `cd`-ed to.
+    if hook
+        && let Some(dir) = std::env::var_os("CLAUDE_PROJECT_DIR")
+        && let Err(e) = std::env::set_current_dir(&dir)
+    {
+        eprintln!("testguard: can't enter CLAUDE_PROJECT_DIR {dir:?}: {e}");
+        return ExitCode::from(2);
+    }
+
     match testguard::diff::changed_files(base) {
         Ok(files) => {
             let findings = testguard::check(&files);
-            print!("{}", testguard::render(&findings));
             if findings.is_empty() {
                 ExitCode::SUCCESS
+            } else if hook {
+                eprint!(
+                    "testguard: you can't stop yet, because these changes weaken the tests:\n{}",
+                    testguard::render(&findings)
+                );
+                ExitCode::from(2)
             } else {
+                print!("{}", testguard::render(&findings));
                 ExitCode::from(1)
             }
         }

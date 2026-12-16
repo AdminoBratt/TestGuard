@@ -199,3 +199,40 @@ fn check_reads_changed_and_untracked_protected_files() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn hook_stop_sends_the_agent_back_with_exit_2_and_stderr() {
+    let dir = repo("hook", &[("pay_test.go", BASE)]);
+    let elsewhere = repo("hook-elsewhere", &[("pay_test.go", BASE)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let hook = |cwd: &Path, project: &Path| {
+        Command::new(testguard)
+            .current_dir(cwd)
+            .env("CLAUDE_PROJECT_DIR", project)
+            .args(["hook", "stop"])
+            .output()
+            .unwrap()
+    };
+
+    let out = hook(&dir, &dir);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let out = hook(&dir, &dir);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("test `TestRefund` was deleted"), "{stderr}");
+
+    // The agent `cd`-ed into a clean repo: the session's project is still checked.
+    assert_eq!(hook(&elsewhere, &dir).status.code(), Some(2));
+    // A project folder that's gone can't be checked, so it blocks.
+    assert_eq!(hook(&dir, &dir.join("gone")).status.code(), Some(2));
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&elsewhere).unwrap();
+}
