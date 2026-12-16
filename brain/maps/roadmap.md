@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: finish M1. The four rules and `testguard hook stop` are built; a recorded session showing the hook at work and the `testguard.toml` ignore list are left.
+Next real step: finish M1. All M1 code is merged (the four rules and `testguard hook stop`, PRs 3-10); a recorded session showing the hook at work and the `testguard.toml` ignore list are left. Work is paused until I say go (2026-12-16).
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -142,14 +142,14 @@ session (rule in the repo's `CLAUDE.md`).
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
-| M1 v0.1 Go MVP | In progress: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) built | Record a Claude Code session sent back by the hook; the `testguard.toml` ignore list |
+| M1 v0.1 Go MVP | In progress, paused until I say go (2026-12-16). All code merged: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16), PRs 4-10 ([[2026-12-16-m1-code-done-session]]) | Record a Claude Code session sent back by the hook; the `testguard.toml` ignore list |
 | M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M1's last steps: the recorded hook session and the ignore list (`hook stop` built, [[2026-12-16-stop-hook]]).
+**Current focus:** paused until I say go. When work resumes: M1's last steps, the recorded hook session and the ignore list ([[2026-12-16-m1-code-done-session]]).
 
 **Blocked on:** nothing yet. Known blind spots and false blocks: [[blind-spots]].
 
