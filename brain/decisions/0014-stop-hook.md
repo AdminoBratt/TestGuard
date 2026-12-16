@@ -38,7 +38,8 @@ as is.
 - **The stdin JSON isn't read.** Nothing in it is needed: the folder comes from the variable
   and the verdict from git. That includes `stop_hook_active`, the flag hooks use to let the
   agent stop the second time round. testguard blocks every time until the tests are back; a
-  human who meant the change presses Esc, until `testguard approve` exists (M3).
+  human who meant the change presses Esc, until `testguard approve` exists (M3). Claude Code
+  itself gives up after 8 blocks in a row (see Consequences).
 - **The README's config is `testguard hook stop || { echo "testguard could not run"; exit 2; }`.**
   If the binary is missing, the shell says "command not found" with code 127, which Claude Code
   treats as a warning. The fallback turns that, and any other failure, into a block, and its
@@ -75,6 +76,9 @@ intended change for no way out for a cheating one; a stuck agent costs a keypres
 
 - An intended test change sends the agent back each time it tries to stop, until a human stops
   it (listed on [[blind-spots]] as a false block until approvals, M3).
+- The block isn't endless: after 8 blocks in a row without a tool call in between, Claude Code
+  overrides the next one and ends the turn with a warning, weakened test included. Seen in the
+  recorded session ([[2026-12-16-recorded-stop-hook-session]]); why the cap isn't switched off is on [[blind-spots]].
 - A weakening the agent commits onto the base branch itself is invisible, since the merge base
   moves with it ([[blind-spots]], trade-off).
 - The hook needs testguard on `PATH` and a base branch that exists; either missing blocks every
