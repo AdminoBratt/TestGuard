@@ -63,10 +63,11 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         changed.insert(path.to_string(), "A".to_string());
     }
     // `git update-index --assume-unchanged` or `--skip-worktree` makes `git diff` trust the
-    // index for a file and miss its edits. ls-files -v tags those with a lowercase letter or
-    // `S`; read the ones on disk as changed. One that's gone from disk isn't counted, since
-    // sparse checkouts leave skip-worktree files off disk.
-    // shortcut: a flagged file deleted from disk isn't seen, see brain/maps/blind-spots.md
+    // index for a file and miss its edits. ls-files -v tags skip-worktree `S` (`s` with both
+    // flags) and assume-unchanged with another lowercase letter. A flagged file on disk is
+    // read as changed; one gone from disk is deleted, unless it's skip-worktree, which sparse
+    // checkouts leave off disk on purpose.
+    // shortcut: a skip-worktree file deleted from disk isn't seen, see brain/maps/blind-spots.md
     let index = git(root, &["ls-files", "-v", "-z"])?;
     for entry in index.split('\0').filter(|e| !e.is_empty()) {
         let Some((tag, path)) = entry.split_once(' ') else {
@@ -74,14 +75,23 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
                 "`git ls-files -v` printed an entry without a tag: {entry}"
             ));
         };
-        let hidden = tag == "S" || tag.chars().all(|c| c.is_ascii_lowercase());
-        if hidden && !changed.contains_key(path) && root.join(path).is_file() {
-            let in_base = !git(root, &["ls-tree", "-z", merge_base, "--", path])?.is_empty();
-            changed.insert(
-                path.to_string(),
-                if in_base { "M" } else { "A" }.to_string(),
-            );
+        let skip_worktree = tag == "S" || tag == "s";
+        let assume_unchanged = tag.chars().all(|c| c.is_ascii_lowercase());
+        if !(skip_worktree || assume_unchanged) || changed.contains_key(path) {
+            continue;
         }
+        let on_disk = root.join(path).is_file();
+        if !on_disk && skip_worktree {
+            continue;
+        }
+        let in_base = !git(root, &["ls-tree", "-z", merge_base, "--", path])?.is_empty();
+        let kind = match (in_base, on_disk) {
+            (true, true) => "M",
+            (false, true) => "A",
+            (true, false) => "D",
+            (false, false) => continue,
+        };
+        changed.insert(path.to_string(), kind.to_string());
     }
 
     // Both versions of a file: from the merge base and the working tree if it changed,

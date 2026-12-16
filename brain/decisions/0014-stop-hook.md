@@ -45,7 +45,9 @@ as is.
   `echo` keeps stdout non-empty for the reason above.
 - **git is asked the hard way.** The hook runs where the agent can run git commands, so `diff`
   turns `core.fsmonitor` off on every call and reads files flagged `--skip-worktree` or
-  `--assume-unchanged` from disk; both made `git diff` skip an edited file (found in review).
+  `--assume-unchanged` from disk, and counts a missing assume-unchanged file as deleted; both
+  flags made `git diff` skip an edited file (found in review). A missing skip-worktree file is
+  let off, because sparse checkouts leave those off disk ([[blind-spots]]).
 - **No clap yet.** Two commands fit a `match` on the argument slice; clap waits for `approve`
   and its flags.
 

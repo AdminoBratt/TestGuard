@@ -276,5 +276,12 @@ fn check_sees_edits_git_was_told_to_ignore() {
             &["update-index", &flag.replace("--", "--no-"), "pay_test.go"],
         );
     }
+
+    // A whole test file deleted from disk behind --assume-unchanged is still deleted.
+    git(&dir, &["update-index", "--assume-unchanged", "pay_test.go"]);
+    fs::remove_file(dir.join("pay_test.go")).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestCharge` was deleted"));
     fs::remove_dir_all(&dir).unwrap();
 }
