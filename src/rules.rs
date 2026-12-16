@@ -1,6 +1,6 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
-use crate::Finding;
+use crate::{ChangedFile, Finding};
 
 /// A test function and where it lives.
 pub struct Test {
@@ -178,4 +178,129 @@ pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// Files that decide how the tests or testguard itself run, matched at any depth, with what
+/// they are. An agent editing one can switch the tests or the guard off without touching a test.
+const PROTECTED_NAMES: &[(&str, &str)] = &[
+    ("testguard.toml", "testguard's config"),
+    ("Makefile", "test runner config"),
+    ("makefile", "test runner config"),
+    ("GNUmakefile", "test runner config"),
+    ("Taskfile.yml", "test runner config"),
+    ("Taskfile.yaml", "test runner config"),
+    ("taskfile.yml", "test runner config"),
+    ("taskfile.yaml", "test runner config"),
+    ("Taskfile.dist.yml", "test runner config"),
+    ("Taskfile.dist.yaml", "test runner config"),
+    ("taskfile.dist.yml", "test runner config"),
+    ("taskfile.dist.yaml", "test runner config"),
+    ("justfile", "test runner config"),
+    ("Justfile", "test runner config"),
+    (".justfile", "test runner config"),
+    ("go.work", "Go workspace config"),
+    (".gitlab-ci.yml", "CI config"),
+    (".travis.yml", "CI config"),
+    ("Jenkinsfile", "CI config"),
+    ("azure-pipelines.yml", "CI config"),
+    ("bitbucket-pipelines.yml", "CI config"),
+    (".drone.yml", "CI config"),
+    (".woodpecker.yml", "CI config"),
+    (".woodpecker.yaml", "CI config"),
+];
+
+/// Folders whose every file is protected, matched at any depth.
+const PROTECTED_DIRS: &[(&str, &str)] = &[
+    (".claude/hooks/", "a Claude Code hook script"),
+    (".github/workflows/", "CI config"),
+    (".github/actions/", "CI config"),
+    (".circleci/", "CI config"),
+    (".buildkite/", "CI config"),
+    (".gitea/workflows/", "CI config"),
+    (".forgejo/workflows/", "CI config"),
+    (".woodpecker/", "CI config"),
+];
+
+/// What a protected file is, or None if the path isn't one.
+pub fn protected(path: &str) -> Option<&'static str> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    // A leading "/" so a folder matches at the root and below it alike.
+    let dirs = format!("/{}", &path[..path.len() - name.len()]);
+    if dirs.ends_with("/.claude/") && name.starts_with("settings") && name.ends_with(".json") {
+        return Some("Claude Code settings");
+    }
+    let by_name = PROTECTED_NAMES.iter().find(|(n, _)| *n == name);
+    let by_dir = PROTECTED_DIRS
+        .iter()
+        .find(|(d, _)| dirs.contains(&format!("/{d}")));
+    by_name.or(by_dir).map(|(_, what)| *what)
+}
+
+/// A protected file that was added, changed or deleted is a finding, whatever the edit:
+/// telling a harmless edit from one that switches tests off would need to understand every
+/// CI and runner format, so a human looks instead (fail closed, ADR 0001).
+pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for file in files.iter().filter(|f| f.before != f.after) {
+        let Some(what) = protected(&file.path) else {
+            continue;
+        };
+        let verb = match (&file.before, &file.after) {
+            (None, _) => "was added",
+            (_, None) => "was deleted",
+            _ => "was changed",
+        };
+        findings.push(Finding {
+            path: file.path.clone(),
+            message: format!(
+                "protected file {verb} ({what}). It decides how the tests or testguard run, so \
+                 an agent must not touch it. Undo the edit and fix the code instead. If the change \
+                 is intended, a human must approve it."
+            ),
+        });
+    }
+    findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::protected;
+
+    #[test]
+    fn protected_paths() {
+        for path in [
+            ".claude/settings.json",
+            ".claude/settings.local.json",
+            "svc/.claude/settings.json",
+            ".claude/hooks/stop.sh",
+            "testguard.toml",
+            "Makefile",
+            "svc/Makefile",
+            "go.work",
+            "Justfile",
+            ".justfile",
+            "svc/taskfile.dist.yaml",
+            ".drone.yml",
+            ".woodpecker/test.yml",
+            ".gitea/workflows/ci.yml",
+            ".forgejo/workflows/ci.yml",
+            ".github/workflows/ci.yml",
+            ".github/actions/test/action.yml",
+            ".gitlab-ci.yml",
+        ] {
+            assert!(protected(path).is_some(), "{path} should be protected");
+        }
+        for path in [
+            ".claude/commands/x.md",
+            ".claude/settings.json.bak",
+            "notmyclaude/settings.json",
+            "Makefile.md",
+            "docs/github/workflows/ci.yml",
+            "x.github/workflows/ci.yml",
+            "pay/pay_test.go",
+            ".github/CODEOWNERS",
+        ] {
+            assert!(protected(path).is_none(), "{path} should not be protected");
+        }
+    }
 }

@@ -2,8 +2,9 @@
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
-> Status: early. `testguard check` catches deleted Go tests; more rules and the Claude Code
-> hook are next. See the [roadmap](brain/maps/roadmap.md).
+> Status: early. `testguard check` catches deleted Go tests, dropped assertions, new skips and
+> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`);
+> the Claude Code hook is next. See the [roadmap](brain/maps/roadmap.md).
 
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
@@ -25,7 +26,7 @@ testguard check            # compare the working tree with the merge base of mai
 testguard check develop    # or with another base branch
 ```
 
-It prints one line per weakened test and exits 1, exits 0 when nothing was weakened, and
+It prints one line per weakened test or edited protected file and exits 1, exits 0 when nothing was weakened, and
 exits 2 (which also blocks) when it can't check, for example when a test file doesn't parse.
 
 ## Development
