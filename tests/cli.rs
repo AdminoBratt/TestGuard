@@ -236,3 +236,45 @@ fn hook_stop_sends_the_agent_back_with_exit_2_and_stderr() {
     fs::remove_dir_all(&dir).unwrap();
     fs::remove_dir_all(&elsewhere).unwrap();
 }
+
+#[test]
+fn hook_stop_never_leaves_stdout_blank_when_it_blocks() {
+    // Claude Code lets the agent stop after an exit 2 with blank stdout whose stderr says
+    // "No such file", and a file name can put those words in a finding.
+    let dir = repo("hook-stdout", &[("pay_test.go", BASE)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+    fs::write(dir.join(".github/workflows/No such file.yml"), "on: push\n").unwrap();
+    for project in [dir.clone(), dir.join("gone")] {
+        let out = Command::new(testguard)
+            .current_dir(&dir)
+            .env("CLAUDE_PROJECT_DIR", &project)
+            .args(["hook", "stop"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(!String::from_utf8_lossy(&out.stdout).trim().is_empty());
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_sees_edits_git_was_told_to_ignore() {
+    let dir = repo("hidden", &[("pay_test.go", BASE)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    for flag in ["--skip-worktree", "--assume-unchanged"] {
+        git(&dir, &["update-index", flag, "pay_test.go"]);
+        let out = run(&dir, testguard, &["check"]);
+        assert_eq!(out.status.code(), Some(1), "{flag}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("`TestRefund` was deleted"));
+        git(
+            &dir,
+            &["update-index", &flag.replace("--", "--no-"), "pay_test.go"],
+        );
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

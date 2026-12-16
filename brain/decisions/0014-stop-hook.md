@@ -26,6 +26,11 @@ as is.
   to stderr under one header line ("you can't stop yet, because these changes weaken the
   tests") and the exit code is 2. Errors were already exit 2 with stderr, so they block the
   agent too ([[0001-fail-closed]]).
+- **Every block also prints a line to stdout.** Claude Code has a "missing script" guess: an exit
+  2 with empty stdout whose stderr says "No such file" or "can't open" becomes a warning, and the
+  agent stops. A finding's path is chosen by the agent (`.github/workflows/No such file.yml`),
+  and a folder that's gone gives exactly that error, so without the stdout line both failed open
+  (found in review).
 - **It checks `CLAUDE_PROJECT_DIR`**, the folder the session started in, which Claude Code sets
   for every hook. The hook runs wherever the agent last `cd`-ed, so an agent that moved into a
   clean clone would otherwise be checked there. If the variable is set and the folder can't be
@@ -34,9 +39,13 @@ as is.
   and the verdict from git. That includes `stop_hook_active`, the flag hooks use to let the
   agent stop the second time round. testguard blocks every time until the tests are back; a
   human who meant the change presses Esc, until `testguard approve` exists (M3).
-- **The README's config is `testguard hook stop || exit 2`.** If the binary is missing, the shell
-  says "command not found" with code 127, which Claude Code treats as a warning. `|| exit 2`
-  turns that, and any other failure, into a block.
+- **The README's config is `testguard hook stop || { echo "testguard could not run"; exit 2; }`.**
+  If the binary is missing, the shell says "command not found" with code 127, which Claude Code
+  treats as a warning. The fallback turns that, and any other failure, into a block, and its
+  `echo` keeps stdout non-empty for the reason above.
+- **git is asked the hard way.** The hook runs where the agent can run git commands, so `diff`
+  turns `core.fsmonitor` off on every call and reads files flagged `--skip-worktree` or
+  `--assume-unchanged` from disk; both made `git diff` skip an edited file (found in review).
 - **No clap yet.** Two commands fit a `match` on the argument slice; clap waits for `approve`
   and its flags.
 
@@ -54,7 +63,9 @@ Rust choices:
 ## Why
 
 Exit 2 with stderr is the only way a Stop hook can send the agent back with a reason, so the
-hook's output is shaped by Claude Code, not by us. A separate command keeps `check`'s exit codes
+hook's output is shaped by Claude Code, not by us. Claude Code also documents a JSON answer on
+stdout with exit 0 (`"decision": "block"`), but that needs JSON escaping and a mistake in it
+would let the agent stop; a fixed stdout line next to exit 2 needs neither. A separate command keeps `check`'s exit codes
 the usual CLI ones (1 = findings) for CI. Ignoring `stop_hook_active` trades a stuck agent on an
 intended change for no way out for a cheating one; a stuck agent costs a keypress.
 
@@ -72,4 +83,5 @@ intended change for no way out for a cheating one; a stuck agent costs a keypres
 testguard plugs into Claude Code's Stop hook: when the agent says it's done, `testguard hook
 stop` diffs the project against the base branch and, if a test was weakened, exits 2 with the
 findings on stderr. Claude Code then refuses to let the agent stop and shows it why. Every
-failure, including a missing binary, also exits 2, so the gate fails closed.
+failure, including a missing binary, also exits 2 with something on stdout, so Claude Code
+can't mistake a block for a missing script: the gate fails closed.

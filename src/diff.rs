@@ -9,10 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
 
+/// `.git/config` never shows in a diff, so an agent can point `core.fsmonitor` at a script that
+/// tells git nothing changed. Every git call turns it off.
+const NO_FSMONITOR: [&str; 2] = ["-c", "core.fsmonitor=false"];
+
 /// Runs git in `dir` and returns what it printed, or an error that says what failed.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .current_dir(dir)
+        .args(NO_FSMONITOR)
         .args(args)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
@@ -56,6 +61,27 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     for path in untracked.split('\0').filter(|p| !p.is_empty()) {
         changed.insert(path.to_string(), "A".to_string());
+    }
+    // `git update-index --assume-unchanged` or `--skip-worktree` makes `git diff` trust the
+    // index for a file and miss its edits. ls-files -v tags those with a lowercase letter or
+    // `S`; read the ones on disk as changed. One that's gone from disk isn't counted, since
+    // sparse checkouts leave skip-worktree files off disk.
+    // shortcut: a flagged file deleted from disk isn't seen, see brain/maps/blind-spots.md
+    let index = git(root, &["ls-files", "-v", "-z"])?;
+    for entry in index.split('\0').filter(|e| !e.is_empty()) {
+        let Some((tag, path)) = entry.split_once(' ') else {
+            return Err(format!(
+                "`git ls-files -v` printed an entry without a tag: {entry}"
+            ));
+        };
+        let hidden = tag == "S" || tag.chars().all(|c| c.is_ascii_lowercase());
+        if hidden && !changed.contains_key(path) && root.join(path).is_file() {
+            let in_base = !git(root, &["ls-tree", "-z", merge_base, "--", path])?.is_empty();
+            changed.insert(
+                path.to_string(),
+                if in_base { "M" } else { "A" }.to_string(),
+            );
+        }
     }
 
     // Both versions of a file: from the merge base and the working tree if it changed,
@@ -235,6 +261,7 @@ fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
     let quoted = format!("\"{import}\"");
     let out = Command::new("git")
         .current_dir(root)
+        .args(NO_FSMONITOR)
         .args(["grep", "-l", "-z", "-F", "-e", &quoted, "--", "*.go"])
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;

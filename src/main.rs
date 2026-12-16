@@ -27,7 +27,7 @@ fn main() -> ExitCode {
         && let Err(e) = std::env::set_current_dir(&dir)
     {
         eprintln!("testguard: can't enter CLAUDE_PROJECT_DIR {dir:?}: {e}");
-        return ExitCode::from(2);
+        return block(hook);
     }
 
     match testguard::diff::changed_files(base) {
@@ -40,7 +40,7 @@ fn main() -> ExitCode {
                     "testguard: you can't stop yet, because these changes weaken the tests:\n{}",
                     testguard::render(&findings)
                 );
-                ExitCode::from(2)
+                block(hook)
             } else {
                 print!("{}", testguard::render(&findings));
                 ExitCode::from(1)
@@ -48,7 +48,16 @@ fn main() -> ExitCode {
         }
         Err(e) => {
             eprintln!("testguard: {e}\ntestguard blocks when it can't check (it fails closed).");
-            ExitCode::from(2)
+            block(hook)
         }
     }
+}
+
+/// Exit 2. As a hook, stdout gets a line too: Claude Code lets the agent stop after an exit 2
+/// with blank stdout whose stderr mentions "No such file" or "can't open" (ADR 0014).
+fn block(hook: bool) -> ExitCode {
+    if hook {
+        println!("testguard blocked stopping; the reasons are on stderr.");
+    }
+    ExitCode::from(2)
 }

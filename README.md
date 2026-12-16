@@ -46,7 +46,10 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "testguard hook stop || exit 2" }
+          {
+            "type": "command",
+            "command": "testguard hook stop || { echo \"testguard could not run\"; exit 2; }"
+          }
         ]
       }
     ]
@@ -58,9 +61,12 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
   if the agent moved elsewhere. Add a branch name (`testguard hook stop develop`) if your base
   isn't `main`.
 - Findings go to stderr with exit code 2, the one code that makes Claude Code send the agent
-  back. Any other failure exits 2 too, so the hook fails closed.
-- `|| exit 2` keeps it closed when testguard itself is missing: without it, "command not found"
-  (exit 127) would only be a warning and the agent would stop anyway.
+  back. Any other failure exits 2 too, so the hook fails closed. A line also goes to stdout,
+  because Claude Code lets the agent stop after an exit 2 with empty stdout whose stderr says
+  "No such file" (it takes that for a missing script).
+- The part after `||` keeps it closed when testguard itself is missing or won't start: without
+  it, "command not found" (exit 127) would only be a warning and the agent would stop anyway.
+  The `echo` is there for the same empty-stdout reason.
 - The agent keeps being sent back until the tests are restored. If you meant the test change,
   press Esc to stop the agent; approving a finding comes with `testguard approve` (planned).
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
