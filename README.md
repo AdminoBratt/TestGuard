@@ -81,8 +81,12 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
 - The part after `||` keeps it closed when testguard itself is missing or won't start: without
   it, "command not found" (exit 127) would only be a warning and the agent would stop anyway.
   The `echo` is there for the same empty-stdout reason.
-- The agent keeps being sent back until the tests are restored. If you meant the test change,
-  press Esc to stop the agent; approving a finding comes with `testguard approve` (planned).
+- The agent is sent back each time it tries to stop with a weakened test, up to a limit in
+  Claude Code: after 8 blocks in a row without a tool call in between, it ends the turn anyway,
+  with a warning. To remove the limit, add `"env": { "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "0" }` to
+  the same settings file; an agent that won't restore the tests then loops until you press Esc.
+- If you meant the test change, press Esc to stop the agent; approving a finding comes with
+  `testguard approve` (planned).
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
   finding wherever testguard runs.
 

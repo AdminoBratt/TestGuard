@@ -31,6 +31,8 @@ fn repo(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);
+    // The developer's global gitignore must not hide a test's files.
+    git(&dir, &["config", "core.excludesFile", ""]);
     for (path, text) in files {
         let path = dir.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();

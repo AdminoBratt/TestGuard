@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M1's last step, a recorded Claude Code session showing the Stop hook send the agent back; it needs my machine. M0 is done; all M1 code is built: the four rules (PRs 3-9), `testguard hook stop` (PR 10) and the `testguard.toml` ignore list (PR 12), with every known gap on [[blind-spots]]. Status checked 2026-12-16.
+**Current focus:** M2, the dataset and baseline. M0 and M1 are done: the four rules (PRs 3-9), `testguard hook stop` (PR 10), the `testguard.toml` ignore list (PR 12) and a recorded Claude Code session sent back by the hook, with every known gap on [[blind-spots]]. Status checked 2026-12-16.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-16: Claude Code ends the turn after 8 Stop hook blocks in a row; the cap stays on,
+  because without it an intended test change loops until Esc; revisit with approvals (M3)
+  ([[2026-12-16-recorded-stop-hook-session]])
 - 2026-12-16: `testguard.toml` gets an `ignore` list, read from the merge base so only a
   merged edit counts; findings under it are dropped after the rules run. The base branch stays
   on the command line ([[0015-ignore-list]]) ([[2026-12-16-ignore-list]])
@@ -104,6 +107,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-16-recorded-stop-hook-session]]: M1 done, a real session sent back by the Stop hook
 - [[2026-12-16-ignore-list]]: M1, the `testguard.toml` ignore list
 - [[2026-12-16-m1-code-done-session]]: the day's session: PRs 9 and 10 merged after review, all M1 code in, work paused
 - [[2026-12-16-stop-hook]]: M1, `testguard hook stop` and the README hook config

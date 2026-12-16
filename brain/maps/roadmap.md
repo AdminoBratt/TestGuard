@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: finish M1. All M1 code is built (the four rules, `testguard hook stop` and the `testguard.toml` ignore list, PRs 3-12); a recorded Claude Code session showing the hook at work is left, and it needs my machine.
+Next real step: M2, the dataset and baseline. M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -142,16 +142,16 @@ session (rule in the repo's `CLAUDE.md`).
 | Milestone | Status | Next action |
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
-| M1 v0.1 Go MVP | In progress. All code built: assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]) | Record a Claude Code session sent back by the hook, on my machine |
+| M1 v0.1 Go MVP | Done (2026-12-16): assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]), and a real session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]) | Nothing |
 | M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M1's last step, a recorded Claude Code session the Stop hook sends back ([[2026-12-16-ignore-list]]).
+**Current focus:** M2, the dataset and baseline. M1 is done ([[2026-12-16-recorded-stop-hook-session]]).
 
-**Blocked on:** the recorded session needs a real Claude Code session on my machine. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
@@ -186,5 +186,6 @@ apart same-named tests in different builds ([[2026-12-14-tests-per-build]]). The
 built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
 ([[2026-12-14-cross-package-helpers]]). The protected-file rule is built ([[2026-12-16-protected-file-rule]]), and so is `testguard hook
 stop` ([[2026-12-16-stop-hook]]), and the `testguard.toml` ignore list so testguard can run on
-this repo without flagging its own fixtures ([[2026-12-16-ignore-list]]). Next: record a Claude
-Code session the hook sends back.
+this repo without flagging its own fixtures ([[2026-12-16-ignore-list]]). A real
+session sent back by the hook is recorded ([[2026-12-16-recorded-stop-hook-session]]), so M1
+is done. Next: M2, start collecting cheating and honest diffs.
