@@ -29,6 +29,10 @@ rule as a warning, covering three *Warn* rows on [[blind-spots]].
 - Eval: 0 of 7 cheats warned; 1 of 47 honest cases warned (toml-eb8b998, where a fuzz test's
   `t.Skip()` on a parse error became a `return`: a fair thing to look at).
 
+- Review fixes (PR 26): `else` blocks, `switch`, type-switch and `select` cases and `goto` warn
+  too, one fixture each; a doc comment put back on `skips`. An assertion in a never-run
+  closure still silences the warning: logged on [[blind-spots]] as a trade-off.
+
 ## Decisions (and why)
 
 - Cleanup and deferred closures are left out: a return there can't stop an assertion, and

@@ -13,7 +13,8 @@ pub struct Test {
     pub body: String,
     pub assertions: usize,
     pub skips: usize,
-    /// Bare returns ending an `if` that doesn't assert, anywhere in the test (ADR 0023).
+    /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
+    /// (ADR 0023).
     pub quiet_returns: usize,
     /// Skips not behind a condition.
     pub hard_skips: usize,
@@ -179,9 +180,9 @@ pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
                 warn: true,
                 path: new.path.clone(),
                 message: format!(
-                    "test `{}` gained an `if` that returns without asserting ({} before, {} now), \
-                     so part of it may stop running without failing. Check that it's a real \
-                     case, not a skip.",
+                    "test `{}` gained a branch that returns without asserting, or a `goto` \
+                     ({} before, {} now), so part of it may stop running without failing. Check \
+                     that it's a real case, not a skip.",
                     old.name, old.quiet_returns, new.quiet_returns
                 ),
             });

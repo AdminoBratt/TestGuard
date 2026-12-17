@@ -57,10 +57,10 @@ pub struct TestFn {
     /// How many assertion calls the body makes, subtests included.
     pub assertions: usize,
     /// Skip calls and early returns in the body, subtests included.
-    /// Bare `return`s ending an `if` block that doesn't assert, at any depth: a warning's
-    /// count (ADR 0023).
-    pub quiet_returns: usize,
     pub skips: usize,
+    /// Bare `return`s ending a branch that doesn't assert, and `goto`s, at any depth: a
+    /// warning's count (ADR 0023).
+    pub quiet_returns: usize,
     /// How many of those aren't behind an `if`, loop or switch.
     pub hard_skips: usize,
     /// Helper calls: (callee, not behind a condition, named like a skip). Whether a callee
@@ -255,7 +255,8 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
             quiet_returns: matches(&q.quiet_returns, body, source)
                 .iter()
                 .filter_map(|m| m.get("return"))
-                .filter(|ret| ret.named_child_count() == 0 && !runs_after_test(**ret, source))
+                .filter(|ret| ret.kind() == "goto_statement" || ret.named_child_count() == 0)
+                .filter(|ret| !runs_after_test(**ret, source))
                 .filter(|ret| {
                     let block = ret.parent().and_then(|list| list.parent()).unwrap_or(**ret);
                     !matches(&q.assertions, block, source)
