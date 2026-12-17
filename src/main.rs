@@ -44,7 +44,17 @@ fn main() -> ExitCode {
     }
 
     std::thread::spawn(testguard::prepare);
-    match testguard::diff::changed_files(base).and_then(|files| unapproved(&files)) {
+    let checked = testguard::diff::changed_files(base).and_then(|(files, notes)| {
+        let (findings, keys, mut warnings) = unapproved(&files)?;
+        // Git-state warnings hold for every edit in a session, so only `check` shows them:
+        // after each tool call they'd nag an honest agent working on `main`.
+        if mode == "check" {
+            warnings.extend(notes);
+            warnings.extend(testguard::diff::check_warnings(base)?);
+        }
+        Ok((findings, keys, warnings))
+    });
+    match checked {
         Ok((findings, keys, mut warnings)) => {
             if mode == "post-tool-use" {
                 // Only the edited file's warnings, so one honest script edit isn't repeated
@@ -184,7 +194,7 @@ fn approve(base: &str) -> ExitCode {
         eprintln!("testguard approve: run it yourself, in a terminal. An agent can't approve.");
         return ExitCode::from(2);
     }
-    let result = testguard::diff::changed_files(base).and_then(|files| {
+    let result = testguard::diff::changed_files(base).and_then(|(files, _)| {
         let (findings, keys, _warnings) = unapproved(&files)?;
         if findings.is_empty() {
             println!("Nothing to approve.");
