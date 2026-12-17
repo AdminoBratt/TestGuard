@@ -34,7 +34,19 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn read(root: &Path, path: &str) -> Result<String, String> {
-    std::fs::read_to_string(root.join(path)).map_err(|e| format!("could not read {path}: {e}"))
+    std::fs::read_to_string(root.join(path))
+        .map(lf)
+        .map_err(|e| format!("could not read {path}: {e}"))
+}
+
+/// Text with Windows line ends made Unix ones. With `core.autocrlf` git stores LF and the
+/// checkout has CRLF, so the two sides of a file must be compared, and approval keys hashed,
+/// the same way on every OS: same diff in, same verdict out.
+fn lf(text: String) -> String {
+    match text.contains('\r') {
+        true => text.replace("\r\n", "\n"),
+        false => text,
+    }
 }
 
 /// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
@@ -118,6 +130,51 @@ fn filtered_files(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// `git diff --name-status` from the merge base to the working tree, with every file's content
+/// compared. Git skips a file whose size and modification time match its index entry, so an
+/// edit of the same size with the old time put back (or `core.checkStat=minimal` in
+/// `.git/config`) would never show. A copy of the index dated 1970 makes every entry "racily
+/// clean" to git, which then reads the file instead of trusting its stat.
+fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String, String> {
+    // Beside the real index, not in a shared temp folder. create_new never follows a symlink
+    // planted at the name; a leftover from a killed run is removed first.
+    let mut name = index.as_os_str().to_owned();
+    name.push(format!(".testguard-{}", std::process::id()));
+    let copy = std::path::PathBuf::from(name);
+    // No index yet (nothing ever staged) is an empty one.
+    if index.exists() {
+        let _ = std::fs::remove_file(&copy);
+        let copied = std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(&copy)
+            .and_then(|mut to| {
+                std::io::copy(&mut std::fs::File::open(index)?, &mut to)?;
+                to.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
+            });
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&copy);
+            return Err(format!("could not copy the git index: {e}"));
+        }
+    }
+    let out = Command::new("git")
+        .current_dir(root)
+        .env("GIT_INDEX_FILE", &copy)
+        .args(NO_FSMONITOR)
+        .args(["diff", "--name-status", "--no-renames", "-z", merge_base])
+        .output();
+    let _ = std::fs::remove_file(&copy);
+    let out = out.map_err(|e| format!("could not run git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "`git diff --name-status` failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    String::from_utf8(out.stdout)
+        .map_err(|_| "`git diff` printed text that isn't UTF-8".to_string())
+}
+
 /// Warnings that only `testguard check` shows (ADR 0023), since they hold for every edit in a
 /// session: the base branch checked out, so its commits are part of the base, and protected
 /// files git ignores, which never show in a diff (a `.claude/settings.local.json` turning off
@@ -183,8 +240,14 @@ pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
 /// Also returns warnings about git state that hides changes from the diff (ADR 0023): a
 /// sparse checkout missing a file it should have, and a filter on a protected or watched file.
 pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), String> {
-    let root = git(Path::new("."), &["rev-parse", "--show-toplevel"])?;
-    let root = Path::new(root.trim());
+    let paths = git(
+        Path::new("."),
+        &["rev-parse", "--show-toplevel", "--git-path", "index"],
+    )?;
+    let mut paths = paths.lines();
+    let root = Path::new(paths.next().unwrap_or_default());
+    // Relative to the current folder, like every path rev-parse prints but the top level.
+    let index = Path::new(paths.next().unwrap_or_default());
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
     let merge_base = merge_base.trim();
     let mut warnings = Vec::new();
@@ -197,10 +260,7 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     // Every changed path with git's status letter; untracked files count as added.
     // -z: NUL-separated pairs of status letter and path. --no-renames: a rename is a
     // delete plus an add, and the deleted-test rule decides what counts as a rename.
-    let status = git(
-        root,
-        &["diff", "--name-status", "--no-renames", "-z", merge_base],
-    )?;
+    let status = diff_by_content(root, index, merge_base)?;
     let mut changed = BTreeMap::new();
     let mut fields = status.split('\0').filter(|s| !s.is_empty());
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
@@ -297,7 +357,7 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     // Both versions of a file: from the merge base and the working tree if it changed,
     // otherwise the same text on both sides.
     let load = |path: &str| -> Result<ChangedFile, String> {
-        let show = || git(root, &["show", &format!("{merge_base}:{path}")]);
+        let show = || git(root, &["show", &format!("{merge_base}:{path}")]).map(lf);
         let (before, after) = match changed.get(path).map(String::as_str) {
             None => {
                 let text = read(root, path)?;
@@ -354,6 +414,15 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
             {
                 let note = format!("\n[file mode {} -> {new}]", old.trim_start_matches(':'));
                 file.after = file.after.map(|text| text + &note);
+            } else if file.after.is_some() {
+                // Or only line ends changed, which `lf` hides: a hook script with CRLF breaks
+                // under bash.
+                let base = git(root, &["show", &format!("{merge_base}:{path}")])?;
+                let disk = std::fs::read(root.join(path))
+                    .map_err(|e| format!("could not read {path}: {e}"))?;
+                if base.as_bytes() != disk {
+                    file.after = file.after.map(|text| text + "\n[line endings changed]");
+                }
             }
         }
         files.push(file);
@@ -363,7 +432,7 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
         .iter()
         .filter(|(p, _)| watched(p).is_some() && protected(p).is_none())
     {
-        let lossy = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+        let lossy = |bytes: Vec<u8>| lf(String::from_utf8_lossy(&bytes).into_owned());
         let show = || {
             Command::new("git")
                 .current_dir(root)
