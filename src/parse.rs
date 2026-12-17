@@ -467,7 +467,7 @@ fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> boo
         .iter()
         .filter(|m| {
             m.get("code")
-                .is_none_or(|c| constant(*c, source) == Some(Constant::Int(0)))
+                .is_none_or(|c| matches!(constant(*c, source), Some(Constant::Int(n)) if n.rem_euclid(256) == 0))
         })
         .filter_map(|m| m.get("stop"))
         .any(|stop| stop.start_byte() < first_run && !in_closure(*stop))
