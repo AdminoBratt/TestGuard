@@ -277,7 +277,8 @@ pub fn python_config(path: &str) -> bool {
 }
 
 /// The pytest and tox sections of a pyproject.toml (`[tool.pytest]`, with `ini_options` in
-/// it, and `[tool.tox]`) or a setup.cfg (`[tool:pytest]`, `[tox:tox]`, `[testenv...]`), as
+/// it, `[tool.tox]`, and the `pytest11` plugin entry points) or a setup.cfg (`[tool:pytest]`,
+/// `[tox:tox]`, `[testenv...]`, `[options.entry_points]`), as
 /// text to compare; empty when there are none. tox runs the tests, so it's protected like
 /// tox.ini.
 fn pytest_section(path: &str, text: &str) -> Result<String, String> {
@@ -287,10 +288,17 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
             .map_err(|e: toml::de::Error| e.message().to_string())?;
         let tool = table.get("tool");
         let section = |name: &str| tool.and_then(|t| t.get(name)).map(|v| format!("{v:?}"));
+        // A `pytest11` entry point registers a plugin, hooks and all.
+        let plugins = table
+            .get("project")
+            .and_then(|p| p.get("entry-points"))
+            .and_then(|e| e.get("pytest11"))
+            .map(|v| format!("{v:?}"));
         return Ok(format!(
-            "{}{}",
+            "{}{}{}",
             section("pytest").unwrap_or_default(),
-            section("tox").unwrap_or_default()
+            section("tox").unwrap_or_default(),
+            plugins.unwrap_or_default()
         ));
     }
     // setup.cfg: the lines of those sections, headers included.
@@ -301,7 +309,10 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
             // Like pytest's own reader: the name ends at the first `]`, so a comment after
             // the header (`[tool:pytest] # c`) doesn't hide the section.
             let name = line.split(']').next().unwrap_or_default();
-            inside = name == "[tool:pytest" || name == "[tox:tox" || name.starts_with("[testenv");
+            inside = name == "[tool:pytest"
+                || name == "[tox:tox"
+                || name.starts_with("[testenv")
+                || name == "[options.entry_points";
         }
         if inside {
             section.push_str(line.trim_end());
@@ -327,7 +338,7 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 Some(text) if conftest => crate::python::conftest_parts(text),
                 Some(text) => Ok(Some(pytest_section(&file.path, text)?)
                     .filter(|section| !section.is_empty())
-                    .map(|section| ("the pytest or tox section".to_string(), section))
+                    .map(|section| ("the pytest, tox or plugin settings".to_string(), section))
                     .into_iter()
                     .collect()),
             }
@@ -360,7 +371,7 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                         changed.join("`, `")
                     )
                 } else {
-                    "the pytest or tox section".to_string()
+                    "the pytest, tox or plugin settings".to_string()
                 };
                 findings.push(finding(
                     false,

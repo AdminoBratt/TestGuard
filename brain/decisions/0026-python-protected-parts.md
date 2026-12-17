@@ -33,9 +33,11 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
     (`queries/python/conftest.scm`). A change there blocks, naming the hook or setting. Any
     other change only warns ([[0023-block-and-warn]]): a fixture can weaken a test, but most
     fixture edits are honest.
-  - `pyproject.toml`: the `[tool.pytest]` and `[tool.tox]` tables, compared as parsed TOML,
+  - `pyproject.toml`: the `[tool.pytest]` and `[tool.tox]` tables and the `pytest11` entry
+    points (`[project.entry-points.pytest11]`, which register a plugin), compared as parsed TOML,
     so reordering keys isn't a change.
-  - `setup.cfg`: the `[tool:pytest]`, `[tox:tox]` and `[testenv...]` sections, line by line.
+  - `setup.cfg`: the `[tool:pytest]`, `[tox:tox]`, `[testenv...]` and
+    `[options.entry_points]` sections, line by line.
     A section name ends at the first `]`, as in pytest's reader, so `[tool:pytest] # c`
     counts.
 - A version that can't be read blocks (fail closed, [[0001-fail-closed]]).
@@ -49,7 +51,7 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
 ## Consequences
 
 - Hooks that live outside the conftest (a plugin module named in `pytest_plugins`, a
-  `pytest11` entry point) and other runners configured in `pyproject.toml` aren't covered; logged on
+  module a `pytest11` entry point names) and other runners configured in `pyproject.toml` aren't covered; logged on
   [[blind-spots]].
 - An honest edit to `tox.ini` or `pytest.ini` blocks until a human approves, as for a
   Makefile.
