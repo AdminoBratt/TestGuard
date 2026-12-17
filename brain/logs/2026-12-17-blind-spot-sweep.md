@@ -21,6 +21,13 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   a file mode; a Unix-only CLI test can, so the fix went in. `diff` asks git for the modes of a
   protected file whose text is unchanged and notes the mode change in its text.
 
+- PR 28: a skip under a condition made only of literals (`if true`, `if 1 == 1`, `if true || x`,
+  `!false`) counts as unconditional, in a test or a skip helper, so it blocks as a skip made
+  unconditional. A small evaluator in `parse.rs` (`constant`) reads literals and operators; any
+  name makes it give up. The same evaluator lets `if 1 == 2 { m.Run() }` count as never
+  running. Honest code never writes such a condition, so no trade-off. General condition
+  changes stay a trade-off row.
+
 ## Decisions (and why)
 
 - The mode note goes into the file's "after" text instead of a new field: only the
