@@ -30,7 +30,7 @@ station does one job, and only the first and last stations touch the outside wor
 flowchart LR
   agent([Claude Code hook<br/>or CI]) -->|CLI args, CLAUDE_PROJECT_DIR| main
   subgraph edges [I/O at the edges]
-    main["main<br/>check, hook stop, hook pre-tool-use, approve, eval"]
+    main["main<br/>check, hook stop, hook post-tool-use, hook pre-tool-use, approve, eval"]
     diff["diff<br/>shells out to git"]
     approve["approve<br/>store outside the repo"]
     render["render<br/>stderr + exit 2, text + exit 1, --json"]
@@ -53,7 +53,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Second brain | `brain/`, `CLAUDE.md`, `.claude/commands/` | Knowledge and project memory, so every Claude session starts with the full picture | Claude sessions, me in Obsidian |
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
-| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
+| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]); `hook post-tool-use` does the same after each file edit, to warn early ([[0024-post-tool-use-warning]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
 | Diff | `src/diff.rs` | Runs `git` (with `core.fsmonitor` off) for the merge base, changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
@@ -123,6 +123,10 @@ Today, `testguard check [<base>]` (default `main`):
    back to work with that text. Any error exits 2 too. No findings: exit 0.
 4. Before step 3, `main` drops findings a human approved for this exact diff
    ([[0020-approvals]]); a store it can't read blocks. `check` does the same.
+
+`testguard hook post-tool-use [<base>]`, run by Claude Code after each file edit, takes the same
+steps and exits 2 with the findings on stderr, which Claude Code shows the agent; the edit stays
+([[0024-post-tool-use-warning]]).
 
 `testguard approve [<base>]`, run by a human in a terminal: steps 1 to 4, then it lists the
 unapproved findings, asks for `yes`, and appends their keys to the store.

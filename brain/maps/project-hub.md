@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M2, the dataset and baseline. `testguard eval` (PR 14) scores 60 cases, 48 of them real commits from 8 Go projects (PR 15): 3 of 7 cheats caught, 6 of 6 intended test changes held, 3 of 47 honest diffs blocked. Hook time on the 48 full repos: median 110 ms, slowest 500 ms, down from 1.1 s and 3.7 s (PR 16). M3 started from the cloud while M2 waits on my home PC: `testguard approve` and the PreToolUse hook ([[0020-approvals]]). M0 and M1 are done, with every known gap on [[blind-spots]]. Status checked 2026-12-17.
+**Current focus:** M2, the dataset and baseline. `testguard eval` (PR 14) scores 60 cases, 48 of them real commits from 8 Go projects (PR 15): 3 of 7 cheats caught, 6 of 6 intended test changes held, 3 of 47 honest diffs blocked. Hook time on the 48 full repos: median 110 ms, slowest 500 ms, down from 1.1 s and 3.7 s (PR 16). M3 started from the cloud while M2 waits on my home PC: `testguard approve` and the PreToolUse hook ([[0020-approvals]]), the GitHub Action ([[0021-github-action]]) and the PostToolUse warning ([[0024-post-tool-use-warning]]). M0 and M1 are done, with every known gap on [[blind-spots]]. Status checked 2026-12-17.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -33,6 +33,9 @@ This page doesn't repeat them.
 
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
+
+- 2026-12-17: A PostToolUse hook runs the same check right after each file edit and shows
+  the findings to the agent; the Stop hook and CI still block ([[0024-post-tool-use-warning]]) ([[2026-12-17-post-tool-use-warning]])
 
 - 2026-12-17: Two tiers, block and warn: the looser side of a trade-off blocks, the stricter
   side warns without stopping the work; the blind-spots page now sorts every trade-off into
@@ -138,6 +141,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-17-post-tool-use-warning]]: M3, the PostToolUse hook warns the agent right after an edit
 - [[2026-12-17-github-action]]: M3, the GitHub Action and approvals by PR comment; Python as the second language
 - [[2026-12-17-approvals]]: M3, `testguard approve` and the PreToolUse hook
 - [[2026-12-17-hook-speed]]: M2, the hook ten times faster on full repos
