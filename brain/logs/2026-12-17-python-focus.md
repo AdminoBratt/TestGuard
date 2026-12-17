@@ -25,6 +25,12 @@ main focus now instead of after M4.
 - Gave M5 a plan of four PRs and a data plan, and added "Python has its own numbers" to its
   done-when.
 
+- M5 step 1: `src/python.rs` and `queries/python/tests.scm` find pytest and unittest tests,
+  named by pytest node id with the file, and the deleted-test rule runs on them unchanged
+  ([[0025-python-test-identity]]). `tests/dataset-python/` scores Python on its own: 1 of 2
+  cheats caught (the skip case waits on the skip rule, [[skip-added-to-failing-tests]]),
+  0 of 2 honest blocked. Go's score didn't move.
+
 ## Decisions (and why)
 
 - **Real cheating data from public sources, not my own sessions.** A search of public data
@@ -44,8 +50,8 @@ main focus now instead of after M4.
 
 ## Open questions / next steps
 
-- PR 1 of M5: the Python parser, `queries/python/`, the deleted-test rule, and `eval`
-  scoring Python on its own.
+- Next M5 step: Python protected files (`conftest.py`, pytest config), then assertion drop
+  and new skips.
 - AIDev is hosted where the cloud container can't reach, so that mining runs on the home PC.
 
 ## Connections

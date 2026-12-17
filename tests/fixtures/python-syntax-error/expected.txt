@@ -1,0 +1,1 @@
+test_pay.py: the changed version can't be parsed (it has a syntax error), so testguard can't tell which tests changed and blocks. Fix the syntax so the file parses.

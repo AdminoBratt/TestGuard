@@ -10,6 +10,7 @@ mod config;
 pub mod diff;
 pub mod eval;
 mod parse;
+pub mod python;
 mod rules;
 
 /// One file the checks read: its path from the repo root and its text before and after.
@@ -37,7 +38,7 @@ pub fn prepare() {
     parse::prepare();
 }
 
-/// Only Go test files are checked for now (ADR 0006).
+/// A Go test file. Python's are `python::is_test_file`.
 pub fn is_test_file(path: &str) -> bool {
     path.ends_with("_test.go")
 }
@@ -104,8 +105,20 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
             })
             .collect()
     };
-    let before = tests_in(&before, &modules(|f| f.before.as_ref()));
-    let after = tests_in(&after, &modules(|f| f.after.as_ref()));
+    let mut before = tests_in(&before, &modules(|f| f.before.as_ref()));
+    let mut after = tests_in(&after, &modules(|f| f.after.as_ref()));
+    for f in files.iter().filter(|f| python::is_test_file(&f.path)) {
+        match (
+            python_tests(f, &f.before, "base"),
+            python_tests(f, &f.after, "changed"),
+        ) {
+            (Ok(old), Ok(new)) => {
+                before.extend(old);
+                after.extend(new);
+            }
+            (old, new) => findings.extend(old.err().into_iter().chain(new.err())),
+        }
+    }
     findings.extend(rules::deleted_tests(&before, &after));
     findings.extend(rules::dropped_assertions(&before, &after));
     findings.extend(rules::added_skips(&before, &after));
@@ -115,6 +128,43 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     // tests outside it. The config itself is never ignored.
     findings.retain(|f| f.path == config::PATH || !config::is_ignored(&f.path, &ignored));
     findings
+}
+
+/// One version of a Python test file's tests. Each is named by its pytest node id with the
+/// file (`test_pay.py::TestPay::test_refund`): Python tests are unique per file, while the
+/// rules match tests by folder, as Go's packages are.
+fn python_tests(
+    f: &ChangedFile,
+    source: &Option<String>,
+    version: &str,
+) -> Result<Vec<rules::Test>, Finding> {
+    let Some(source) = source else {
+        return Ok(Vec::new());
+    };
+    let file = f.path.rsplit('/').next().unwrap_or(&f.path);
+    let tests = python::tests(source).map_err(|e| Finding {
+        warn: false,
+        path: f.path.clone(),
+        message: format!(
+            "the {version} version can't be parsed ({e}), so testguard can't tell \
+             which tests changed and blocks. Fix the syntax so the file parses."
+        ),
+    })?;
+    Ok(tests
+        .into_iter()
+        .map(|t| rules::Test {
+            path: f.path.clone(),
+            build: String::new(),
+            build_key: String::new(),
+            name: format!("{file}::{}", t.name),
+            body: t.body,
+            assertions: 0,
+            skips: 0,
+            quiet_returns: 0,
+            hard_skips: 0,
+            reaches_run: true,
+        })
+        .collect())
 }
 
 /// Both versions of every file, parsed, in input order. Parsing is most of a run and files

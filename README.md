@@ -3,7 +3,7 @@
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
 > Status: early. `testguard check` catches deleted Go tests, dropped assertions, new skips and
-> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
+> edits to protected files; for Python, so far deleted tests (pytest and unittest) (CI, test runner config, Claude Code settings, `testguard.toml`),
 > and runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with
 > approvals by a human. See the [roadmap](brain/maps/roadmap.md).
 

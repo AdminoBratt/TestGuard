@@ -350,7 +350,11 @@ fn names(found: &[HashMap<String, Node>], source: &str) -> Names {
 }
 
 /// Every match of `query` under `node`, as its captures by name.
-fn matches<'t>(query: &Query, node: Node<'t>, source: &str) -> Vec<HashMap<String, Node<'t>>> {
+pub(crate) fn matches<'t>(
+    query: &Query,
+    node: Node<'t>,
+    source: &str,
+) -> Vec<HashMap<String, Node<'t>>> {
     let mut cursor = QueryCursor::new();
     let mut found = cursor.matches(query, node, source.as_bytes());
     let mut all = Vec::new();

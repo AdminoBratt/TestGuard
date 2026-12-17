@@ -1,0 +1,60 @@
+---
+title: "ADR 0025: Python tests are pytest node ids, parsed beside Go without a trait"
+type: decision
+tags: [note, agent-safety, testing]
+aliases: [python tests, python slice]
+created: 2026-12-17
+updated: 2026-12-17
+source: "[[2026-12-17-python-focus]]"
+status: seed
+---
+
+# ADR 0025: Python tests are pytest node ids, parsed beside Go without a trait
+
+Status: accepted (M5, [[roadmap]]).
+
+## Context
+
+Python is now the main focus ([[0022-python-second-language]]). The first slice is the
+smallest that runs from start to finish: find Python's tests, run the deleted-test rule on
+them, and score Python on its own dataset. The rules work on a list of tests with a folder,
+a build key and a name, which Go fills in from its packages and build constraints.
+
+## Decision
+
+- **Which files:** pytest's defaults, `test_*.py` and `*_test.py`. `diff` reads changed ones
+  like changed Go test files.
+- **Which tests:** `queries/python/tests.scm` says what a test function (`test*`) and a test
+  class are (`Test*`, or a subclass of anything ending in `TestCase`). `src/python.rs` walks
+  down from the module and only goes into test classes, nested ones included, so a function
+  inside another function is never a test. Decorated and `async` tests count.
+- **A test's name is its pytest node id with the file:** `test_pay.py::TestPay::test_refund`.
+  Python tests are unique per file, not per folder. With the file in the name, the existing
+  rules need no change: two `test_x` in two files are two tests, and a test moved to another
+  file in the same folder with the same body is a rename. The build key is empty.
+- **No `Language` trait yet.** `check` runs the Go path and then a short Python loop that
+  hands the same `rules::Test` list to the same rules. A trait would add indirection for two
+  callers; it can come when a third language does.
+- **Its own dataset:** `tests/dataset-python/` with its own pinned `expected.txt`, so Go's
+  score doesn't move and Python gets its own numbers.
+
+## Why
+
+- The node id is how pytest names a test in its output, so a finding reads like a pytest
+  failure.
+- The tree walk goes down from the root only. tree-sitter answers `parent()` by searching
+  down from the root, which once cost a fifth of a run ([[0019-hook-speed]]).
+
+## Consequences
+
+- Assertion and skip counts are 0 for Python until their rules land, so only the deleted-test
+  rule and a parse error block today.
+- pytest settings that change which names are collected (`python_files`, `python_functions`,
+  `python_classes`) aren't read; logged on [[blind-spots]].
+
+## In an interview
+
+I kept the rules language-blind: they compare lists of tests. Each language only has to say
+what its tests are and how they're named. For Python the name is pytest's node id, which also
+fixes uniqueness for free. I didn't add a trait for two languages, since a function each is
+simpler to read.

@@ -553,6 +553,9 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
         files.push(load(path)?);
         todo.push(package(path).to_string());
     }
+    for path in changed.keys().filter(|p| crate::python::is_test_file(p)) {
+        files.push(load(path)?);
+    }
     // A changed helper outside the test files (a Go file that imports "testing"): read its
     // folder, and every folder that reaches it through imports, whose tests it may now skip.
     // The search goes up the chain through helper packages in between (test -> y -> x).

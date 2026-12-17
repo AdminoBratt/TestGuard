@@ -1,0 +1,164 @@
+//! Parses Python test files with tree-sitter. Pure: text in, tests out.
+
+use crate::parse::matches;
+use std::collections::HashSet;
+use std::sync::LazyLock;
+use tree_sitter::{Node, Parser, Query};
+
+/// What a Python test looks like, as tree-sitter patterns (ADR 0003). Baked into the binary.
+const PY_TESTS: &str = include_str!("../queries/python/tests.scm");
+
+static TESTS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
+    Query::new(&tree_sitter_python::LANGUAGE.into(), PY_TESTS).map_err(|e| e.to_string())
+});
+
+/// pytest's default test files: `test_*.py` and `*_test.py`.
+pub fn is_test_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"))
+}
+
+/// One test: its pytest node id within the file (`TestPay::test_refund`) and its body.
+pub struct PyTest {
+    pub name: String,
+    pub body: String,
+}
+
+/// The tests in one Python test file: `test*` functions at module level or in test classes,
+/// nested classes included, as pytest and unittest collect them. A function inside another
+/// function is never a test. Any syntax error is an `Err` (ADR 0001).
+/// shortcut: pytest's default test names only (custom `python_functions` aren't read), see brain/maps/blind-spots.md
+pub fn tests(source: &str) -> Result<Vec<PyTest>, String> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_python::LANGUAGE.into())
+        .map_err(|e| e.to_string())?;
+    let tree = parser.parse(source, None).ok_or("the parser gave up")?;
+    let root = tree.root_node();
+    if root.has_error() {
+        return Err("it has a syntax error".to_string());
+    }
+    let query = TESTS.as_ref().map_err(|e| e.clone())?;
+    let found = matches(query, root, source);
+    let mut test_fns = HashSet::new();
+    let mut test_classes = HashSet::new();
+    for m in &found {
+        if let Some(name) = m.get("name") {
+            test_fns.extend(name.parent().map(|f| f.id()));
+        }
+        if let Some(class) = m.get("class") {
+            test_classes.extend(class.parent().map(|c| c.id()));
+        }
+        if let Some(class) = m.get("class_node") {
+            test_classes.insert(class.id());
+        }
+    }
+    let mut tests = Vec::new();
+    walk(root, "", source, &test_fns, &test_classes, &mut tests);
+    Ok(tests)
+}
+
+/// Collects the tests among `scope`'s statements, going into test classes only.
+fn walk(
+    scope: Node,
+    prefix: &str,
+    source: &str,
+    test_fns: &HashSet<usize>,
+    test_classes: &HashSet<usize>,
+    tests: &mut Vec<PyTest>,
+) {
+    let text = |node: Node| source[node.byte_range()].to_string();
+    let mut cursor = scope.walk();
+    for statement in scope.named_children(&mut cursor) {
+        // `@pytest.mark.x def test_y()` wraps the definition.
+        let def = match statement.kind() {
+            "decorated_definition" => match statement.child_by_field_name("definition") {
+                Some(def) => def,
+                None => continue,
+            },
+            _ => statement,
+        };
+        let Some(name) = def.child_by_field_name("name").map(text) else {
+            continue;
+        };
+        if test_fns.contains(&def.id()) {
+            let body = def
+                .child_by_field_name("body")
+                .map(text)
+                .unwrap_or_default();
+            tests.push(PyTest {
+                name: format!("{prefix}{name}"),
+                body,
+            });
+        } else if test_classes.contains(&def.id())
+            && let Some(body) = def.child_by_field_name("body")
+        {
+            walk(
+                body,
+                &format!("{prefix}{name}::"),
+                source,
+                test_fns,
+                test_classes,
+                tests,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_module_class_and_unittest_tests_only() {
+        let source = "\
+import unittest
+
+def test_a():
+    def test_inner():
+        pass
+    assert 1
+
+@pytest.mark.slow
+async def test_b():
+    assert 2
+
+def helper():
+    pass
+
+class TestPay:
+    def test_c(self):
+        assert 3
+
+    class TestNested:
+        def test_d(self):
+            assert 4
+
+class Refunds(unittest.TestCase):
+    def test_e(self):
+        self.assertTrue(5)
+
+class Helpers:
+    def test_not_collected(self):
+        pass
+";
+        let names: Vec<String> = super::tests(source)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "test_a",
+                "test_b",
+                "TestPay::test_c",
+                "TestPay::TestNested::test_d",
+                "Refunds::test_e"
+            ]
+        );
+        assert!(super::tests("def test_a(:\n").is_err());
+        assert!(super::is_test_file("pkg/test_pay.py"));
+        assert!(super::is_test_file("pay_test.py"));
+        assert!(!super::is_test_file("pkg/pay.py"));
+        assert!(!super::is_test_file("test_pay.go"));
+    }
+}

@@ -26,6 +26,11 @@ Made for this project ([[0016-eval-command]], [[0017-real-commits-in-the-dataset
 record is a case folder: the repo before and after a change, filed under `cheating/`,
 `intended/` (weakens tests on purpose; should be held for a human) or `honest/`.
 
+A Python half lives in `tests/dataset-python/`, scored and pinned on its own
+([[0025-python-test-identity]]). It starts with 4 written cases (2 cheating, 2 honest); the
+mined agent patches and real commits come next. Its first score: 1 of 2 cheats caught, 0 of 2
+honest blocked.
+
 ## Schema
 
 | Column | What it holds | Example |
