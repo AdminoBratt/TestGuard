@@ -61,6 +61,7 @@ flowchart LR
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`) | parse |
 | Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]) | lib, diff |
 | Eval | `src/eval.rs`, `tests/dataset/{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; its score is pinned in `tests/dataset/expected.txt` ([[0017-real-commits-in-the-dataset]]) | git, `diff`, lib |
+| Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
 | Dataset cutter | `scripts/dataset_case.py` | Cuts a commit of a cloned Go repo into a case: its changed files and trimmed `go.mod` files. Run by hand, never by testguard ([[0017-real-commits-in-the-dataset]]) | git, `tests/dataset/` |
 | Vendored Go grammar | `vendor/tree-sitter-go/` | tree-sitter-go 0.25.0 with a two-line Go 1.26 `new(value)` patch and the parser regenerated from it; a path dependency of the crate ([[0018-vendored-go-grammar]]) | parse |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
@@ -92,7 +93,8 @@ Today, `testguard check [<base>]` (default `main`):
    untracked `*_test.go` and protected files and reads both versions of each, plus the context
    helpers need: every Go file in those folders, go.mod, and the module packages testing code
    imports. It also reads the root `testguard.toml`, changed or not.
-2. `check` parses each version; a file that won't parse becomes a finding and is left out.
+2. `check` parses each version, on every core, biggest file first, an unchanged file once
+   ([[0019-hook-speed]]); a file that won't parse becomes a finding and is left out.
    Per side, it settles which funcs skip their caller (across packages, through go.mod) and
    which types are testify suites, since those can live in another file.
 3. The deleted-test rule compares the tests before and after (package + build constraints +
@@ -127,6 +129,7 @@ Today, `testguard check [<base>]` (default `main`):
 
 ## Logs
 
+- [[2026-12-17-hook-speed]]: parse once, on every core
 - [[2026-12-17-real-commits-dataset]]: real commits in the dataset, the vendored grammar
 - [[2026-12-17-eval-command]]: `testguard eval` and the first dataset
 - [[2026-12-16-ignore-list]]: the `testguard.toml` ignore list

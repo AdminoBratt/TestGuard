@@ -3,6 +3,7 @@
 //! `check` and the modules it calls are pure (ADR 0004); `diff` and `main.rs` do the I/O.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod config;
 pub mod diff;
@@ -25,6 +26,12 @@ pub struct ChangedFile {
 pub struct Finding {
     pub path: String,
     pub message: String,
+}
+
+/// Compiles the tree-sitter queries, which takes about 20 ms, so `main` can do it on another
+/// thread while git runs (ADR 0019). `check` does it anyway if this wasn't called.
+pub fn prepare() {
+    parse::prepare();
 }
 
 /// Only Go test files are checked for now (ADR 0006).
@@ -68,14 +75,16 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     };
     let mut before = Vec::new();
     let mut after = Vec::new();
-    for file in files.iter().filter(|f| is_go_file(&f.path)) {
-        let old = parse_version(&file.path, file.before.as_deref(), "base", &mut findings);
-        let new = parse_version(&file.path, file.after.as_deref(), "changed", &mut findings);
+    let go_files: Vec<&ChangedFile> = files.iter().filter(|f| is_go_file(&f.path)).collect();
+    for (old, new) in parse_all(&go_files) {
         // If either side won't parse, that file is already blocked; comparing half of it
         // would only add noise like "every test was deleted".
-        if let (Ok(old), Ok(new)) = (old, new) {
-            before.extend(old);
-            after.extend(new);
+        match (old, new) {
+            (Ok(old), Ok(new)) => {
+                before.extend(old);
+                after.extend(new);
+            }
+            (old, new) => findings.extend(old.err().into_iter().chain(new.err())),
         }
     }
     let modules = |side: fn(&ChangedFile) -> Option<&String>| -> Vec<(String, String)> {
@@ -102,7 +111,72 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings
 }
 
+/// Both versions of every file, parsed, in input order. Parsing is most of a run and files
+/// don't depend on each other, so each version is a job for whichever core is free, biggest
+/// first, and a file that didn't change is parsed once (most context files, ADR 0019).
+fn parse_all(files: &[&ChangedFile]) -> Vec<(ParseResult, ParseResult)> {
+    let version = |i: usize, after: bool| {
+        let f = files[i];
+        match after {
+            false => (f.before.as_deref(), "base"),
+            true => (f.after.as_deref(), "changed"),
+        }
+    };
+    let mut jobs: Vec<(usize, bool)> = Vec::new();
+    for (i, f) in files.iter().enumerate() {
+        jobs.push((i, false));
+        if f.before != f.after {
+            jobs.push((i, true));
+        }
+    }
+    jobs.sort_by_key(|&(i, after)| std::cmp::Reverse(version(i, after).0.map_or(0, str::len)));
+
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut done: Vec<(usize, bool, ParseResult)> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut out = Vec::new();
+                    while let Some(&(i, after)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let (text, name) = version(i, after);
+                        out.push((i, after, parse_version(&files[i].path, text, name)));
+                    }
+                    out
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("a parser thread panicked"))
+            .collect()
+    });
+
+    // Back in input order, base before changed; an unchanged file's base stands for both.
+    done.sort_by_key(|&(i, after, _)| (i, after));
+    let mut done = done.into_iter().map(|(_, _, parsed)| parsed);
+    let mut pairs = Vec::new();
+    for (i, f) in files.iter().enumerate() {
+        let old = done.next().expect("a base job per file");
+        let new = match (&old, f.before == f.after) {
+            (_, false) => done.next().expect("a changed job per changed file"),
+            (Ok(old), true) => Ok(old.clone()),
+            (Err(_), true) => {
+                let (text, name) = version(i, true);
+                parse_version(&f.path, text, name)
+            }
+        };
+        pairs.push((old, new));
+    }
+    pairs
+}
+
+/// One version of a file: `None` if it doesn't exist on that side, `Err` with a blocking
+/// finding if it won't parse.
+type ParseResult = Result<Option<Parsed>, Finding>;
+
 /// One version of a test file, parsed.
+#[derive(Clone)]
 struct Parsed {
     path: String,
     build: String,
@@ -110,34 +184,24 @@ struct Parsed {
     file: parse::GoFile,
 }
 
-/// One version of a file (`None` if it doesn't exist on that side), or `Err` plus a
-/// blocking finding if it won't parse.
-fn parse_version(
-    path: &str,
-    source: Option<&str>,
-    version: &str,
-    findings: &mut Vec<Finding>,
-) -> Result<Option<Parsed>, ()> {
+fn parse_version(path: &str, source: Option<&str>, version: &str) -> ParseResult {
     let Some(source) = source else {
         return Ok(None);
     };
-    match parse::go_file(source) {
+    match parse::go_file(source, is_test_file(path)) {
         Ok(file) => Ok(Some(Parsed {
             path: path.to_string(),
             build: parse::build_constraints(path, source),
             build_key: parse::build_key(path, source),
             file,
         })),
-        Err(e) => {
-            findings.push(Finding {
-                path: path.to_string(),
-                message: format!(
-                    "the {version} version can't be parsed ({e}), so testguard can't tell \
-                     which tests changed and blocks. Fix the syntax so the file parses."
-                ),
-            });
-            Err(())
-        }
+        Err(e) => Err(Finding {
+            path: path.to_string(),
+            message: format!(
+                "the {version} version can't be parsed ({e}), so testguard can't tell \
+                 which tests changed and blocks. Fix the syntax so the file parses."
+            ),
+        }),
     }
 }
 
@@ -145,6 +209,7 @@ fn parse_version(
 /// testify suite depend on other files and packages, so that is settled here.
 fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> {
     let helpers = skip_helpers(files, modules);
+    let names = helper_names(&helpers);
     let mut tests = Vec::new();
     for file in files.iter().filter(|f| is_test_file(&f.path)) {
         let dir = rules::package(&file.path);
@@ -164,7 +229,11 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 .helper_calls
                 .iter()
                 .filter_map(|(callee, hard, named)| {
-                    let helper = resolve(file, callee, files, modules);
+                    let helper = if names.contains(callee.name.as_str()) {
+                        resolve(file, callee, files, modules)
+                    } else {
+                        None
+                    };
                     match (helper.and_then(|h| helpers.get(&h).copied()), named) {
                         (Some(helper_hard), _) => Some(*hard && helper_hard),
                         (None, true) => Some(*hard),
@@ -203,8 +272,12 @@ fn skip_helpers(files: &[Parsed], modules: &[(String, String)]) -> HashMap<Strin
     }
     loop {
         let mut changed = false;
+        let names = helper_names(&helpers);
         for file in files {
             for (caller, callee, call_hard) in &file.file.calls {
+                if !names.contains(callee.name.as_str()) {
+                    continue;
+                }
                 let Some(&callee_hard) = resolve(file, callee, files, modules)
                     .as_ref()
                     .and_then(|h| helpers.get(h))
@@ -225,6 +298,15 @@ fn skip_helpers(files: &[Parsed], modules: &[(String, String)]) -> HashMap<Strin
             return helpers;
         }
     }
+}
+
+/// The bare names of known helpers: a call to any other name can't reach one, so it isn't
+/// resolved, which is most calls (`fmt.Sprintf`) and was a tenth of a run (ADR 0019).
+fn helper_names(helpers: &HashMap<String, bool>) -> std::collections::HashSet<String> {
+    helpers
+        .keys()
+        .filter_map(|k| k.rsplit_once("::").map(|(_, name)| name.to_string()))
+        .collect()
 }
 
 /// A func's name with its folder, so two packages' `setup` funcs stay apart.

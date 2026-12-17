@@ -96,6 +96,7 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
 cargo test                                         # the crate and the fixture suite
 pip install -r requirements-dev.txt && python -m pytest -q   # brain checks
 cargo run --release -- eval tests/dataset          # score testguard on the eval dataset
+python scripts/hook_time.py target/release/testguard /tmp/tg   # hook time on full repos (clones them)
 ```
 
 `testguard eval <dir>` runs every case in `<dir>/cheating/`, `<dir>/intended/` and

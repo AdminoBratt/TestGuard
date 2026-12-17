@@ -211,14 +211,13 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
             .iter()
             .filter(|f| package(&f.path) == dir && is_go_file(&f.path))
         {
-            if uses_testing(file) {
-                for go in versions(file) {
-                    todo.extend(
-                        go.imports
-                            .iter()
-                            .filter_map(|(_, p)| parse::import_dir(p, &modules)),
-                    );
-                }
+            let imports = imports(file);
+            if imports.iter().any(|p| p == "testing") {
+                todo.extend(
+                    imports
+                        .iter()
+                        .filter_map(|p| parse::import_dir(p, &modules)),
+                );
             }
         }
     }
@@ -257,20 +256,19 @@ fn add_go_mods(
     Ok(())
 }
 
-/// The versions of a Go file that parse. One that won't is reported by `check`.
-fn versions(file: &ChangedFile) -> Vec<parse::GoFile> {
+/// The import paths of both versions of a Go file. A version that won't parse adds none;
+/// `check` blocks it.
+fn imports(file: &ChangedFile) -> Vec<String> {
     [&file.before, &file.after]
         .into_iter()
         .flatten()
-        .filter_map(|text| parse::go_file(text).ok())
+        .flat_map(|text| parse::imports(text).unwrap_or_default())
         .collect()
 }
 
 /// Whether either version of a Go file imports "testing".
 fn uses_testing(file: &ChangedFile) -> bool {
-    versions(file)
-        .iter()
-        .any(|go| go.imports.iter().any(|(_, path)| path == "testing"))
+    imports(file).iter().any(|path| path == "testing")
 }
 
 /// The tracked Go files that import `import` (by its quoted path).
