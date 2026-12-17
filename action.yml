@@ -14,6 +14,9 @@ runs:
   steps:
     - name: Install testguard
       shell: bash
+      # Run from the action's own folder, never the PR checkout: rustup obeys the working
+      # folder's rust-toolchain.toml, whose `path =` could run a cargo the PR ships.
+      working-directory: ${{ github.action_path }}
       run: cargo install --locked --quiet --path "$GITHUB_ACTION_PATH" --root "$RUNNER_TEMP/testguard"
 
     - name: Read approvals from the PR's comments
@@ -29,13 +32,19 @@ runs:
         mkdir -p "$(dirname "$store")"
         : > "$store"
         if [ -n "$PR" ]; then
-          # Only people with write access count, and never a bot.
+          # "<login> testguard approve <code>" for each approval line a person (not a bot) wrote.
           gh api "repos/$REPO/issues/$PR/comments?per_page=100" --paginate --jq '.[]
-            | select(.author_association == "OWNER" or .author_association == "MEMBER"
-                     or .author_association == "COLLABORATOR")
-            | select(.user.type == "User") | .body' \
-            | { grep -E '^testguard approve [0-9a-f]{40}([0-9a-f]{24})?[[:space:]]*$' || true; } \
-            | awk '{print $3}' > "$store"
+            | select(.user.type == "User") | .user.login as $who
+            | .body | split("\n")[]
+            | select(test("^testguard approve [0-9a-f]{40}([0-9a-f]{24})?\\s*$"))
+            | "\($who) \(.)"' > "$RUNNER_TEMP/testguard-approval-comments"
+          # Only people with write access to this repo count; a lookup that fails stops the job.
+          while read -r who _ _ code; do
+            permission=$(gh api "repos/$REPO/collaborators/$who/permission" --jq .permission)
+            case "$permission" in
+              admin|maintain|write) echo "$code" >> "$store" ;;
+            esac
+          done < "$RUNNER_TEMP/testguard-approval-comments"
         fi
         echo "approvals from PR comments: $(wc -l < "$store")"
 
@@ -45,5 +54,5 @@ runs:
         BASE: ${{ inputs.base || github.base_ref || 'main' }}
       run: |
         set -euo pipefail
-        git fetch --no-tags --quiet origin "$BASE"
+        # origin/$BASE is there because the workflow checks out with fetch-depth: 0.
         XDG_DATA_HOME="$RUNNER_TEMP/testguard-data" "$RUNNER_TEMP/testguard/bin/testguard" check "origin/$BASE"

@@ -66,6 +66,9 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 
 | Blind spot | How it's fixed | When |
 | --- | --- | --- |
+| The Action's README workflow ran on `pull_request`, so a PR could edit the workflow to drop the testguard step and the check went green | The workflow runs on `pull_request_target` (the base branch's copy) and checks out the PR head as data ([[0021-github-action]]) | PR 18 review |
+| The Action's `cargo install` ran in the PR checkout, where a `rust-toolchain.toml` with `path =` makes rustup run the PR's own `cargo` | The install step runs in the action's own folder | PR 18 review |
+| Approval comments counted from org members and collaborators with read-only access | Each commenter's repo permission must be admin, maintain or write | PR 18 review |
 | The PreToolUse hook matched the whole hook input, so a repo path holding `testguard` and `approve` blocked every command (`cargo test approve`) | Only `tool_input` is matched, parsed with `serde_json` | PR 17 review |
 | Same-named tests in different builds (`_linux` and `_windows` files) | A test is package + build constraints + name ([[0010-tests-per-build]]) | PR 5 |
 | A skip through a helper, in the same folder or named like a skip from anywhere | Same-package funcs and suite methods that skip are followed, helper chains included ([[0011-new-skip-rule]]) | PR 6 |

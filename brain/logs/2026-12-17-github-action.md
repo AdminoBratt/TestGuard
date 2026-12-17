@@ -18,13 +18,17 @@ to approve one finding there.
 ## What was done
 
 - `action.yml`, a composite action. It builds testguard, reads `testguard approve <code>`
-  comments from owners, members and collaborators (no bots) into a throwaway store, and runs
+  comments from people with write access (no bots) into a throwaway store, and runs
   `testguard check origin/<base>`.
 - `testguard check` prints each finding's approval code after the findings.
 - A CLI test puts a code from `check`'s output into a store and sees that finding pass, the
   same path the Action takes.
 - The README has the workflow to copy.
 - Admino decided Python is the second language, and the plan stops there.
+
+- Review fixes: the workflow runs on `pull_request_target` so a PR can't drop the step; the
+  install runs in the action's folder so a PR's `rust-toolchain.toml` can't run its own `cargo`;
+  commenters are checked for write permission, not `author_association`.
 
 ## Decisions (and why)
 

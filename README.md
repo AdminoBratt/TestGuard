@@ -127,7 +127,7 @@ The backstop the agent can't touch: CI runs testguard on every pull request.
 ```yaml
 # .github/workflows/testguard.yml
 name: testguard
-on: pull_request
+on: pull_request_target   # runs the base branch's copy of this file, not the PR's
 permissions:
   contents: read
   issues: read          # the PR's comments, for approvals
@@ -138,14 +138,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # testguard needs the merge base
-      - uses: AdminoBratt/TestGuard@main   # pin a commit SHA in real use
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0              # testguard needs the merge base
+          persist-credentials: false
+      - uses: AdminoBratt/TestGuard@main   # pin a commit SHA in real use, never ./
 ```
+
+- **`pull_request_target`, not `pull_request`.** With `pull_request` GitHub runs the PR's own
+  copy of the workflow, so a PR that weakens a test could also drop this step, and the check
+  would still go green. `pull_request_target` runs the copy on the base branch. That trigger
+  is safe here only because nothing from the PR runs: testguard reads the PR's files as text,
+  and the action builds itself from its own folder, so a `rust-toolchain.toml` in the PR can't
+  swap in another `cargo`. Don't add steps that build or run the PR's code to this job.
+- **Make `testguard` a required status check** in your branch rules, or a red run is only advice.
 
 The job fails when the PR weakens a test, and its log lists each finding with a code. To
 approve one, someone with write access comments on the PR with that line, for example
 `testguard approve 1d9607d3a26d0a0974df8be2314c1ed2b0df84bd`, and re-runs the job. Only
-comments from owners, members and collaborators count, never a bot's. A code covers exactly
+comments from people with admin, maintain or write permission on the repo count (checked per
+commenter through GitHub's API; a failed lookup fails the job), never a bot's. A code covers exactly
 that PR's diff: a new push, or a change on the base branch to a file the PR touches, gives a
 new code. It builds testguard with `cargo` (Linux and macOS runners) and reads no
 `approvals.txt` but the one it writes from the comments.

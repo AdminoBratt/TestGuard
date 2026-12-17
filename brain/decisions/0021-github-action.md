@@ -28,8 +28,19 @@ label (every finding at once) or no approvals in CI.
   `testguard approve <code>`. The code is the approval key from [[0020-approvals]]: git's hash
   of the finding plus the whole diff.
 - **The Action reads the PR's comments with `gh api`**. It keeps `testguard approve <code>`
-  lines from owners, members and collaborators whose account is a person, not a bot, and
-  writes those codes into a store in the runner's temp folder. It then runs
+  lines from people (not bots) whose permission on the repo is admin, maintain or write,
+  checked per commenter (`collaborators/<login>/permission`; a failed lookup fails the job),
+  and writes those codes into a store in the runner's temp folder. `author_association`
+  isn't enough: an org `MEMBER` or a `COLLABORATOR` can have read access only (PR 18 review).
+- **The workflow runs on `pull_request_target`**, which runs the base branch's copy of the
+  workflow, and checks out the PR's head commit with `persist-credentials: false` and read-only
+  permissions. On `pull_request` the PR's own copy runs, so a PR could drop the testguard step
+  and the check would still go green (PR 18 review). That trigger is only safe because nothing
+  from the PR runs: testguard reads its files as text.
+- **The install step runs in the action's own folder.** rustup obeys the working folder's
+  `rust-toolchain.toml`, and its `path =` key could point at a `cargo` the PR ships (reproduced
+  in PR 18's review). From the action's folder, its own pinned toolchain is used.
+- The check must be a required status check, or a red run is only advice. It then runs
   `testguard check origin/<base>` with `XDG_DATA_HOME` pointing there.
 - **testguard itself stays offline.** The network call is the Action's shell step. The CLI
   only sees a store file, as on a laptop, so no new code path in testguard decides anything.

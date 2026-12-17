@@ -130,11 +130,13 @@ unapproved findings, asks for `yes`, and appends their keys to the store.
 `tool_input` names
 `testguard` and `approve`, or `approvals.txt`.
 
-The GitHub Action (`action.yml`, [[0021-github-action]]) on a pull request:
+The GitHub Action (`action.yml`, [[0021-github-action]]) on a pull request, from a
+`pull_request_target` workflow (the base branch's copy) that checks out the PR head as data:
 
-1. It builds testguard from the action's own checkout.
+1. It builds testguard in the action's own folder, so a `rust-toolchain.toml` in the PR can't
+   choose the `cargo` that runs.
 2. It lists the PR's comments with `gh api`, keeps `testguard approve <code>` lines from
-   owners, members and collaborators (no bots), and writes the codes to
+   people whose repo permission is admin, maintain or write (no bots), and writes the codes to
    `$RUNNER_TEMP/testguard-data/testguard/approvals.txt`.
 3. It runs `testguard check origin/<base>` with `XDG_DATA_HOME` pointing there: the same run as
    above, so the job fails on any unapproved finding and its log prints each finding's code.
