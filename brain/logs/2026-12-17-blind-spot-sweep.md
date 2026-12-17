@@ -58,6 +58,12 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   forward `goto` that always runs (by the same `Places` that judges skips) now counts as a
   hard skip too.
 
+- PR 33: TestMain shapes the literal evaluator now covers. `m.Run()` in the `else` of a
+  literal-true `if` counts as never running, and an `os.Exit` whose code is literals adding
+  up to 0 (`os.Exit(1 - 1)`), or to a multiple of 256 that Unix wraps to 0 (`os.Exit(256)`, review), counts as `os.Exit(0)`. The evaluator learned `+`, `-` and `*`
+  on ints (overflow gives up). Honest code writes neither, so no trade-off; `os.Exit(code)`
+  with a variable stays a trade-off row.
+
 ## Decisions (and why)
 
 - The mode note goes into the file's "after" text instead of a new field: only the
