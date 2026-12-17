@@ -45,6 +45,8 @@ to approve one finding there.
   judges), and a note that Admino needs a separate bot GitHub account for agents.
 - Added later the same day: [[0023-block-and-warn]], two tiers, and every trade-off on
   [[blind-spots]] sorted into *Warn* (18) or *Else* (15); a block-and-warn ticket on the roadmap.
+- After the pause lifted: the PreToolUse hook also guards the approvals file against Claude
+  Code's file tools (Edit, Write, ...), a plain fix once `serde_json` was in.
 
 ## Connections
 

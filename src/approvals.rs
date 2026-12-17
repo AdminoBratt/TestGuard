@@ -74,18 +74,27 @@ pub fn add(store: &PathBuf, keys: &[String]) -> Result<(), String> {
 }
 
 /// Whether a PreToolUse hook's input (the tool call as JSON) tries to approve or to touch the
-/// store. Only `tool_input` is matched, not the session's paths around it. A text match, so a
-/// speed bump only: `t=testguard; $t approve` gets past it (ADR 0020). Input it can't read is Err.
+/// store. Only `tool_input` is matched, not the session's paths around it: a Bash command by
+/// its text, a file tool (Edit, Write, ...) by the path it writes. A text match, so a speed bump
+/// only: `t=testguard; $t approve` gets past it (ADR 0020). Input it can't read is Err.
 pub fn tries_to_approve(input: &str) -> Result<bool, String> {
     let call: serde_json::Value =
         serde_json::from_str(input).map_err(|e| format!("the hook input isn't JSON: {e}"))?;
     let tool_input = call
         .get("tool_input")
-        .ok_or("the hook input has no tool_input")?
-        .to_string()
-        .to_lowercase();
-    Ok(tool_input.contains("approvals.txt")
-        || (tool_input.contains("testguard") && tool_input.contains("approve")))
+        .ok_or("the hook input has no tool_input")?;
+    if let Some(command) = tool_input.get("command") {
+        let command = command.to_string().to_lowercase();
+        return Ok(command.contains("approvals.txt")
+            || (command.contains("testguard") && command.contains("approve")));
+    }
+    Ok(["file_path", "notebook_path"].iter().any(|key| {
+        tool_input
+            .get(key)
+            .and_then(|p| p.as_str())
+            .map(|p| p.to_lowercase().replace('\\', "/"))
+            .is_some_and(|p| p.ends_with("testguard/approvals.txt"))
+    }))
 }
 
 /// git's object hash (SHA-1 with collision detection, or SHA-256), so no hash crate is needed
@@ -138,6 +147,31 @@ mod tests {
         // The cwd names both words, but only the command counts.
         assert!(!caught("testguard check"));
         assert!(!caught("cargo test approve"));
+        let edit = |tool: &str, key: &str, path: &str| {
+            let input = format!(r#"{{"tool_name":"{tool}","tool_input":{{"{key}":"{path}"}}}}"#);
+            tries_to_approve(&input).unwrap()
+        };
+        assert!(edit(
+            "Write",
+            "file_path",
+            "/home/u/.local/share/testguard/approvals.txt"
+        ));
+        assert!(edit(
+            "Edit",
+            "file_path",
+            r"C:\\Users\\u\\AppData\\Roaming\\testguard\\approvals.txt"
+        ));
+        assert!(edit(
+            "NotebookEdit",
+            "notebook_path",
+            "/x/testguard/approvals.txt"
+        ));
+        assert!(!edit("Write", "file_path", "/repo/docs/approvals.txt"));
+        assert!(!edit(
+            "Edit",
+            "file_path",
+            "/src/testguard/src/approvals.rs"
+        ));
         assert!(tries_to_approve("not json").is_err());
         assert!(tries_to_approve(r#"{"tool_name":"Bash"}"#).is_err());
     }

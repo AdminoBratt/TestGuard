@@ -126,9 +126,9 @@ Today, `testguard check [<base>]` (default `main`):
 
 `testguard approve [<base>]`, run by a human in a terminal: steps 1 to 4, then it lists the
 unapproved findings, asks for `yes`, and appends their keys to the store.
-`testguard hook pre-tool-use` reads the Bash call's JSON from stdin and exits 2 if its
-`tool_input` names
-`testguard` and `approve`, or `approvals.txt`.
+`testguard hook pre-tool-use` reads the tool call's JSON from stdin and exits 2 if a Bash
+command names `testguard` and `approve`, or `approvals.txt`, or a file tool (Edit, Write, ...)
+writes a path ending in `testguard/approvals.txt`.
 
 The GitHub Action (`action.yml`, [[0021-github-action]]) on a pull request, from a
 `pull_request_target` workflow (the base branch's copy) that checks out the PR head as data:
