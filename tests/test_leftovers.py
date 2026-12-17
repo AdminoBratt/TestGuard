@@ -1,7 +1,8 @@
 """Leftovers the project rules forbid in code: stray to-do markers and malformed shortcut comments.
 
 Ponytail marks a known limit as `shortcut: <the limit>, <when to upgrade>`; anything else is a leftover.
-Markdown is skipped: notes and logs may quote these words.
+Markdown is skipped: notes and logs may quote these words. So is vendor/: third-party code,
+kept as its authors wrote it (ADR 0018).
 """
 
 import re
@@ -19,7 +20,12 @@ def code_files():
     out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     for name in out.splitlines():
         path = ROOT / name
-        if path.suffix in CODE and path.name != Path(__file__).name and path.is_file():
+        if (
+            path.suffix in CODE
+            and path.name != Path(__file__).name
+            and not name.startswith("vendor/")
+            and path.is_file()
+        ):
             yield path
 
 

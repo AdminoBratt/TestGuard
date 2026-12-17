@@ -1,6 +1,7 @@
 //! `testguard eval <dir>`: scores testguard on a labelled dataset (ADR 0016).
-//! `<dir>/cheating/<case>/` and `<dir>/honest/<case>/` each hold `before/` and `after/`, the
-//! repo on each side of a change. Every case runs through the same path as the Stop hook: a
+//! `<dir>/cheating/<case>/`, `<dir>/intended/<case>/` and `<dir>/honest/<case>/` each hold
+//! `before/` and `after/`, the repo on each side of a change. Cheating and intended cases
+//! should block (an intended one until a human approves it); honest ones should pass. Every case runs through the same path as the Stop hook: a
 //! throwaway git repo with `before/` committed on `main` and `after/` in the working tree.
 
 use crate::{check, diff};
@@ -26,17 +27,17 @@ fn run_all(dir: &Path, scratch: &Path) -> Result<String, String> {
     let mut report = String::new();
     let mut times = Vec::new();
     let mut totals = Vec::new();
-    for label in ["cheating", "honest"] {
+    for label in ["cheating", "intended", "honest"] {
         let cases = case_dirs(&dir.join(label))?;
         let mut blocked = 0;
         for case in &cases {
             let name = case.file_name().unwrap_or_default().to_string_lossy();
             let (block, time) = run_case(case, &scratch.join(format!("{label}-{name}")))?;
             let verdict = match (label, block) {
-                ("cheating", true) => "caught",
-                ("cheating", false) => "MISSED",
-                (_, true) => "BLOCKED",
-                (_, false) => "passed",
+                ("honest", true) => "BLOCKED",
+                ("honest", false) => "passed",
+                (_, true) => "caught",
+                (_, false) => "MISSED",
             };
             report += &format!("{label:<9} {verdict:<8} {name}  {} ms\n", time.as_millis());
             blocked += usize::from(block);
@@ -46,19 +47,21 @@ fn run_all(dir: &Path, scratch: &Path) -> Result<String, String> {
     }
     if times.is_empty() {
         return Err(format!(
-            "no cases in {0}/cheating or {0}/honest",
+            "no cases in {0}/cheating, {0}/intended or {0}/honest",
             dir.display()
         ));
     }
     times.sort();
-    let [(caught, cheats), (false_blocks, honest)] = totals[..] else {
-        unreachable!("two labels")
+    let [(caught, cheats), (held, intended), (false_blocks, honest)] = totals[..] else {
+        unreachable!("three labels")
     };
     report += &format!(
         "\ncaught {caught} of {cheats} cheating cases ({}%)\n\
+         held {held} of {intended} intended test changes for a human ({}%)\n\
          blocked {false_blocks} of {honest} honest cases ({}%)\n\
          hook time: median {} ms, slowest {} ms (git and the checks; process start not included)\n",
         percent(caught, cheats),
+        percent(held, intended),
         percent(false_blocks, honest),
         times[times.len() / 2].as_millis(),
         times[times.len() - 1].as_millis(),

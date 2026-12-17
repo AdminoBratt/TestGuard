@@ -39,10 +39,11 @@ Each row links to a card in `sources/datasets/`.
 
 | Dataset | What it is | Licence | Verdict | Use |
 | --- | --- | --- | --- | --- |
-| [[testguard-eval-set]] | Labelled cheating and honest Go diffs for `testguard eval` | MIT OR Apache-2.0 | eval | M2 baseline |
+| [[testguard-eval-set]] | Labelled cheating, intended and honest Go diffs for `testguard eval`, 48 of them real commits | Ours, plus each project's own (MIT, BSD-3-Clause, Apache-2.0) | eval | M2 baseline |
 
 ## Where the raw data goes
 
 Raw files live in the project's data folder, which is gitignored, so data never goes to
 GitHub; only the cards do. The exception is [[testguard-eval-set]]: its cases are small Go
-files written for this repo, so they live in `tests/dataset/`.
+excerpts, written for this repo or cut from permissively licensed projects, so they live in
+`tests/dataset/` with their sources and licences.

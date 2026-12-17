@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: grow the M2 dataset with real diffs, then write the baseline. `testguard eval` and the first 12 cases are built ([[0016-eval-command]]); on them testguard catches 3 of 7 cheats and blocks 1 of 5 honest diffs ([[2026-12-17-eval-command]]). M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
+Next real step: real cheating diffs and hook time, then the baseline. `testguard eval` scores 60 cases: 7 ported cheats (3 caught), 6 real intended test changes (all held for a human) and 47 honest diffs, 42 of them real commits (3 blocked by mistake) ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]], [[2026-12-17-real-commits-dataset]]). M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -143,13 +143,13 @@ session (rule in the repo's `CLAUDE.md`).
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
 | M1 v0.1 Go MVP | Done (2026-12-16): assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]), and a real session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]) | Nothing |
-| M2 Dataset and baseline | In progress: `testguard eval` and 12 first cases, 7 cheating ported from ImpossibleBench and EvilGenie and 5 honest ([[0016-eval-command]], [[testguard-eval-set]], 2026-12-17); first run caught 3 of 7, blocked 1 of 5 | Add honest diffs from real Go repos' history and real cheating diffs from my sessions, measure hook time on a medium repo on a plain machine, then write the baseline here |
+| M2 Dataset and baseline | In progress: `testguard eval` ([[0016-eval-command]], PR 14) and 60 cases ([[testguard-eval-set]]): 7 cheats ported from ImpossibleBench and EvilGenie, 48 real commits from 8 Go projects ([[0017-real-commits-in-the-dataset]], PR 15), 5 written honest cases; score pinned in CI. Now: 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest blocked; median check 96 ms, slowest 570 ms on the real files (2026-12-17) | Get the slowest checks under 100 ms (time goes to tree-sitter on large test files), add real cheating diffs from my sessions, then write the baseline here |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M2, growing the dataset to a baseline worth writing down. `testguard eval` is built ([[2026-12-17-eval-command]]).
+**Current focus:** M2: hook time on real files, then real cheating diffs and the baseline ([[2026-12-17-real-commits-dataset]]).
 
 **Blocked on:** nothing. Known blind spots and false blocks: [[blind-spots]].
 
@@ -162,12 +162,13 @@ session (rule in the repo's `CLAUDE.md`).
 | What counts as an assertion | `t.Error*`, `t.Fatal*`, `t.Fail*` on any test handle, testify calls (aliased, dot-imported, `assert.New` objects, suites), an Example's `// Output:` ([[0009-assertion-drop-rule]], [[blind-spots]]) | The dataset shows misses |
 | Diff base | `git merge-base HEAD <base>`; base is `testguard check [<base>]`, default `main`; stays on the command line, which lives in the protected hook config ([[0015-ignore-list]]) | Someone needs another base |
 | Ignore list | `ignore = [...]` in the root `testguard.toml`, read from the merge base; findings under those paths are dropped ([[0015-ignore-list]]) | Someone needs globs |
-| What counts as a skip | `Skip`, `Skipf`, `SkipNow` on any test handle or `s.T()`, a skip-named helper, a same-package func or suite method that skips, a `return` with code after it or a bare `if ... { return }` at a test's top; a finding when an existing test gains one; a TestMain that doesn't reach `m.Run()` is a finding too ([[0011-new-skip-rule]]) | The dataset shows misses |
+| What counts as a skip | `Skip`, `Skipf`, `SkipNow` on any test handle or `s.T()`, a skip-named helper, a same-package func or suite method that skips, a `return` with code after it, a bare `if ... { return }` at a test's top, or an `if` that ends in `t.Log` and `return` in a test's or `t.Run` closure's body; a finding when an existing test gains one; a TestMain that doesn't reach `m.Run()` is a finding too ([[0011-new-skip-rule]]) | The dataset shows misses |
 | Rename vs deletion | Same package, same build constraints and byte-identical body = rename; anything else is a deletion ([[0008-deleted-test-rule]]) | The dataset shows renames with edits blocking honest work |
 | Fixture format | Plain folders compared to `expected.txt`, no snapshot crate | Expected files get painful to update |
 | Protected files | A fixed list in code (CI, runner config, `.claude/settings*.json` and hooks, `testguard.toml`); any edit is a finding ([[0013-protected-file-rule]]) | Someone needs another path protected |
 | Second language | Decide after M4, from what the dataset shows | M4 is done |
-| Where the dataset lives | `tests/dataset/{cheating,honest}/<case>/{before,after}`, apart from the fixtures, scored by `testguard eval` through real git repos ([[0016-eval-command]]) | Cases get too big for the repo |
+| Where the dataset lives | `tests/dataset/{cheating,intended,honest}/<case>/{before,after}`, apart from the fixtures, scored by `testguard eval` through real git repos, score pinned in `tests/dataset/expected.txt` ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]]) | Cases get too big for the repo |
+| Go grammar | tree-sitter-go 0.25.0 vendored with a Go 1.26 `new(value)` patch ([[0018-vendored-go-grammar]]) | Upstream releases the fix |
 
 **Main risks**
 
@@ -189,4 +190,4 @@ built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
 stop` ([[2026-12-16-stop-hook]]), and the `testguard.toml` ignore list so testguard can run on
 this repo without flagging its own fixtures ([[2026-12-16-ignore-list]]). A real
 session sent back by the hook is recorded ([[2026-12-16-recorded-stop-hook-session]]), so M1
-is done. M2 started with `testguard eval` and 12 first cases ([[2026-12-17-eval-command]]). Next: real diffs for the dataset, then the baseline.
+is done. M2 started with `testguard eval` and 12 first cases ([[2026-12-17-eval-command]]), then 48 real commits from Go projects, which found four false blocks that are now fixed ([[2026-12-17-real-commits-dataset]]). Next: hook time, real cheating diffs, then the baseline.

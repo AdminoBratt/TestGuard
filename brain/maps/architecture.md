@@ -57,10 +57,12 @@ flowchart LR
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
 | Diff | `src/diff.rs` | Runs `git` (with `core.fsmonitor` off) for the merge base, changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
-| Parse | `src/parse.rs` | Parses a Go file with tree-sitter (queries compiled once per run) and lists its tests with their assertion and skip counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
+| Parse | `src/parse.rs` | Parses a Go file with tree-sitter (the vendored grammar) (queries compiled once per run) and lists its tests with their assertion and skip counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`) | parse |
 | Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]) | lib, diff |
-| Eval | `src/eval.rs`, `tests/dataset/{cheating,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list | git, `diff`, lib |
+| Eval | `src/eval.rs`, `tests/dataset/{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; its score is pinned in `tests/dataset/expected.txt` ([[0017-real-commits-in-the-dataset]]) | git, `diff`, lib |
+| Dataset cutter | `scripts/dataset_case.py` | Cuts a commit of a cloned Go repo into a case: its changed files and trimmed `go.mod` files. Run by hand, never by testguard ([[0017-real-commits-in-the-dataset]]) | git, `tests/dataset/` |
+| Vendored Go grammar | `vendor/tree-sitter-go/` | tree-sitter-go 0.25.0 with a two-line Go 1.26 `new(value)` patch and the parser regenerated from it; a path dependency of the crate ([[0018-vendored-go-grammar]]) | parse |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
 | JSON render (planned) | `src/render.rs` | `--json`. The hook's stderr + exit 2 lives in `main` today | stdout |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
@@ -116,15 +118,16 @@ Today, `testguard check [<base>]` (default `main`):
 
 `testguard eval <dir>`, the scoring run ([[0016-eval-command]]):
 
-1. For each case in `<dir>/cheating/` and `<dir>/honest/`, `eval` makes a git repo in the temp
+1. For each case in `<dir>/cheating/`, `<dir>/intended/` and `<dir>/honest/`, `eval` makes a git repo in the temp
    folder, commits `before/` on `main` and leaves `after/` uncommitted, like an agent's edits.
 2. It moves into that repo and times `diff` and `check`, exactly the hook's steps 1 to 4. A
    finding or an error counts as blocked.
-3. It prints each case's verdict and time, then the catch rate, the false-block rate and the
-   median and slowest time, and deletes the scratch repos.
+3. It prints each case's verdict and time, then the catch rate, the share of intended changes
+   held, the false-block rate and the median and slowest time, and deletes the scratch repos.
 
 ## Logs
 
+- [[2026-12-17-real-commits-dataset]]: real commits in the dataset, the vendored grammar
 - [[2026-12-17-eval-command]]: `testguard eval` and the first dataset
 - [[2026-12-16-ignore-list]]: the `testguard.toml` ignore list
 - [[2026-12-16-stop-hook]]: `testguard hook stop` and the README hook config
