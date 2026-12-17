@@ -43,6 +43,12 @@ container, whose `git` wrapper skews times ([[0019-hook-speed]]).
 - New CLI tests: `an_edit_with_its_old_mtime_put_back_is_still_seen`,
   `windows_line_ends_change_no_verdict`. Both fail without the fix.
 
+- Fewer git calls (PR 37): base files come from one `git cat-file --batch` process instead of
+  one `git show` each, the filter and sparse settings from one `git config --get-regexp`, and
+  untracked and skip-worktree files from one `ls-files -v`. Git processes per hook run:
+  zap 24 to 8, chi 12 to 6, cobra 20 to 9. The cloud time doesn't move (median 113-129 ms
+  either way, since a Linux git call costs about 2 ms); the gain is on Windows.
+
 ## Decisions (and why)
 
 - A dated index copy instead of a fresh index from `HEAD`: a fresh one would lose staged new
@@ -52,7 +58,7 @@ container, whose `git` wrapper skews times ([[0019-hook-speed]]).
 
 ## Next steps
 
-- Cut git calls in the hook path for Windows.
+- Time the fewer-git-calls build on the home PC and put the number on the roadmap.
 
 ## Connections
 

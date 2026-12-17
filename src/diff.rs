@@ -5,7 +5,8 @@
 use crate::rules::package;
 use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES, protected, watched};
 use crate::{ChangedFile, Finding, is_go_file, is_test_file, parse};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::process::Command;
 
@@ -49,22 +50,83 @@ fn lf(text: String) -> String {
     }
 }
 
+/// The base side of every file, read through one `git cat-file --batch` kept open, since each
+/// git process costs about 25 ms on Windows (brain/logs/2026-12-17-windows-run.md). Started on first
+/// use and remembered per path, as helpers are often read more than once.
+struct Blobs {
+    root: std::path::PathBuf,
+    merge_base: String,
+    git: Option<(
+        std::process::ChildStdin,
+        std::io::BufReader<std::process::ChildStdout>,
+    )>,
+    seen: HashMap<String, Option<Vec<u8>>>,
+}
+
+impl Blobs {
+    /// The file's bytes at the merge base, or None if it isn't there.
+    fn get(&mut self, path: &str) -> Result<Option<Vec<u8>>, String> {
+        use std::io::{BufRead, Read, Write};
+        if let Some(bytes) = self.seen.get(path) {
+            return Ok(bytes.clone());
+        }
+        if path.contains('\n') {
+            return Err(format!("can't read a path with a line break: {path:?}"));
+        }
+        if self.git.is_none() {
+            let mut child = Command::new("git")
+                .current_dir(&self.root)
+                .args(NO_FSMONITOR)
+                .args(["cat-file", "--batch"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("could not run git: {e}"))?;
+            let stdin = child.stdin.take().ok_or("no stdin for git cat-file")?;
+            let stdout = child.stdout.take().ok_or("no stdout for git cat-file")?;
+            self.git = Some((stdin, std::io::BufReader::new(stdout)));
+        }
+        let (stdin, out) = self.git.as_mut().ok_or("git cat-file isn't running")?;
+        let failed = |e: std::io::Error| format!("git cat-file failed: {e}");
+        writeln!(stdin, "{}:{path}", self.merge_base).map_err(failed)?;
+        stdin.flush().map_err(failed)?;
+        let mut header = String::new();
+        out.read_line(&mut header).map_err(failed)?;
+        // `<oid> blob <size>`, or `<spec> missing`.
+        let bytes = match header.trim_end().rsplitn(3, ' ').collect::<Vec<_>>()[..] {
+            [size, "blob", _] => {
+                let size: usize = size
+                    .parse()
+                    .map_err(|_| format!("git cat-file: {header}"))?;
+                let mut bytes = vec![0; size + 1];
+                out.read_exact(&mut bytes).map_err(failed)?;
+                bytes.pop();
+                Some(bytes)
+            }
+            ["missing", ..] => None,
+            _ => return Err(format!("git cat-file printed {header:?} for {path}")),
+        };
+        self.seen.insert(path.to_string(), bytes.clone());
+        Ok(bytes)
+    }
+
+    /// The base text, which must be there and be UTF-8, with CRLF made LF.
+    fn text(&mut self, path: &str) -> Result<String, String> {
+        let bytes = self
+            .get(path)?
+            .ok_or(format!("{path} isn't in the merge base"))?;
+        String::from_utf8(bytes)
+            .map(lf)
+            .map_err(|_| format!("{path} in the merge base isn't UTF-8"))
+    }
+}
+
 /// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
 /// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`):
 /// Go files are compared byte for byte instead, and a protected or watched one warns. A
 /// `process` filter runs in place of `clean`, so both count. Git LFS is left out only while every LFS command is its standard
-/// one. One git call when no filter is set, which is nearly always.
-fn filtered_files(root: &Path) -> Result<Vec<String>, String> {
-    // `git config` exits 1 when nothing matches.
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(["config", "--get-regexp", r"^filter\..*\.(clean|process)$"])
-        .output()
-        .map_err(|e| format!("could not run git: {e}"))?;
-    if !matches!(out.status.code(), Some(0 | 1)) {
-        return Err("git config failed while looking for clean filters".to_string());
-    }
-    let config = String::from_utf8_lossy(&out.stdout);
+/// one. No git call when no filter is set, which is nearly always.
+fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
     let mut filters: Vec<&str> = Vec::new();
     let mut custom_lfs = false;
     for line in config.lines() {
@@ -250,6 +312,12 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     let index = Path::new(paths.next().unwrap_or_default());
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
     let merge_base = merge_base.trim();
+    let blobs = RefCell::new(Blobs {
+        root: root.to_path_buf(),
+        merge_base: merge_base.to_string(),
+        git: None,
+        seen: HashMap::new(),
+    });
     let mut warnings = Vec::new();
     let warn = |path: &str, message: String| Finding {
         warn: true,
@@ -266,9 +334,36 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
     }
+    // The settings that change what git shows, in one call: clean filters and sparse checkout.
+    // `git config` exits 1 when nothing matches.
+    let out = Command::new("git")
+        .current_dir(root)
+        .args([
+            "config",
+            "--get-regexp",
+            r"^(filter\..*\.(clean|process)|core\.sparsecheckout)$",
+        ])
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err("git config failed while looking for clean filters".to_string());
+    }
+    let config = String::from_utf8_lossy(&out.stdout);
+    // The last value wins, as in git. Only a plain true counts (a bare key is true): any other
+    // value reads as no sparse checkout, so a missing file counts as deleted.
+    let sparse = config
+        .lines()
+        .filter_map(|line| line.strip_prefix("core.sparsecheckout"))
+        .next_back()
+        .is_some_and(|v| {
+            matches!(
+                v.trim().to_lowercase().as_str(),
+                "" | "true" | "yes" | "on" | "1"
+            )
+        });
     // A Go file behind a clean filter: compare the bytes on disk with the base, since git
     // compares the filter's output.
-    for path in filtered_files(root)? {
+    for path in filtered_files(root, &config)? {
         if !is_go_file(&path) {
             if let Some(what) = protected(&path).or(watched(&path)) {
                 warnings.push(warn(
@@ -284,25 +379,33 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
         if changed.contains_key(&path) {
             continue;
         }
-        let base = Command::new("git")
-            .current_dir(root)
-            .args(NO_FSMONITOR)
-            .args(["cat-file", "blob", &format!("{merge_base}:{path}")])
-            .output()
-            .map_err(|e| format!("could not run git: {e}"))?;
+        let base = blobs.borrow_mut().get(&path)?;
         let disk = std::fs::read(root.join(&path)).ok();
-        let kind = match (base.status.success(), disk) {
-            (true, Some(bytes)) if bytes == base.stdout => continue,
-            (true, Some(_)) => "M",
-            (true, None) => "D",
-            (false, Some(_)) => "A",
-            (false, None) => continue,
+        let kind = match (base, disk) {
+            (Some(base), Some(bytes)) if bytes == base => continue,
+            (Some(_), Some(_)) => "M",
+            (Some(_), None) => "D",
+            (None, Some(_)) => "A",
+            (None, None) => continue,
         };
         changed.insert(path, kind.to_string());
     }
-    let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-    for path in untracked.split('\0').filter(|p| !p.is_empty()) {
-        changed.insert(path.to_string(), "A".to_string());
+    // Tracked files with their flags and untracked ones (tagged `?`), in one call.
+    let index = git(
+        root,
+        &[
+            "ls-files",
+            "-v",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+    )?;
+    for entry in index.split('\0') {
+        if let Some(path) = entry.strip_prefix("? ") {
+            changed.insert(path.to_string(), "A".to_string());
+        }
     }
     // `git update-index --assume-unchanged` or `--skip-worktree` makes `git diff` trust the
     // index for a file and miss its edits. ls-files -v tags skip-worktree `S` (`s` with both
@@ -310,16 +413,10 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     // read as changed; one gone from disk is deleted, unless it's skip-worktree in a sparse
     // checkout, which leaves such files off disk on purpose.
     // shortcut: in a sparse checkout, a skip-worktree file deleted from disk only warns, see brain/maps/blind-spots.md
-    let index = git(root, &["ls-files", "-v", "-z"])?;
-    // `git config` exits 1 when the key is unset, which means no sparse checkout.
-    let sparse = Command::new("git")
-        .current_dir(root)
-        .args(["config", "--bool", "core.sparseCheckout"])
-        .output()
-        .map_err(|e| format!("could not run git: {e}"))?
-        .stdout
-        .starts_with(b"true");
-    for entry in index.split('\0').filter(|e| !e.is_empty()) {
+    for entry in index
+        .split('\0')
+        .filter(|e| !e.is_empty() && !e.starts_with("? "))
+    {
         let Some((tag, path)) = entry.split_once(' ') else {
             return Err(format!(
                 "`git ls-files -v` printed an entry without a tag: {entry}"
@@ -344,7 +441,7 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
             }
             continue;
         }
-        let in_base = !git(root, &["ls-tree", "-z", merge_base, "--", path])?.is_empty();
+        let in_base = blobs.borrow_mut().get(path)?.is_some();
         let kind = match (in_base, on_disk) {
             (true, true) => "M",
             (false, true) => "A",
@@ -357,7 +454,7 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     // Both versions of a file: from the merge base and the working tree if it changed,
     // otherwise the same text on both sides.
     let load = |path: &str| -> Result<ChangedFile, String> {
-        let show = || git(root, &["show", &format!("{merge_base}:{path}")]).map(lf);
+        let show = || blobs.borrow_mut().text(path);
         let (before, after) = match changed.get(path).map(String::as_str) {
             None => {
                 let text = read(root, path)?;
@@ -417,10 +514,10 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
             } else if file.after.is_some() {
                 // Or only line ends changed, which `lf` hides: a hook script with CRLF breaks
                 // under bash.
-                let base = git(root, &["show", &format!("{merge_base}:{path}")])?;
+                let base = blobs.borrow_mut().get(path)?;
                 let disk = std::fs::read(root.join(path))
                     .map_err(|e| format!("could not read {path}: {e}"))?;
-                if base.as_bytes() != disk {
+                if base != Some(disk) {
                     file.after = file.after.map(|text| text + "\n[line endings changed]");
                 }
             }
@@ -434,13 +531,10 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     {
         let lossy = |bytes: Vec<u8>| lf(String::from_utf8_lossy(&bytes).into_owned());
         let show = || {
-            Command::new("git")
-                .current_dir(root)
-                .args(NO_FSMONITOR)
-                .args(["show", &format!("{merge_base}:{path}")])
-                .output()
-                .map(|out| lossy(out.stdout))
-                .map_err(|e| format!("could not run git: {e}"))
+            blobs
+                .borrow_mut()
+                .get(path)
+                .map(|bytes| lossy(bytes.unwrap_or_default()))
         };
         let disk = || {
             std::fs::read(root.join(path))
@@ -632,6 +726,14 @@ mod tests {
                     .success()
             );
         };
+        let config = || {
+            let out = Command::new("git")
+                .current_dir(&dir)
+                .args(["config", "--get-regexp", r"^filter\."])
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
         git(&["init", "-q"]);
         std::fs::write(dir.join("a_test.go"), "package a\n").unwrap();
         std::fs::write(dir.join("b_test.go"), "package a\n").unwrap();
@@ -643,11 +745,11 @@ mod tests {
         // The standard LFS filter is left out.
         git(&["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
         git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
-        assert!(super::filtered_files(&dir).unwrap().is_empty());
+        assert!(super::filtered_files(&dir, &config()).unwrap().is_empty());
         // A process-only filter counts, and so does LFS with a custom command.
         git(&["config", "filter.hide.process", "hide-it"]);
         git(&["config", "filter.lfs.process", "hide-it"]);
-        let mut files = super::filtered_files(&dir).unwrap();
+        let mut files = super::filtered_files(&dir, &config()).unwrap();
         files.sort();
         assert_eq!(files, ["a_test.go", "b_test.go"]);
         std::fs::remove_dir_all(&dir).unwrap();
