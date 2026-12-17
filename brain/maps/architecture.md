@@ -69,7 +69,7 @@ flowchart LR
 | GitHub Action | `action.yml` | A composite action: builds testguard with `cargo install`, writes the codes from maintainers' `testguard approve <code>` PR comments into a store in the runner's temp folder, then runs `testguard check origin/<base>` ([[0021-github-action]]). The network call is the Action's, not testguard's | GitHub API (`gh`), the CLI |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
 | Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
-| CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans`, and `testguard` (the Action on this repo's own PRs, from main's copy, [[0021-github-action]]) | GitHub |
+| CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans`, and `testguard` (the Action on this repo's own PRs, pinned to a merged commit, [[0021-github-action]]) | GitHub |
 
 ## Boundaries that matter
 

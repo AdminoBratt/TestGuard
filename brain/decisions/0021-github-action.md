@@ -65,8 +65,8 @@ label (every finding at once) or no approvals in CI.
 - The first run builds testguard (a minute or two). A release binary download would be faster,
   but that waits until there are releases.
 - Linux and macOS runners only: the steps are bash.
-- This repo runs the Action on its own PRs (`.github/workflows/testguard.yml`, `uses:
-  AdminoBratt/TestGuard@main`). Because `pull_request_target` runs the base branch's copy, the
+- This repo runs the Action on its own PRs (`.github/workflows/testguard.yml`), pinned to a
+  merged commit of this repo; bumping the pin is a protected-file edit a human approves. Because `pull_request_target` runs the base branch's copy, the
   workflow does nothing on the PR that adds it; it starts on the next one.
 
 ## In an interview

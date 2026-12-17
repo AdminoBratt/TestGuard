@@ -138,8 +138,8 @@ owner does not review or merge, and the builder never merges its own work.
 - **CI is the gate** (`.github/workflows/`): `tests` (cargo fmt, clippy and test,
   plus pytest for the brain checker and the leftovers check), `pr-rules`, and `security-scans`. Tests fail on stray TODO/FIXME/XXX/HACK
   markers in code and on `shortcut:` comments not in the form `shortcut: <the limit>, <when to upgrade>`.
-- **testguard checks its own PRs** (`.github/workflows/testguard.yml`, main's copy of the
-  action). A PR that edits a protected file here (a workflow, `.claude/settings*.json`,
+- **testguard checks its own PRs** (`.github/workflows/testguard.yml`, the action pinned
+  to a merged commit). A PR that edits a protected file here (a workflow, `.claude/settings*.json`,
   `testguard.toml`) fails it until Admino comments `testguard approve <code>` on the PR. Agents
   never post that comment, even though they post as his account ([blind spots](brain/maps/blind-spots.md)): ask him.
 
