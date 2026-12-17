@@ -803,7 +803,6 @@ fn git_state_that_hides_changes_warns_in_check_only() {
     assert_eq!(out.status.code(), Some(0));
     fs::remove_dir_all(&dir).unwrap();
 }
-<<<<<<< HEAD
 
 #[test]
 fn an_edit_with_its_old_mtime_put_back_is_still_seen() {
@@ -852,5 +851,3 @@ fn windows_line_ends_change_no_verdict() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
-=======
->>>>>>> 8f62cf0345fc548d67cda2c2ce0ee6d8aa6628b7
