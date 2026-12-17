@@ -301,18 +301,21 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
             plugins.unwrap_or_default()
         ));
     }
-    // setup.cfg: the lines of those sections, headers included.
+    // setup.cfg: the lines of those sections, headers included, and in
+    // `[options.entry_points]` only the `pytest11` key with its continuation lines.
     let mut section = String::new();
     let mut inside = false;
+    let mut entry_points = false;
     for line in text.lines() {
         if line.starts_with('[') {
             // Like pytest's own reader: the name ends at the first `]`, so a comment after
             // the header (`[tool:pytest] # c`) doesn't hide the section.
             let name = line.split(']').next().unwrap_or_default();
-            inside = name == "[tool:pytest"
-                || name == "[tox:tox"
-                || name.starts_with("[testenv")
-                || name == "[options.entry_points";
+            inside = name == "[tool:pytest" || name == "[tox:tox" || name.starts_with("[testenv");
+            entry_points = name == "[options.entry_points";
+        } else if entry_points && !line.starts_with([' ', '\t']) && !line.trim().is_empty() {
+            // A new key: keep reading only while it is `pytest11`.
+            inside = line.split(['=', ':']).next().map(str::trim) == Some("pytest11");
         }
         if inside {
             section.push_str(line.trim_end());
@@ -402,8 +405,9 @@ pub fn protected(path: &str) -> Option<&'static str> {
     if dirs.ends_with("/.claude/") && name.starts_with("settings") && name.ends_with(".json") {
         return Some("Claude Code settings");
     }
-    // A `.pth` file in a folder on the path runs its `import` lines at Python startup.
-    if name.ends_with(".pth") {
+    // A `.pth` file in a site-packages folder runs its `import` lines at Python startup.
+    // Anywhere else it does nothing (and is often a PyTorch model).
+    if name.ends_with(".pth") && dirs.contains("/site-packages/") {
         return Some("a file Python runs at startup");
     }
     let by_name = PROTECTED_NAMES.iter().find(|(n, _)| *n == name);
@@ -537,7 +541,7 @@ mod tests {
             "tests/pytest.py",
             "sitecustomize.py",
             "lib/usercustomize.py",
-            "src/zz-hide.pth",
+            ".venv/lib/python3.12/site-packages/zz-hide.pth",
             "pytest/__init__.py",
             "vendor/_pytest/main.py",
         ] {
@@ -552,6 +556,7 @@ mod tests {
             "x.github/workflows/ci.yml",
             "pay/pay_test.go",
             ".github/CODEOWNERS",
+            "models/resnet.pth",
         ] {
             assert!(protected(path).is_none(), "{path} should not be protected");
         }

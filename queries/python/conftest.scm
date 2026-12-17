@@ -6,6 +6,12 @@
   name: (identifier) @name
   (#match? @name "^pytest_")) @part
 
+; The same hook with its decorators, so adding `@pytest.hookimpl(...)` counts as a change.
+(decorated_definition
+  definition: (function_definition
+    name: (identifier) @name
+    (#match? @name "^pytest_"))) @part
+
 ; `collect_ignore = [...]`, `collect_ignore += [...]`, `collect_ignore.append(...)`, the same
 ; for `collect_ignore_glob`, `pytest_plugins` (loads hooks from elsewhere) and `pytestmark`
 ; (marks, such as a skip, on every test in the folder), and a hook bound by assignment
