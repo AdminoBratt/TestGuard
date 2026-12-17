@@ -1,0 +1,8 @@
+[project]
+name = "pay"
+
+[tool.tox]
+env_list = ["py312"]
+
+[tool.tox.env_run_base]
+commands = [["pytest", "-k", "not refund"]]

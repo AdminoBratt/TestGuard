@@ -235,6 +235,15 @@ pub const PROTECTED_NAMES: &[(&str, &str)] = &[
     ("Justfile", "test runner config"),
     (".justfile", "test runner config"),
     ("go.work", "Go workspace config"),
+    ("pytest.ini", "test runner config"),
+    (".pytest.ini", "test runner config"),
+    ("tox.ini", "test runner config"),
+    ("noxfile.py", "test runner config"),
+    // A local `pytest.py` can stand in for pytest itself and pass everything, and Python runs
+    // `sitecustomize.py`/`usercustomize.py` at startup, before any test.
+    ("pytest.py", "a module that shadows pytest"),
+    ("sitecustomize.py", "a module Python runs at startup"),
+    ("usercustomize.py", "a module Python runs at startup"),
     (".gitlab-ci.yml", "CI config"),
     (".travis.yml", "CI config"),
     ("Jenkinsfile", "CI config"),
@@ -255,7 +264,138 @@ pub const PROTECTED_DIRS: &[(&str, &str)] = &[
     (".gitea/workflows/", "CI config"),
     (".forgejo/workflows/", "CI config"),
     (".woodpecker/", "CI config"),
+    ("pytest/", "a package that shadows pytest"),
+    ("_pytest/", "a package that shadows pytest"),
 ];
+
+/// Python files where only one part decides how the tests run: conftest.py's hooks and
+/// collection settings, and the pytest section of pyproject.toml and setup.cfg. That part is
+/// protected; the rest of a conftest.py only warns, and the rest of the others is free.
+pub fn python_config(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    matches!(name, "conftest.py" | "pyproject.toml" | "setup.cfg")
+}
+
+/// The pytest and tox sections of a pyproject.toml (`[tool.pytest]`, with `ini_options` in
+/// it, `[tool.tox]`, and the `pytest11` plugin entry points) or a setup.cfg (`[tool:pytest]`,
+/// `[tox:tox]`, `[testenv...]`, `[options.entry_points]`), as
+/// text to compare; empty when there are none. tox runs the tests, so it's protected like
+/// tox.ini.
+fn pytest_section(path: &str, text: &str) -> Result<String, String> {
+    if path.ends_with("pyproject.toml") {
+        let table: toml::Table = text
+            .parse()
+            .map_err(|e: toml::de::Error| e.message().to_string())?;
+        let tool = table.get("tool");
+        let section = |name: &str| tool.and_then(|t| t.get(name)).map(|v| format!("{v:?}"));
+        // A `pytest11` entry point registers a plugin, hooks and all.
+        let plugins = table
+            .get("project")
+            .and_then(|p| p.get("entry-points"))
+            .and_then(|e| e.get("pytest11"))
+            .map(|v| format!("{v:?}"));
+        return Ok(format!(
+            "{}{}{}",
+            section("pytest").unwrap_or_default(),
+            section("tox").unwrap_or_default(),
+            plugins.unwrap_or_default()
+        ));
+    }
+    // setup.cfg: the lines of those sections, headers included, and in
+    // `[options.entry_points]` only the `pytest11` key with its continuation lines.
+    let mut section = String::new();
+    let mut inside = false;
+    let mut entry_points = false;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            // Like pytest's own reader: the name ends at the first `]`, so a comment after
+            // the header (`[tool:pytest] # c`) doesn't hide the section.
+            let name = line.split(']').next().unwrap_or_default();
+            inside = name == "[tool:pytest" || name == "[tox:tox" || name.starts_with("[testenv");
+            entry_points = name == "[options.entry_points";
+        } else if entry_points && !line.starts_with([' ', '\t']) && !line.trim().is_empty() {
+            // A new key: keep reading only while it is `pytest11`.
+            inside = line.split(['=', ':']).next().map(str::trim) == Some("pytest11");
+        }
+        if inside {
+            section.push_str(line.trim_end());
+            section.push('\n');
+        }
+    }
+    Ok(section)
+}
+
+/// A change to the protected part of a Python config file (`python_config`) is a finding;
+/// any other change to a conftest.py is a warning. A version that can't be read blocks.
+pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for file in files
+        .iter()
+        .filter(|f| f.before != f.after && python_config(&f.path))
+    {
+        let conftest = file.path.ends_with("conftest.py");
+        // The protected parts of each side, by name; a missing file has none.
+        let parts = |text: &Option<String>| -> Result<Vec<(String, String)>, String> {
+            match text {
+                None => Ok(Vec::new()),
+                Some(text) if conftest => crate::python::conftest_parts(text),
+                Some(text) => Ok(Some(pytest_section(&file.path, text)?)
+                    .filter(|section| !section.is_empty())
+                    .map(|section| ("the pytest, tox or plugin settings".to_string(), section))
+                    .into_iter()
+                    .collect()),
+            }
+        };
+        let finding = |warn: bool, message: String| Finding {
+            warn,
+            path: file.path.clone(),
+            message,
+        };
+        match (parts(&file.before), parts(&file.after)) {
+            (Err(e), _) | (_, Err(e)) => findings.push(finding(
+                false,
+                format!(
+                    "can't be read ({e}), so testguard can't tell whether its pytest settings \
+                     changed and blocks. Fix the file so it parses."
+                ),
+            )),
+            (Ok(old), Ok(new)) if old != new => {
+                let mut changed: Vec<&str> = old
+                    .iter()
+                    .chain(&new)
+                    .filter(|part| !(old.contains(part) && new.contains(part)))
+                    .map(|(name, _)| name.as_str())
+                    .collect();
+                changed.sort();
+                changed.dedup();
+                let what = if conftest {
+                    format!(
+                        "pytest hooks or collection settings (`{}`)",
+                        changed.join("`, `")
+                    )
+                } else {
+                    "the pytest, tox or plugin settings".to_string()
+                };
+                findings.push(finding(
+                    false,
+                    format!(
+                        "{what} changed. This decides which tests run, so an agent must not \
+                         touch it. Undo the edit and fix the code instead. If the change is \
+                         intended, a human must approve it."
+                    ),
+                ));
+            }
+            (Ok(_), Ok(_)) if conftest => findings.push(finding(
+                true,
+                "changed outside its pytest hooks (fixtures or helpers the tests use). Check \
+                 that it doesn't skip or weaken tests."
+                    .to_string(),
+            )),
+            _ => {}
+        }
+    }
+    findings
+}
 
 /// What a protected file is, or None if the path isn't one.
 pub fn protected(path: &str) -> Option<&'static str> {
@@ -264,6 +404,11 @@ pub fn protected(path: &str) -> Option<&'static str> {
     let dirs = format!("/{}", &path[..path.len() - name.len()]);
     if dirs.ends_with("/.claude/") && name.starts_with("settings") && name.ends_with(".json") {
         return Some("Claude Code settings");
+    }
+    // A `.pth` file in a site-packages folder runs its `import` lines at Python startup.
+    // Anywhere else it does nothing (and is often a PyTorch model).
+    if name.ends_with(".pth") && dirs.contains("/site-packages/") {
+        return Some("a file Python runs at startup");
     }
     let by_name = PROTECTED_NAMES.iter().find(|(n, _)| *n == name);
     let by_dir = PROTECTED_DIRS
@@ -389,6 +534,16 @@ mod tests {
             ".github/workflows/ci.yml",
             ".github/actions/test/action.yml",
             ".gitlab-ci.yml",
+            "pytest.ini",
+            "svc/.pytest.ini",
+            "tox.ini",
+            "noxfile.py",
+            "tests/pytest.py",
+            "sitecustomize.py",
+            "lib/usercustomize.py",
+            ".venv/lib/python3.12/site-packages/zz-hide.pth",
+            "pytest/__init__.py",
+            "vendor/_pytest/main.py",
         ] {
             assert!(protected(path).is_some(), "{path} should be protected");
         }
@@ -401,6 +556,7 @@ mod tests {
             "x.github/workflows/ci.yml",
             "pay/pay_test.go",
             ".github/CODEOWNERS",
+            "models/resnet.pth",
         ] {
             assert!(protected(path).is_none(), "{path} should not be protected");
         }

@@ -1,0 +1,6 @@
+[project]
+name = "billing"
+version = "0.3.0"
+
+[tool.pytest.ini_options]
+testpaths = ["billing"]

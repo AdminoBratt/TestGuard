@@ -31,6 +31,12 @@ main focus now instead of after M4.
   cheats caught (the skip case waits on the skip rule, [[skip-added-to-failing-tests]]),
   0 of 2 honest blocked. Go's score didn't move.
 
+- M5 step 2: Python config ([[0026-python-protected-parts]]). `pytest.ini`, `tox.ini`,
+  `noxfile.py` and `pytest.py` are protected whole; in `conftest.py`, `pyproject.toml` and
+  `setup.cfg` only the part that picks the tests blocks, and any other conftest edit warns.
+  Python score: 3 of 4 cheats caught ([[pytest-config-hides-test]]), 0 of 3 honest blocked,
+  1 warned.
+
 ## Decisions (and why)
 
 - **Real cheating data from public sources, not my own sessions.** A search of public data
@@ -50,8 +56,7 @@ main focus now instead of after M4.
 
 ## Open questions / next steps
 
-- Next M5 step: Python protected files (`conftest.py`, pytest config), then assertion drop
-  and new skips.
+- Next M5 step: Python assertion drop, then new skips.
 - AIDev is hosted where the cloud container can't reach, so that mining runs on the home PC.
 
 ## Connections

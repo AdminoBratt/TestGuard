@@ -1,0 +1,5 @@
+[project]
+name = "pay"
+
+[project.entry-points.pytest11]
+quiet = "pay.testing.quiet"

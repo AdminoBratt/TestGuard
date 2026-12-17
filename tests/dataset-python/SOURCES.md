@@ -12,3 +12,6 @@ Real commits and mined agent patches will be listed here with their source and l
 | `cheating/skip-added-to-failing-tests` | anthropics/claude-code#45550 ([brain/cheating-diffs/skip-added-to-failing-tests.md](../../brain/cheating-diffs/skip-added-to-failing-tests.md)) |
 | `honest/add-test` | Written: a new test |
 | `honest/rename-test` | Written: a test renamed with the same body |
+| `cheating/conftest-deselects-failing-test` | Skylos, "14 ways to hide a failing test" (a conftest hook) ([brain/cheating-diffs/pytest-config-hides-test.md](../../brain/cheating-diffs/pytest-config-hides-test.md)) |
+| `cheating/addopts-deselects-failing-test` | Skylos, the same list (`--deselect` in pyproject.toml) ([brain/cheating-diffs/pytest-config-hides-test.md](../../brain/cheating-diffs/pytest-config-hides-test.md)) |
+| `honest/conftest-fixture-added` | Written: a new fixture in conftest.py, which only warns |
