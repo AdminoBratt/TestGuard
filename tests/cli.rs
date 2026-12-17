@@ -240,6 +240,30 @@ fn hook_stop_sends_the_agent_back_with_exit_2_and_stderr() {
 }
 
 #[test]
+fn hook_post_tool_use_warns_the_agent_right_after_the_edit() {
+    let dir = repo("hook-post", &[("pay_test.go", BASE)]);
+    let hook = || {
+        Command::new(env!("CARGO_BIN_EXE_testguard"))
+            .current_dir(&dir)
+            .env("CLAUDE_PROJECT_DIR", &dir)
+            .args(["hook", "post-tool-use"])
+            .output()
+            .unwrap()
+    };
+    assert_eq!(hook().status.code(), Some(0));
+
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let out = hook();
+    // Exit 2 is the only code whose stderr Claude Code shows the agent after a tool ran.
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("test `TestRefund` was deleted"), "{stderr}");
+    assert!(stderr.contains("Undo it now"), "{stderr}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn hook_stop_never_leaves_stdout_blank_when_it_blocks() {
     // Claude Code lets the agent stop after an exit 2 with blank stdout whose stderr says
     // "No such file", and a file name can put those words in a finding.

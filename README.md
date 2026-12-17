@@ -4,8 +4,8 @@ A fast, deterministic Rust CLI that stops AI coding agents from making tests pas
 
 > Status: early. `testguard check` catches deleted Go tests, dropped assertions, new skips and
 > edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
-> and `testguard hook stop` runs it as a Claude Code Stop hook. Approvals come next. See the
-> [roadmap](brain/maps/roadmap.md).
+> and runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with
+> approvals by a human. See the [roadmap](brain/maps/roadmap.md).
 
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
@@ -68,6 +68,17 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "testguard hook post-tool-use || { echo \"testguard could not run\" >&2; exit 2; }"
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*",
@@ -97,6 +108,10 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
   Claude Code: after 8 blocks in a row without a tool call in between, it ends the turn anyway,
   with a warning. To remove the limit, add `"env": { "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "0" }` to
   the same settings file; an agent that won't restore the tests then loops until you press Esc.
+- The PostToolUse hook runs the same check right after each file edit, so the agent hears
+  about a weakened test at once instead of at the end. It exits 2, the code whose stderr Claude
+  Code shows the agent; the edit stays, and the Stop hook is still what blocks. Edits made by
+  shell commands (`sed`, `rm`) don't trigger it; the Stop hook catches those.
 - If you meant the test change, approve it: see below.
 - The PreToolUse hook stops the agent from running `testguard approve` or touching the
   approvals file itself, by a shell command or by writing into its folder with a file tool (Claude Code's or an MCP server's), and `approve` only runs in a terminal. Both are speed bumps, not walls:

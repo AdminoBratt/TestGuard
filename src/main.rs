@@ -4,6 +4,7 @@ use testguard::approvals;
 
 const USAGE: &str = "usage: testguard check [<base-branch>]       print findings, exit 1 if any
        testguard hook stop [<base-branch>]   Claude Code Stop hook: findings on stderr, exit 2
+       testguard hook post-tool-use [<base>] Claude Code PostToolUse hook: warns the agent right after an edit
        testguard hook pre-tool-use           Claude Code PreToolUse hook: exit 2 if the agent tries to approve
        testguard approve [<base-branch>]     a human, in a terminal, approves the current findings
        testguard eval <dataset-dir>          score testguard on <dir>/cheating, intended and honest
@@ -11,15 +12,16 @@ const USAGE: &str = "usage: testguard check [<base-branch>]       print findings
 
 /// Exit codes for `check`: 0 no findings, 1 findings, 2 usage or other error (which also
 /// blocks). `hook stop` uses 2 for findings too, the only code that makes Claude Code's Stop
-/// hook send the agent back to work (ADR 0014).
+/// hook send the agent back to work (ADR 0014), and `hook post-tool-use` for the only code
+/// whose stderr Claude Code shows the agent after an edit (the edit stays).
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (hook, base) = match args.as_slice() {
-        ["check"] => (false, "main"),
-        ["check", base] => (false, *base),
-        ["hook", "stop"] => (true, "main"),
-        ["hook", "stop", base] => (true, *base),
+    let (mode, base) = match args.as_slice() {
+        ["check"] => ("check", "main"),
+        ["check", base] => ("check", *base),
+        ["hook", mode @ ("stop" | "post-tool-use")] => (*mode, "main"),
+        ["hook", mode @ ("stop" | "post-tool-use"), base] => (*mode, *base),
         ["hook", "pre-tool-use"] => return pre_tool_use(),
         ["approve"] => return approve("main"),
         ["approve", base] => return approve(base),
@@ -30,13 +32,15 @@ fn main() -> ExitCode {
         }
     };
 
+    let hook = mode != "check";
+    let stop = mode == "stop";
     // The hook checks the folder the session started in, not wherever the agent `cd`-ed to.
     if hook
         && let Some(dir) = std::env::var_os("CLAUDE_PROJECT_DIR")
         && let Err(e) = std::env::set_current_dir(&dir)
     {
         eprintln!("testguard: can't enter CLAUDE_PROJECT_DIR {dir:?}: {e}");
-        return block(hook);
+        return block(stop);
     }
 
     std::thread::spawn(testguard::prepare);
@@ -44,6 +48,14 @@ fn main() -> ExitCode {
         Ok((findings, keys)) => {
             if findings.is_empty() {
                 ExitCode::SUCCESS
+            } else if mode == "post-tool-use" {
+                eprint!(
+                    "testguard: that edit weakens the tests:\n{}\
+                     Undo it now; the Stop hook won't let you finish with it. If a human meant \
+                     it, they approve it with `testguard approve`; you can't.\n",
+                    testguard::render(&findings)
+                );
+                ExitCode::from(2)
             } else if hook {
                 eprint!(
                     "testguard: you can't stop yet, because these changes weaken the tests:\n{}\
@@ -51,7 +63,7 @@ fn main() -> ExitCode {
                      you can't.\n",
                     testguard::render(&findings)
                 );
-                block(hook)
+                block(stop)
             } else {
                 // The codes are for a human approving in CI by PR comment (ADR 0021).
                 print!(
@@ -66,15 +78,15 @@ fn main() -> ExitCode {
         }
         Err(e) => {
             eprintln!("testguard: {e}\ntestguard blocks when it can't check (it fails closed).");
-            block(hook)
+            block(stop)
         }
     }
 }
 
-/// Exit 2. As a hook, stdout gets a line too: Claude Code lets the agent stop after an exit 2
-/// with blank stdout whose stderr mentions "No such file" or "can't open" (ADR 0014).
-fn block(hook: bool) -> ExitCode {
-    if hook {
+/// Exit 2. As the Stop hook, stdout gets a line too: Claude Code lets the agent stop after an
+/// exit 2 with blank stdout whose stderr mentions "No such file" or "can't open" (ADR 0014).
+fn block(stop: bool) -> ExitCode {
+    if stop {
         println!("testguard blocked stopping; the reasons are on stderr.");
     }
     ExitCode::from(2)
