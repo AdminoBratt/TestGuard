@@ -39,6 +39,11 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   `core.sparseCheckout` is on. The trade-off was only for sparse checkouts, and only they
   leave such files off disk on purpose.
 
+- A clean filter hiding a test edit: Go files that a custom clean filter applies to are read
+  byte for byte and compared with the base blob. The old fix (hash every file without
+  filters) broke on `core.autocrlf` and LFS; checking only filtered files avoids both. The
+  rest of `.git/config` being agent-writable stays a general note.
+
 ## Decisions (and why)
 
 - The mode note goes into the file's "after" text instead of a new field: only the

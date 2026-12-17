@@ -37,6 +37,67 @@ fn read(root: &Path, path: &str) -> Result<String, String> {
     std::fs::read_to_string(root.join(path)).map_err(|e| format!("could not read {path}: {e}"))
 }
 
+/// The Go files a clean filter applies to. Git diffs the filter's output, not the file, so a
+/// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`), and
+/// these files are compared byte for byte instead. Git LFS's own filter is left out. One git
+/// call when no filter is set, which is nearly always.
+fn filtered_go_files(root: &Path) -> Result<Vec<String>, String> {
+    // `git config` exits 1 when nothing matches.
+    let out = Command::new("git")
+        .current_dir(root)
+        .args(["config", "--get-regexp", r"^filter\..*\.clean$"])
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    let config = String::from_utf8_lossy(&out.stdout);
+    let filters: Vec<&str> = config
+        .lines()
+        .filter_map(|line| {
+            let (key, command) = line.split_once(' ').unwrap_or((line, ""));
+            let name = key.strip_prefix("filter.")?.strip_suffix(".clean")?;
+            let lfs = name == "lfs" && command.trim() == "git-lfs clean -- %f";
+            (!lfs).then_some(name)
+        })
+        .collect();
+    if filters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let go_files = git(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "*.go",
+        ],
+    )?;
+    let mut child = Command::new("git")
+        .current_dir(root)
+        .args(["check-attr", "-z", "--stdin", "filter"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    std::io::Write::write_all(
+        &mut child.stdin.take().ok_or("no stdin for git")?,
+        go_files.as_bytes(),
+    )
+    .map_err(|e| format!("could not run git: {e}"))?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    // -z output: path, attribute, value, each NUL-terminated.
+    let out = String::from_utf8_lossy(&out.stdout);
+    let fields: Vec<&str> = out.split('\0').collect();
+    Ok(fields
+        .chunks(3)
+        .filter(|f| f.len() == 3 && filters.contains(&f[2]))
+        .map(|f| f[0].to_string())
+        .collect())
+}
+
 /// The test files that differ between the merge base with `base` and the working tree,
 /// committed or not, including new untracked files, plus the context `check` needs to follow
 /// helpers (see `ChangedFile`).
@@ -57,6 +118,28 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     let mut fields = status.split('\0').filter(|s| !s.is_empty());
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
+    }
+    // A Go file behind a clean filter: compare the bytes on disk with the base, since git
+    // compares the filter's output.
+    for path in filtered_go_files(root)? {
+        if changed.contains_key(&path) {
+            continue;
+        }
+        let base = Command::new("git")
+            .current_dir(root)
+            .args(NO_FSMONITOR)
+            .args(["cat-file", "blob", &format!("{merge_base}:{path}")])
+            .output()
+            .map_err(|e| format!("could not run git: {e}"))?;
+        let disk = std::fs::read(root.join(&path)).ok();
+        let kind = match (base.status.success(), disk) {
+            (true, Some(bytes)) if bytes == base.stdout => continue,
+            (true, Some(_)) => "M",
+            (true, None) => "D",
+            (false, Some(_)) => "A",
+            (false, None) => continue,
+        };
+        changed.insert(path, kind.to_string());
     }
     let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     for path in untracked.split('\0').filter(|p| !p.is_empty()) {
