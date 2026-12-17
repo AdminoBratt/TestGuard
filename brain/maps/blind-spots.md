@@ -73,6 +73,7 @@ account, a planned rule) or says there's no fix.
 | A Python test class whose base is a test class from another file (`class Refunds(BaseTest)`, `BaseTest` imported): its tests aren't collected, so deleting one passes (PR 41 review) | Count every class with `test*` methods as a test class | Trade-off: blocks deletions in helper classes pytest never runs | Warn |
 | Python tests defined under a module-level `if`, `try` or `with` (`if HAS_NUMPY: def test_np()`): not seen, so deleting one passes (PR 41 review) | Walk into those blocks | Needs the literal-condition logic first, or a test under `if False:` counts as alive | Else: with the Python skip rule |
 | Python collection switched off without touching the test: `__test__ = False` on a class or module, `test_x = None` or `del test_x` after the def (PR 41 review) | Read those statements as skips | Not built yet | Else: the Python skip rule (M5) |
+| A Python test replaced by a later empty def of the same name (`def test_refund(): pass` after the real one): pytest runs only the last, the name still exists, so nothing fires today (PR 41 review) | Compare the surviving test's assertions | Not built yet: the Python assertion-drop rule closes it | Else: the Python assertion-drop PR (M5) |
 
 ## Fixed
 
