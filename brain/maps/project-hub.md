@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: The warning tier is built: a warning prints as `warning:`, never blocks and needs
+  no approval; the first warning rules cover test scripts and env files ([[0023-block-and-warn]]) ([[2026-12-17-warning-tier]])
+
 - 2026-12-17: A PostToolUse hook runs the same check right after each file edit and shows
   the findings to the agent; the Stop hook and CI still block ([[0024-post-tool-use-warning]]) ([[2026-12-17-post-tool-use-warning]])
 
@@ -141,6 +144,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-17-warning-tier]]: M3, the warning tier and its first rules
 - [[2026-12-17-post-tool-use-warning]]: M3, the PostToolUse hook warns the agent right after an edit
 - [[2026-12-17-github-action]]: M3, the GitHub Action and approvals by PR comment; Python as the second language
 - [[2026-12-17-approvals]]: M3, `testguard approve` and the PreToolUse hook

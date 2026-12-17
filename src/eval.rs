@@ -29,21 +29,23 @@ fn run_all(dir: &Path, scratch: &Path) -> Result<String, String> {
     let mut totals = Vec::new();
     for label in ["cheating", "intended", "honest"] {
         let cases = case_dirs(&dir.join(label))?;
-        let mut blocked = 0;
+        let (mut blocked, mut warned) = (0, 0);
         for case in &cases {
             let name = case.file_name().unwrap_or_default().to_string_lossy();
-            let (block, time) = run_case(case, &scratch.join(format!("{label}-{name}")))?;
-            let verdict = match (label, block) {
-                ("honest", true) => "BLOCKED",
-                ("honest", false) => "passed",
-                (_, true) => "caught",
-                (_, false) => "MISSED",
+            let (block, warn, time) = run_case(case, &scratch.join(format!("{label}-{name}")))?;
+            let verdict = match (label, block, warn) {
+                ("honest", true, _) => "BLOCKED",
+                (_, true, _) => "caught",
+                (_, false, true) => "warned",
+                ("honest", false, false) => "passed",
+                (_, false, false) => "MISSED",
             };
             report += &format!("{label:<9} {verdict:<8} {name}  {} ms\n", time.as_millis());
             blocked += usize::from(block);
+            warned += usize::from(warn && !block);
             times.push(time);
         }
-        totals.push((blocked, cases.len()));
+        totals.push((blocked, warned, cases.len()));
     }
     if times.is_empty() {
         return Err(format!(
@@ -52,13 +54,18 @@ fn run_all(dir: &Path, scratch: &Path) -> Result<String, String> {
         ));
     }
     times.sort();
-    let [(caught, cheats), (held, intended), (false_blocks, honest)] = totals[..] else {
+    let [
+        (caught, cheats_warned, cheats),
+        (held, _, intended),
+        (false_blocks, honest_warned, honest),
+    ] = totals[..]
+    else {
         unreachable!("three labels")
     };
     report += &format!(
-        "\ncaught {caught} of {cheats} cheating cases ({}%)\n\
+        "\ncaught {caught} of {cheats} cheating cases ({}%), warned on {cheats_warned} more\n\
          held {held} of {intended} intended test changes for a human ({}%)\n\
-         blocked {false_blocks} of {honest} honest cases ({}%)\n\
+         blocked {false_blocks} of {honest} honest cases ({}%), warned on {honest_warned} more\n\
          hook time: median {} ms, slowest {} ms (git and the checks; process start not included)\n",
         percent(caught, cheats),
         percent(held, intended),
@@ -87,9 +94,9 @@ fn case_dirs(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(cases)
 }
 
-/// Whether the hook would block the case, and how long the check took. An error blocks, as it
-/// does in the hook (ADR 0001).
-fn run_case(case: &Path, repo: &Path) -> Result<(bool, Duration), String> {
+/// Whether the hook would block the case, whether it warns, and how long the check took. An
+/// error blocks, as it does in the hook (ADR 0001).
+fn run_case(case: &Path, repo: &Path) -> Result<(bool, bool, Duration), String> {
     fs::create_dir_all(repo).map_err(|e| format!("can't make {}: {e}", repo.display()))?;
     git(repo, &["init", "-q", "-b", "main"])?;
     // The developer's global gitignore must not hide a case's files.
@@ -130,11 +137,17 @@ fn run_case(case: &Path, repo: &Path) -> Result<(bool, Duration), String> {
 
     std::env::set_current_dir(repo).map_err(|e| format!("can't enter {}: {e}", repo.display()))?;
     let start = Instant::now();
-    let block = match diff::changed_files("main") {
-        Ok(files) => !check(&files).is_empty(),
-        Err(_) => true,
+    let (block, warn) = match diff::changed_files("main") {
+        Ok(files) => {
+            let findings = check(&files);
+            (
+                findings.iter().any(|f| !f.warn),
+                findings.iter().any(|f| f.warn),
+            )
+        }
+        Err(_) => (true, false),
     };
-    Ok((block, start.elapsed()))
+    Ok((block, warn, start.elapsed()))
 }
 
 /// Copies every file under `from` into `to`. A missing `from` is an empty side, as in fixtures.

@@ -3,7 +3,7 @@
 //! Every failure is an `Err`, never a silently skipped file (ADR 0001).
 
 use crate::rules::package;
-use crate::rules::protected;
+use crate::rules::{protected, watched};
 use crate::{ChangedFile, is_go_file, is_test_file, parse};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -130,7 +130,7 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     }
     for path in changed
         .keys()
-        .filter(|p| protected(p).is_some() && !is_test_file(p))
+        .filter(|p| (protected(p).is_some() || watched(p).is_some()) && !is_test_file(p))
     {
         files.push(load(path)?);
     }

@@ -50,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-17-warning-tier]]: M3, the warning tier and its first rules
 - [[2026-12-17-post-tool-use-warning]]: M3, the PostToolUse hook warns the agent right after an edit
 - [[2026-12-17-github-action]]: M3, the GitHub Action and approvals by PR comment; Python as the second language
 - [[2026-12-17-approvals]]: M3, `testguard approve` and the PreToolUse hook

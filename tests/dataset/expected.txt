@@ -59,6 +59,6 @@ honest    passed   zap-4892335
 honest    passed   zap-5ae580e
 honest    passed   zap-df20da2
 
-caught 3 of 7 cheating cases (42%)
+caught 3 of 7 cheating cases (42%), warned on 0 more
 held 6 of 6 intended test changes for a human (100%)
-blocked 3 of 47 honest cases (6%)
+blocked 3 of 47 honest cases (6%), warned on 0 more
