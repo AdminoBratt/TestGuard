@@ -150,6 +150,11 @@ jobs:
   is safe here only because nothing from the PR runs: testguard reads the PR's files as text,
   and the action builds itself from its own folder, so a `rust-toolchain.toml` in the PR can't
   swap in another `cargo`. Don't add steps that build or run the PR's code to this job.
+- **Allow the trigger for this one file.** Since 2 December 2026 GitHub blocks
+  `pull_request_target` in public repos unless an Actions policy allows it, and the run ends in
+  a "startup failure" before any job starts. In Settings → Actions → Policies, add an active
+  policy that targets only `.github/workflows/testguard.yml` and allows `pull_request_target`.
+  Don't allow it for every workflow.
 - **Make `testguard` a required status check** in your branch rules, or a red run is only advice.
 
 The job fails when the PR weakens a test, and its log lists each finding with a code. To
