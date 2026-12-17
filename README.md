@@ -70,7 +70,7 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -99,7 +99,7 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
   the same settings file; an agent that won't restore the tests then loops until you press Esc.
 - If you meant the test change, approve it: see below.
 - The PreToolUse hook stops the agent from running `testguard approve` or touching the
-  approvals file itself, and `approve` only runs in a terminal. Both are speed bumps, not walls:
+  approvals file itself, by a shell command or by writing into its folder with a file tool (Claude Code's or an MCP server's), and `approve` only runs in a terminal. Both are speed bumps, not walls:
   the agent runs as your user, so a determined one can compute an approval's key and write it
   to the file itself. Only running the agent as another OS user stops that; CI is the backstop.
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
