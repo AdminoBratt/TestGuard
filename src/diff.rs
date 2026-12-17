@@ -513,11 +513,11 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
                 file.after = file.after.map(|text| text + &note);
             } else if file.after.is_some() {
                 // Or only line ends changed, which `lf` hides: a hook script with CRLF breaks
-                // under bash.
-                let base = blobs.borrow_mut().get(path)?;
-                let disk = std::fs::read(root.join(path))
-                    .map_err(|e| format!("could not read {path}: {e}"))?;
-                if base != Some(disk) {
+                // under bash. Git hashes the file as it would store it, so autocrlf's own CRLF
+                // (an assume-unchanged file in a Windows checkout) isn't a change.
+                let disk = git(root, &["hash-object", "--", path])?;
+                let base = git(root, &["rev-parse", &format!("{merge_base}:{path}")])?;
+                if disk.trim() != base.trim() {
                     file.after = file.after.map(|text| text + "\n[line endings changed]");
                 }
             }

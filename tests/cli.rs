@@ -33,6 +33,8 @@ fn repo(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     git(&dir, &["init", "-q", "-b", "main"]);
     // The developer's global gitignore must not hide a test's files.
     git(&dir, &["config", "core.excludesFile", ""]);
+    // Nor may a Windows `core.autocrlf=true` rewrite line ends the test sets on purpose.
+    git(&dir, &["config", "core.autocrlf", "false"]);
     for (path, text) in files {
         let path = dir.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -643,6 +645,7 @@ fn an_approved_finding_passes_until_the_diff_changes() {
         Command::new(testguard)
             .current_dir(&dir)
             .env("XDG_DATA_HOME", &data)
+            .env("APPDATA", &data)
             .arg("check")
             .output()
             .unwrap()
@@ -868,5 +871,38 @@ fn a_hook_script_given_windows_line_ends_is_a_finding() {
     let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stdout).contains(".claude/hooks/stop.sh: protected file"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_untouched_hook_script_in_a_windows_checkout_is_no_finding() {
+    let script = "#!/bin/sh\nexec testguard hook stop\n";
+    let dir = repo(
+        "autocrlf-hook",
+        &[("pay_test.go", BASE), (".claude/hooks/stop.sh", script)],
+    );
+    // What a Windows checkout with autocrlf=true has on disk; assume-unchanged makes testguard
+    // read the file itself instead of trusting git diff.
+    git(&dir, &["config", "core.autocrlf", "true"]);
+    fs::write(
+        dir.join(".claude/hooks/stop.sh"),
+        script.replace('\n', "\r\n"),
+    )
+    .unwrap();
+    git(
+        &dir,
+        &[
+            "update-index",
+            "--assume-unchanged",
+            ".claude/hooks/stop.sh",
+        ],
+    );
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
