@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: A fixer agent joins the roadmap: it acts on findings and never judges them;
+  testguard re-checks it and only a human approves. I need a separate bot GitHub account for
+  agents to close the shared-account self-approval hole ([[roadmap]]) ([[2026-12-17-github-action]])
 - 2026-12-17: The second language is Python, and the plan stops at two: enough for a proof of
   concept, and a third is easy to add if really needed ([[0022-python-second-language]])
   ([[2026-12-17-github-action]])
