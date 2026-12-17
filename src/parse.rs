@@ -18,6 +18,7 @@ const GO_CALLS: &str = include_str!("../queries/go/calls.scm");
 const GO_MAIN: &str = include_str!("../queries/go/main.scm");
 
 /// What one Go file holds, as far as the rules care.
+#[derive(Clone)]
 pub struct GoFile {
     /// The name in its `package` clause.
     pub package: String,
@@ -44,6 +45,7 @@ pub struct Callee {
 }
 
 /// One test function found in a file.
+#[derive(Clone)]
 pub struct TestFn {
     /// `TestRefund`, or `RefundSuite.TestRefund` for a suite method.
     pub name: String,
@@ -99,7 +101,13 @@ struct Names {
 
 /// Parses one Go test file.
 /// Any syntax error is an `Err`: testguard does not guess about code it can't read (ADR 0001).
-pub fn go_file(source: &str) -> Result<GoFile, String> {
+/// Compiles the queries now rather than on first use.
+pub fn prepare() {
+    LazyLock::force(&QUERIES);
+}
+
+/// Only a test file's tests are listed (`tests`); other files are read for their helpers.
+pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
     let language = tree_sitter_go::LANGUAGE.into();
     let mut parser = Parser::new();
     parser.set_language(&language).map_err(|e| e.to_string())?;
@@ -112,7 +120,11 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
     let q = QUERIES.as_ref().map_err(|e| e.clone())?;
     let text = |node: Node| source[node.byte_range()].to_string();
 
-    let found_tests = matches(&q.tests, root, source);
+    let found_tests = if tests {
+        matches(&q.tests, root, source)
+    } else {
+        Vec::new()
+    };
     let found_names = matches(&q.names, root, source);
     let names = names(&found_names, source);
     let captured = |capture: &str| -> Vec<String> {
@@ -139,14 +151,15 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
         suites: captured("suite_type"),
     };
 
+    let places = Places::new(root, source);
     // Skips anywhere in the file, as node ids, so a call matched two ways counts once.
     let skip_matches: Vec<_> = matches(&q.skips, root, source)
         .into_iter()
         .filter(|m| names.real(m, source))
         .collect();
     for node in skip_matches.iter().filter_map(|m| m.get("skip")) {
-        if let Some(func) = enclosing_function(*node, source) {
-            file.skippers.push((func, unconditional(*node)));
+        if let Some(func) = places.function(*node) {
+            file.skippers.push((func, places.unconditional(*node)));
         }
     }
     let skip_nodes: HashMap<usize, Node> = skip_matches
@@ -179,9 +192,9 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
         })
         .collect();
     for (call, callee) in &calls {
-        if let Some(func) = enclosing_function(*call, source) {
+        if let Some(func) = places.function(*call) {
             file.calls
-                .push((func, callee.clone(), unconditional(*call)));
+                .push((func, callee.clone(), places.unconditional(*call)));
         }
     }
 
@@ -209,7 +222,7 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
                 .collect::<HashSet<_>>()
                 .len(),
             skips: skips.len(),
-            hard_skips: skips.iter().filter(|n| unconditional(***n)).count(),
+            hard_skips: skips.iter().filter(|n| places.unconditional(***n)).count(),
             helper_calls: calls
                 .iter()
                 .filter(|(c, _)| {
@@ -219,7 +232,7 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
                 .map(|(c, callee)| {
                     (
                         callee.clone(),
-                        unconditional(*c),
+                        places.unconditional(*c),
                         named_helpers.contains(&c.id()),
                     )
                 })
@@ -299,30 +312,64 @@ fn matches<'t>(query: &Query, node: Node<'t>, source: &str) -> Vec<HashMap<Strin
     all
 }
 
-/// The name of the top-level func or method a node sits in.
+/// Where each call, selector and return in a file sits, by node id: the top-level func or
+/// method around it, and whether it runs every time its func (or closure) runs, with no `if`,
+/// loop, switch or select between them. Found in one walk down the tree, because tree-sitter
+/// answers `parent()` by searching down from the root, which made climbing up from each node
+/// a fifth of a run (ADR 0019).
 /// shortcut: a func and a method with the same name count as one helper (a skip in either marks both, only ever adding findings), key methods by type if that shows up
-fn enclosing_function(mut node: Node, source: &str) -> Option<String> {
-    while !matches!(node.kind(), "function_declaration" | "method_declaration") {
-        node = node.parent()?;
-    }
-    Some(source[node.child_by_field_name("name")?.byte_range()].to_string())
+struct Places {
+    funcs: Vec<String>,
+    by_node: HashMap<usize, (Option<usize>, bool)>,
 }
 
-/// Whether a node runs every time its func (or closure) runs: no `if`, loop, switch or
-/// select between them.
-fn unconditional(mut node: Node) -> bool {
-    while let Some(parent) = node.parent() {
-        match parent.kind() {
-            "function_declaration" | "method_declaration" | "func_literal" => return true,
-            "if_statement"
-            | "for_statement"
-            | "expression_switch_statement"
-            | "type_switch_statement"
-            | "select_statement" => return false,
-            _ => node = parent,
+impl Places {
+    fn new(root: Node, source: &str) -> Places {
+        let mut places = Places {
+            funcs: Vec::new(),
+            by_node: HashMap::new(),
+        };
+        let mut stack = vec![(root, None, true)];
+        while let Some((node, func, always)) = stack.pop() {
+            let (func, always) = match node.kind() {
+                "function_declaration" | "method_declaration" => {
+                    let name = node.child_by_field_name("name");
+                    places
+                        .funcs
+                        .push(name.map_or(String::new(), |n| source[n.byte_range()].to_string()));
+                    (name.map(|_| places.funcs.len() - 1), true)
+                }
+                "func_literal" => (func, true),
+                "if_statement"
+                | "for_statement"
+                | "expression_switch_statement"
+                | "type_switch_statement"
+                | "select_statement" => (func, false),
+                _ => (func, always),
+            };
+            if matches!(
+                node.kind(),
+                "call_expression" | "selector_expression" | "return_statement"
+            ) {
+                places.by_node.insert(node.id(), (func, always));
+            }
+            stack.extend(node.children(&mut node.walk()).map(|c| (c, func, always)));
         }
+        places
     }
-    true
+
+    /// The name of the top-level func or method a node sits in.
+    fn function(&self, node: Node) -> Option<String> {
+        let (func, _) = self.by_node.get(&node.id())?;
+        Some(self.funcs[(*func)?].clone())
+    }
+
+    /// Whether a node runs every time its func (or closure) runs.
+    fn unconditional(&self, node: Node) -> bool {
+        self.by_node
+            .get(&node.id())
+            .is_none_or(|(_, always)| *always)
+    }
 }
 
 /// Whether TestMain calls `m.Run()` on its own parameter (not where it can never run), with
@@ -396,6 +443,57 @@ fn in_closure(mut node: Node) -> bool {
         }
     }
     false
+}
+
+/// The import paths of a Go file, or `None` if its imports don't parse. `diff` calls this on
+/// every file it might follow, so it must be cheap (ADR 0019): no queries, and only the
+/// header is parsed, up to the first top-level declaration, since Go allows no import after
+/// one. If the header alone doesn't parse (a cut inside a comment), the whole file is.
+pub fn imports(source: &str) -> Option<Vec<String>> {
+    let header_end = source
+        .match_indices('\n')
+        .map(|(i, _)| i + 1)
+        .find(|&i| {
+            ["func ", "func(", "type ", "var ", "const "]
+                .iter()
+                .any(|d| source[i..].starts_with(d))
+        })
+        .unwrap_or(source.len());
+    import_paths(&source[..header_end]).or_else(|| import_paths(source))
+}
+
+fn import_paths(source: &str) -> Option<Vec<String>> {
+    let mut parser = Parser::new();
+    parser.set_language(&tree_sitter_go::LANGUAGE.into()).ok()?;
+    let tree = parser.parse(source, None)?;
+    let root = tree.root_node();
+    if root.has_error() {
+        return None;
+    }
+    let mut paths = Vec::new();
+    let mut cursor = root.walk();
+    for decl in root.named_children(&mut cursor) {
+        if decl.kind() != "import_declaration" {
+            continue;
+        }
+        let mut specs = vec![decl];
+        while let Some(node) = specs.pop() {
+            if node.kind() == "import_spec" {
+                if let Some(path) = node.child_by_field_name("path") {
+                    paths.push(
+                        source[path.byte_range()]
+                            .trim_matches(['"', '`'])
+                            .to_string(),
+                    );
+                }
+            } else {
+                // Reversed, so the stack hands them back in source order.
+                let children: Vec<Node> = node.named_children(&mut node.walk()).collect();
+                specs.extend(children.into_iter().rev());
+            }
+        }
+    }
+    Some(paths)
 }
 
 /// The module path a `go.mod` declares (`module example.com/shop`), if any.
@@ -592,7 +690,7 @@ pub fn build_key(path: &str, source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_constraints, build_key, dir_import_path, import_dir, module_path};
+    use super::{build_constraints, build_key, dir_import_path, import_dir, imports, module_path};
 
     #[test]
     fn imports_map_to_folders_through_go_mod() {
@@ -621,6 +719,26 @@ mod tests {
             let path = dir_import_path(folder, &modules).unwrap();
             assert_eq!(dir(&path), Some(folder.to_string()));
         }
+    }
+
+    #[test]
+    fn imports_come_from_the_header_or_the_whole_file() {
+        let plain =
+            "package a\n\nimport (\n\t\"testing\"\n\tx \"example.com/x\"\n)\n\nfunc A() {}\n";
+        assert_eq!(
+            imports(plain),
+            Some(vec!["testing".to_string(), "example.com/x".to_string()])
+        );
+        // A line that looks like a declaration inside a comment cuts the header short; the
+        // header then doesn't parse, so the whole file is read.
+        let comment = "package a\n\n/*\nfunc in a comment\n*/\nimport \"testing\"\n\nfunc A() {}\n";
+        assert_eq!(imports(comment), Some(vec!["testing".to_string()]));
+        assert_eq!(
+            imports("package a\n\nimport (\n\t\"testing\"\n\nfunc A() {}\n"),
+            None
+        );
+        // A syntax error past the imports doesn't hide them; `check` blocks the file anyway.
+        assert_eq!(imports("package a\n\nfunc A( {\n"), Some(vec![]));
     }
 
     #[test]

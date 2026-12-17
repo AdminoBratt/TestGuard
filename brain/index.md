@@ -48,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-17-hook-speed]]: M2, the hook ten times faster on full repos
 - [[2026-12-17-real-commits-dataset]]: M2, 48 real commits in the dataset and the false blocks they found
 - [[2026-12-17-eval-command]]: M2, `testguard eval` and the first dataset
 - [[2026-12-16-recorded-stop-hook-session]]: M1 done, a real session sent back by the Stop hook

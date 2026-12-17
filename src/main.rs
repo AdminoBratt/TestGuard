@@ -32,6 +32,7 @@ fn main() -> ExitCode {
         return block(hook);
     }
 
+    std::thread::spawn(testguard::prepare);
     match testguard::diff::changed_files(base) {
         Ok(files) => {
             let findings = testguard::check(&files);

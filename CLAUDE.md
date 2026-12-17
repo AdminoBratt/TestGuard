@@ -147,4 +147,5 @@ cargo clippy --all-targets -- -D warnings
 python -m pytest -q              # tests (includes the brain checker and the leftovers check)
 python scripts/check_brain.py    # check brain/ against its conventions
 cargo run --release -- eval tests/dataset   # score testguard on the eval dataset
+python scripts/hook_time.py target/release/testguard <cache-dir>   # hook time on full repos
 ```
