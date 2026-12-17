@@ -59,20 +59,67 @@
         consequence: (block
           (statement_list . (return_statement) @return .))))))
 
-; `if <anything> { ...; t.Log("skipping"); return }` anywhere in a test, subtests included:
-; logging right before a return is how a test reports a skip it doesn't take with t.Skip.
-(if_statement
-  consequence: (block
+; `if <anything> { ...; t.Log("skipping"); return }` straight in a test's body or a t.Run
+; closure's: logging right before a return is how a test reports a skip it doesn't take with
+; t.Skip. Not in other closures (t.Cleanup, goroutines), where it's honest error handling.
+; shortcut: only straight in the body, not nested in a loop or another if, see brain/maps/blind-spots.md
+(function_declaration
+  body: (block
     (statement_list
-      (expression_statement
-        (call_expression
-          function: (selector_expression
-            operand: (identifier) @handle
-            field: (field_identifier) @log)))
-      .
-      (comment)*
-      .
-      (return_statement) @return
-      (comment)*
-      .))
+      (if_statement
+        consequence: (block
+          (statement_list
+            (expression_statement
+              (call_expression
+                function: (selector_expression
+                  operand: (identifier) @handle
+                  field: (field_identifier) @log)))
+            .
+            (comment)*
+            .
+            (return_statement) @return
+            (comment)*
+            .)))))
+  (#match? @log "^Logf?$"))
+
+(method_declaration
+  body: (block
+    (statement_list
+      (if_statement
+        consequence: (block
+          (statement_list
+            (expression_statement
+              (call_expression
+                function: (selector_expression
+                  operand: (identifier) @handle
+                  field: (field_identifier) @log)))
+            .
+            (comment)*
+            .
+            (return_statement) @return
+            (comment)*
+            .)))))
+  (#match? @log "^Logf?$"))
+
+(call_expression
+  function: (selector_expression field: (field_identifier) @run)
+  arguments: (argument_list
+    (func_literal
+      body: (block
+        (statement_list
+          (if_statement
+        consequence: (block
+          (statement_list
+            (expression_statement
+              (call_expression
+                function: (selector_expression
+                  operand: (identifier) @handle
+                  field: (field_identifier) @log)))
+            .
+            (comment)*
+            .
+            (return_statement) @return
+            (comment)*
+            .)))))))
+  (#eq? @run "Run")
   (#match? @log "^Logf?$"))

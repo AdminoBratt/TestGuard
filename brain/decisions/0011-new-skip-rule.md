@@ -35,8 +35,9 @@ testguard recognizes test handles, testify and helpers. Every one, fixed or not,
   through helper chains. So `setup(t)` becomes a skip the moment `setup` gains a `t.Skip`.
 - A `return` with code after it, and a bare `if <anything> { return }` straight in a test's
   body (not in a `t.Run` closure, where `if tc.wantErr { return }` is honest).
-- An `if` block that logs with `t.Log` or `t.Logf` and then returns, anywhere in a test,
-  subtests included: how tests report a skip without `t.Skip` (added 2026-12-17, found in
+- An `if` block that logs with `t.Log` or `t.Logf` and then returns, straight in a test's
+  body or in a `t.Run` closure's: how tests report a skip without `t.Skip`. Not in other
+  closures (`t.Cleanup`, goroutines), where it's honest error handling (added 2026-12-17, found in
   logrus by [[0017-real-commits-in-the-dataset]]).
 
 **The rules:**
