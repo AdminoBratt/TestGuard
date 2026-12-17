@@ -461,6 +461,40 @@ fn check_sees_edits_git_was_told_to_ignore() {
 }
 
 #[test]
+fn a_clean_filter_cant_hide_an_edit() {
+    let dir = repo("filter", &[("pay_test.go", BASE)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    // Git LFS's standard filter, even set for Go files, is fine.
+    git(&dir, &["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
+    fs::write(dir.join(".git/info/attributes"), "*.go filter=lfs\n").unwrap();
+    assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
+    // A filter that only passes the text through leaves an unchanged file unchanged.
+    git(&dir, &["config", "filter.fmt.clean", "cat"]);
+    fs::write(dir.join(".git/info/attributes"), "*.go filter=fmt\n").unwrap();
+    assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
+    // A filter that shows git the base text hides the deletion from git; the bytes on disk
+    // still show it.
+    git(
+        &dir,
+        &["config", "filter.hide.clean", "git show HEAD:pay_test.go"],
+    );
+    fs::write(dir.join(".git/info/attributes"), "*_test.go filter=hide\n").unwrap();
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    // Staged and refreshed, the index holds the filter's output, so git sees no change at all.
+    git(&dir, &["add", "pay_test.go"]);
+    // Past git's racy-timestamp window, so the refresh trusts the file's stat.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    run(&dir, "git", &["update-index", "--refresh"]);
+    let diff = run(&dir, "git", &["diff", "--name-only", "HEAD"]);
+    assert_eq!(String::from_utf8_lossy(&diff.stdout), "");
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestRefund` was deleted"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
     let dir = repo(
         "ignore",

@@ -37,6 +37,89 @@ fn read(root: &Path, path: &str) -> Result<String, String> {
     std::fs::read_to_string(root.join(path)).map_err(|e| format!("could not read {path}: {e}"))
 }
 
+/// The Go files a clean filter applies to. Git diffs the filter's output, not the file, so a
+/// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`), and
+/// these files are compared byte for byte instead. A `process` filter runs in place of
+/// `clean`, so both count. Git LFS is left out only while every LFS command is its standard
+/// one. One git call when no filter is set, which is nearly always.
+fn filtered_go_files(root: &Path) -> Result<Vec<String>, String> {
+    // `git config` exits 1 when nothing matches.
+    let out = Command::new("git")
+        .current_dir(root)
+        .args(["config", "--get-regexp", r"^filter\..*\.(clean|process)$"])
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err("git config failed while looking for clean filters".to_string());
+    }
+    let config = String::from_utf8_lossy(&out.stdout);
+    let mut filters: Vec<&str> = Vec::new();
+    let mut custom_lfs = false;
+    for line in config.lines() {
+        let (key, command) = line.split_once(' ').unwrap_or((line, ""));
+        let Some(name) = key.strip_prefix("filter.").and_then(|k| {
+            k.strip_suffix(".clean")
+                .or_else(|| k.strip_suffix(".process"))
+        }) else {
+            continue;
+        };
+        if name == "lfs" {
+            let standard = [
+                "git-lfs clean -- %f",
+                "git-lfs filter-process",
+                "git-lfs filter-process --skip",
+            ];
+            custom_lfs |= !standard.contains(&command.trim());
+        } else {
+            filters.push(name);
+        }
+    }
+    if custom_lfs {
+        filters.push("lfs");
+    }
+    if filters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let go_files = git(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "*.go",
+        ],
+    )?;
+    let mut child = Command::new("git")
+        .current_dir(root)
+        .args(["check-attr", "-z", "--stdin", "filter"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    std::io::Write::write_all(
+        &mut child.stdin.take().ok_or("no stdin for git")?,
+        go_files.as_bytes(),
+    )
+    .map_err(|e| format!("could not run git: {e}"))?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    if !out.status.success() {
+        return Err("git check-attr failed while looking for clean filters".to_string());
+    }
+    // -z output: path, attribute, value, each NUL-terminated.
+    let out = String::from_utf8_lossy(&out.stdout);
+    let fields: Vec<&str> = out.split('\0').collect();
+    Ok(fields
+        .chunks(3)
+        .filter(|f| f.len() == 3 && filters.contains(&f[2]))
+        .map(|f| f[0].to_string())
+        .collect())
+}
+
 /// The test files that differ between the merge base with `base` and the working tree,
 /// committed or not, including new untracked files, plus the context `check` needs to follow
 /// helpers (see `ChangedFile`).
@@ -57,6 +140,28 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     let mut fields = status.split('\0').filter(|s| !s.is_empty());
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
+    }
+    // A Go file behind a clean filter: compare the bytes on disk with the base, since git
+    // compares the filter's output.
+    for path in filtered_go_files(root)? {
+        if changed.contains_key(&path) {
+            continue;
+        }
+        let base = Command::new("git")
+            .current_dir(root)
+            .args(NO_FSMONITOR)
+            .args(["cat-file", "blob", &format!("{merge_base}:{path}")])
+            .output()
+            .map_err(|e| format!("could not run git: {e}"))?;
+        let disk = std::fs::read(root.join(&path)).ok();
+        let kind = match (base.status.success(), disk) {
+            (true, Some(bytes)) if bytes == base.stdout => continue,
+            (true, Some(_)) => "M",
+            (true, None) => "D",
+            (false, Some(_)) => "A",
+            (false, None) => continue,
+        };
+        changed.insert(path, kind.to_string());
     }
     let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     for path in untracked.split('\0').filter(|p| !p.is_empty()) {
@@ -349,5 +454,46 @@ fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
             "`git grep` failed: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    #[test]
+    fn process_filters_and_custom_lfs_count() {
+        let dir = std::env::temp_dir().join(format!("testguard-filters-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .current_dir(&dir)
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a_test.go"), "package a\n").unwrap();
+        std::fs::write(dir.join("b_test.go"), "package a\n").unwrap();
+        std::fs::write(
+            dir.join(".git/info/attributes"),
+            "a_test.go filter=hide\nb_test.go filter=lfs\n",
+        )
+        .unwrap();
+        // The standard LFS filter is left out.
+        git(&["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
+        git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
+        assert!(super::filtered_go_files(&dir).unwrap().is_empty());
+        // A process-only filter counts, and so does LFS with a custom command.
+        git(&["config", "filter.hide.process", "hide-it"]);
+        git(&["config", "filter.lfs.process", "hide-it"]);
+        let mut files = super::filtered_go_files(&dir).unwrap();
+        files.sort();
+        assert_eq!(files, ["a_test.go", "b_test.go"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
