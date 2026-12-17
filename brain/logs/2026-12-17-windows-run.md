@@ -57,13 +57,6 @@ container, whose `git` wrapper skews times ([[0019-hook-speed]]).
   by comparing `git hash-object` with the base blob. Hook time for PR 36 was 423 ms median vs
   349 ms on main.
 
-- Windows check of PR 36 and PR 38 (PR 39): the eval matches Linux. Two CLI tests failed only
-  on Windows. One test repo inherited `core.autocrlf=true`, so the test repos now set it to
-  false. The other set `XDG_DATA_HOME`, while Windows reads `APPDATA`, so the test now sets
-  both. A false block in `autocrlf=true` (an untouched assume-unchanged hook script) is fixed
-  by comparing `git hash-object` with the base blob. Hook time for PR 36 was 423 ms median vs
-  349 ms on main.
-
 ## Decisions (and why)
 
 - A dated index copy instead of a fresh index from `HEAD`: a fresh one would lose staged new
