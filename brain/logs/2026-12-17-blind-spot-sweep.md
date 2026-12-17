@@ -30,6 +30,11 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   the evaluator give up on ints with a leading 0 (octal, hex, binary), so `010 == 8` can't be
   misread as false.
 
+- PR 29: assertions and skips through a handle kept in a struct field count: a field named
+  like a handle (`tc.t.Errorf`, `tc.t.Skip()`) or declared in the file with a testing type
+  (`c.T.Fatal`). Only calls on a field, so `fmt.Errorf` and `err.Error()` stay out: no
+  trade-off. Wrapper types with their own methods stay on the trade-off row.
+
 ## Decisions (and why)
 
 - The mode note goes into the file's "after" text instead of a new field: only the

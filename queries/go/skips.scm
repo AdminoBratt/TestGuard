@@ -4,12 +4,13 @@
 ; `testing` and @suite a suite test's receiver. `t.Skipped()` only asks, so it isn't one.
 
 ; t.Skip("..."), t.Skipf(...), t.SkipNow() on a test handle, also written (t).Skip() or
-; testing.TB(t).Skip(). The method itself is matched, called or not, so a method value
+; testing.TB(t).Skip(), or on a handle in a field: tc.t.Skip(). The method itself is matched, called or not, so a method value
 ; (`s := t.SkipNow; s()`) counts too.
 (selector_expression
     operand: [
       (identifier) @handle
       (parenthesized_expression (identifier) @handle)
+      (selector_expression field: (field_identifier) @handle)
       (call_expression
         function: (selector_expression operand: (identifier) @conversion)
         arguments: (argument_list . (identifier) @handle .))

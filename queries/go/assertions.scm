@@ -3,12 +3,14 @@
 ; object, and @suite a suite test's receiver (names.scm and tests.scm find them).
 
 ; t.Error, t.Errorf, t.Fatal, t.Fatalf, t.Fail, t.FailNow on a test handle, also written
-; (t).Errorf(...) or testing.TB(t).Errorf(...) (parse.rs checks @conversion is `testing`).
+; (t).Errorf(...) or testing.TB(t).Errorf(...) (parse.rs checks @conversion is `testing`),
+; or on a handle kept in a field named like one: tc.t.Errorf(...), h.tb.Fatal(...).
 (call_expression
   function: (selector_expression
     operand: [
         (identifier) @handle
         (parenthesized_expression (identifier) @handle)
+        (selector_expression field: (field_identifier) @handle)
         (call_expression
           function: (selector_expression operand: (identifier) @conversion)
           arguments: (argument_list . (identifier) @handle .))
