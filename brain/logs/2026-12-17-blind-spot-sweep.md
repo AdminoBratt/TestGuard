@@ -42,7 +42,11 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
 - PR 31: a clean filter hiding a test edit: Go files that a custom clean filter applies to are read
   byte for byte and compared with the base blob. The old fix (hash every file without
   filters) broke on `core.autocrlf` and LFS; checking only filtered files avoids both. The
-  rest of `.git/config` being agent-writable stays a general note.
+  rest of `.git/config` being agent-writable stays a general note. The review found that
+  git runs `filter.<name>.process` in place of `clean`, so both count, and LFS is exempt only
+  with its standard commands (`git-lfs filter-process --skip` included, which
+  `git lfs install --skip-smudge` writes). An honest byte-changing filter on a Go file is now
+  a known false block, and the same hole for protected files is a new trade-off row.
 
 ## Decisions (and why)
 
