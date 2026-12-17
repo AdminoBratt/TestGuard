@@ -41,7 +41,7 @@ fn main() -> ExitCode {
 
     std::thread::spawn(testguard::prepare);
     match testguard::diff::changed_files(base).and_then(|files| unapproved(&files)) {
-        Ok(findings) => {
+        Ok((findings, keys)) => {
             if findings.is_empty() {
                 ExitCode::SUCCESS
             } else if hook {
@@ -53,7 +53,14 @@ fn main() -> ExitCode {
                 );
                 block(hook)
             } else {
-                print!("{}", testguard::render(&findings));
+                // The codes are for a human approving in CI by PR comment (ADR 0021).
+                print!(
+                    "{}\nTo approve one in the GitHub Action, a maintainer comments on the PR:\n",
+                    testguard::render(&findings)
+                );
+                for (key, f) in keys.iter().zip(&findings) {
+                    println!("  testguard approve {key}    ({})", f.path);
+                }
                 ExitCode::from(1)
             }
         }
@@ -73,11 +80,13 @@ fn block(hook: bool) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// The findings no human has approved for this exact diff (ADR 0020).
-fn unapproved(files: &[testguard::ChangedFile]) -> Result<Vec<testguard::Finding>, String> {
+/// The findings no human has approved for this exact diff (ADR 0020), and their keys.
+fn unapproved(
+    files: &[testguard::ChangedFile],
+) -> Result<(Vec<testguard::Finding>, Vec<String>), String> {
     let findings = testguard::check(files);
     if findings.is_empty() {
-        return Ok(findings);
+        return Ok((findings, Vec::new()));
     }
     let approved = approvals::load(&approvals::store()?)?;
     let keys = approvals::keys(&findings, files)?;
@@ -85,8 +94,7 @@ fn unapproved(files: &[testguard::ChangedFile]) -> Result<Vec<testguard::Finding
         .into_iter()
         .zip(keys)
         .filter(|(_, key)| !approved.contains(key))
-        .map(|(f, _)| f)
-        .collect())
+        .unzip())
 }
 
 /// Blocks a tool call that runs `testguard approve` or touches the approvals (exit 2, the
@@ -120,7 +128,7 @@ fn approve(base: &str) -> ExitCode {
         return ExitCode::from(2);
     }
     let result = testguard::diff::changed_files(base).and_then(|files| {
-        let findings = unapproved(&files)?;
+        let (findings, keys) = unapproved(&files)?;
         if findings.is_empty() {
             println!("Nothing to approve.");
             return Ok(());
@@ -140,7 +148,6 @@ fn approve(base: &str) -> ExitCode {
             println!("Not approved.");
             return Ok(());
         }
-        let keys = approvals::keys(&findings, &files)?;
         approvals::add(&approvals::store()?, &keys)?;
         println!("Approved.");
         Ok(())

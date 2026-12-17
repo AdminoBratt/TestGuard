@@ -28,7 +28,8 @@ are in [[CONVENTIONS]]; read them before adding anything.
   [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]], [[0009-assertion-drop-rule]], [[0010-tests-per-build]],
   [[0011-new-skip-rule]], [[0012-follow-helpers-across-the-module]], [[0013-protected-file-rule]],
   [[0014-stop-hook]], [[0015-ignore-list]], [[0016-eval-command]], [[0017-real-commits-in-the-dataset]],
-  [[0018-vendored-go-grammar]], [[0019-hook-speed]], [[0020-approvals]]
+  [[0018-vendored-go-grammar]], [[0019-hook-speed]], [[0020-approvals]], [[0021-github-action]],
+  [[0022-python-second-language]]
 - Real cases of agents weakening tests in `cheating-diffs/`: seven, ported from published research; each has a case in `tests/dataset/cheating/`.
 
 ## Maps by domain
@@ -49,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-17-github-action]]: M3, the GitHub Action and approvals by PR comment; Python as the second language
 - [[2026-12-17-approvals]]: M3, `testguard approve` and the PreToolUse hook
 - [[2026-12-17-hook-speed]]: M2, the hook ten times faster on full repos
 - [[2026-12-17-real-commits-dataset]]: M2, 48 real commits in the dataset and the false blocks they found

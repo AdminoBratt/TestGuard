@@ -1,0 +1,64 @@
+---
+title: "ADR 0021: the GitHub Action, approvals by PR comment"
+type: decision
+tags: [note, agent-safety]
+aliases: [github action, ci approvals, approve by comment]
+created: 2026-12-17
+updated: 2026-12-17
+source: "[[2026-12-17-github-action]]"
+status: seed
+---
+
+# ADR 0021: the GitHub Action, approvals by PR comment
+
+## Context
+
+CI is the backstop the agent can't touch ([[architecture]]). But a person's local approvals
+([[0020-approvals]]) live on their machine, and CI can't read them. So CI needs its own way
+to accept a test change a human meant. [[0002-approvals-outside-the-repo]] left this open. On
+2026-12-17 Admino chose, on a decision card, a PR comment with the finding's code, over a PR
+label (every finding at once) or no approvals in CI.
+
+## Decision
+
+- **`action.yml` at the repo root** is a composite action (a list of shell steps that GitHub
+  runs in the user's job). It builds testguard with `cargo install` from the action's own
+  checkout, so the version is whatever ref the user pins.
+- **`testguard check` prints each finding's code** after the findings, as
+  `testguard approve <code>`. The code is the approval key from [[0020-approvals]]: git's hash
+  of the finding plus the whole diff.
+- **The Action reads the PR's comments with `gh api`**. It keeps `testguard approve <code>`
+  lines from owners, members and collaborators whose account is a person, not a bot, and
+  writes those codes into a store in the runner's temp folder. It then runs
+  `testguard check origin/<base>` with `XDG_DATA_HOME` pointing there.
+- **testguard itself stays offline.** The network call is the Action's shell step. The CLI
+  only sees a store file, as on a laptop, so no new code path in testguard decides anything.
+- After commenting, the human re-runs the job. There's no `issue_comment` trigger: that runs
+  from the default branch's workflow, which adds a second path to get right.
+
+## Why
+
+- A code covers one exact finding and diff, the same promise as the local approval: a new push
+  gives new codes, so an agent can't slip a second weakening in under an approval.
+- Comments from people with write access are already GitHub's notion of who may decide. A
+  label would approve every finding on the PR at once.
+- Reusing the store file keeps one approval mechanism with two ways to fill it.
+
+## Consequences
+
+- A change on the base branch to a file the PR touches also changes the code, since the
+  merge base moves. It's rare, and the human approves again.
+- **An agent holding the human's GitHub token can post the comment itself.** That's this
+  project's setup: sessions post as Admino. It's logged on [[blind-spots]]. The fix, requiring
+  a different account than the agent's, needs the agent to have its own account.
+- The first run builds testguard (a minute or two). A release binary download would be faster,
+  but that waits until there are releases.
+- Linux and macOS runners only: the steps are bash.
+
+## In an interview
+
+The CLI stays a pure, offline function of the repo. The Action is the only part that talks to
+GitHub: it turns maintainers' comments into the same approval file a laptop has. Each approval
+names one exact finding in one exact diff.
+
+Related: [[0020-approvals]], [[0002-approvals-outside-the-repo]], [[roadmap]].

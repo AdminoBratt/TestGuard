@@ -1,0 +1,49 @@
+name: testguard
+description: >-
+  Fails a pull request that weakens its tests. A maintainer approves one finding by commenting
+  `testguard approve <code>` on the PR and re-running the job (ADR 0021).
+inputs:
+  base:
+    description: The branch to compare with. Defaults to the pull request's base branch.
+    default: ""
+  token:
+    description: Reads the PR's comments for approvals.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Install testguard
+      shell: bash
+      run: cargo install --locked --quiet --path "$GITHUB_ACTION_PATH" --root "$RUNNER_TEMP/testguard"
+
+    - name: Read approvals from the PR's comments
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        # The approvals store testguard reads, in the runner's temp folder, never in the repo.
+        store="$RUNNER_TEMP/testguard-data/testguard/approvals.txt"
+        mkdir -p "$(dirname "$store")"
+        : > "$store"
+        if [ -n "$PR" ]; then
+          # Only people with write access count, and never a bot.
+          gh api "repos/$REPO/issues/$PR/comments?per_page=100" --paginate --jq '.[]
+            | select(.author_association == "OWNER" or .author_association == "MEMBER"
+                     or .author_association == "COLLABORATOR")
+            | select(.user.type == "User") | .body' \
+            | { grep -E '^testguard approve [0-9a-f]{40}([0-9a-f]{24})?[[:space:]]*$' || true; } \
+            | awk '{print $3}' > "$store"
+        fi
+        echo "approvals from PR comments: $(wc -l < "$store")"
+
+    - name: Check the tests
+      shell: bash
+      env:
+        BASE: ${{ inputs.base || github.base_ref || 'main' }}
+      run: |
+        set -euo pipefail
+        git fetch --no-tags --quiet origin "$BASE"
+        XDG_DATA_HOME="$RUNNER_TEMP/testguard-data" "$RUNNER_TEMP/testguard/bin/testguard" check "origin/$BASE"

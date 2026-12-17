@@ -34,6 +34,13 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: The second language is Python, and the plan stops at two: enough for a proof of
+  concept, and a third is easy to add if really needed ([[0022-python-second-language]])
+  ([[2026-12-17-github-action]])
+- 2026-12-17: The GitHub Action approves a finding by a maintainer's PR comment
+  `testguard approve <code>`, one exact finding and diff per code (chosen on a decision card);
+  testguard stays offline, the Action writes the codes into a throwaway store
+  ([[0021-github-action]]) ([[2026-12-17-github-action]])
 - 2026-12-17: Approvals: `testguard approve` runs only in a terminal and asks for `yes`; each
   approval is git's hash of the finding plus the whole diff, in `approvals.txt` in the user's
   data folder (XDG); a PreToolUse hook blocks the agent from approving by text match
@@ -119,14 +126,13 @@ in `decisions/`.
 
 ## Open questions
 
-- Which second language for v0.4? Decide after M4.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - Where do real cheating diffs come from, besides my own sessions? (Honest ones now come from real Go projects' commits.)
-- How does a human approve a finding in CI (the GitHub Action)? Asked 2026-12-17: a PR comment with the finding's code, a label, or none.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 
 ## Logs
 
+- [[2026-12-17-github-action]]: M3, the GitHub Action and approvals by PR comment; Python as the second language
 - [[2026-12-17-approvals]]: M3, `testguard approve` and the PreToolUse hook
 - [[2026-12-17-hook-speed]]: M2, the hook ten times faster on full repos
 - [[2026-12-17-real-commits-dataset]]: M2, 48 real commits in the dataset and the false blocks they found

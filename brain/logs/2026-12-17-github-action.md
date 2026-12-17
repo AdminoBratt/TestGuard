@@ -1,0 +1,44 @@
+---
+title: 2026-12-17 GitHub Action
+type: log
+tags: [note, agent-safety]
+date: 2026-12-17
+created: 2026-12-17
+updated: 2026-12-17
+status: seed
+---
+
+# 2026-12-17 GitHub Action
+
+## Goal
+
+M3's CI backstop: a GitHub Action that fails a PR that weakens tests, with a way for a human
+to approve one finding there.
+
+## What was done
+
+- `action.yml`, a composite action. It builds testguard, reads `testguard approve <code>`
+  comments from owners, members and collaborators (no bots) into a throwaway store, and runs
+  `testguard check origin/<base>`.
+- `testguard check` prints each finding's approval code after the findings.
+- A CLI test puts a code from `check`'s output into a store and sees that finding pass, the
+  same path the Action takes.
+- The README has the workflow to copy.
+- Admino decided Python is the second language, and the plan stops there.
+
+## Decisions (and why)
+
+- [[0021-github-action]]: approval by PR comment, chosen by Admino on a decision card;
+  testguard stays offline.
+- [[0022-python-second-language]]: Go and Python only.
+
+## Open questions / next steps
+
+- A demo PR on this repo that adds the Action's workflow. Adding it is itself a protected-file
+  finding, so the Action fails that PR until Admino comments the code: M3's "fails a demo PR".
+- The PostToolUse warning on Edit and Write.
+
+## Connections
+
+- [[0021-github-action]]: the decision this session made
+- [[roadmap]]: M3 and M5
