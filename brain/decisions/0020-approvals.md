@@ -70,6 +70,8 @@ Rust choices:
   the hook's text match missed it. A secret in the store wouldn't help, since the agent can
   read it too. The real fix is OS-level separation (the agent as another user, or a sandbox),
   which is out of scope. CI is the backstop: it reads no local store. Logged on [[blind-spots]].
+  So approvals stop an honest or careless agent; a determined one has to do something plainly
+  adversarial (compute keys, hide the path), which shows in the session's transcript.
 
 - An honest edit after an approval needs a fresh approval. That is the price of the strict
   key; a human approves at the end of the session, when the agent is done.
