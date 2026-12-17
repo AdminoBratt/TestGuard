@@ -75,7 +75,8 @@ flowchart LR
 - **The agent can't approve its own changes.** Approvals live outside the repo, keyed by a
   hash of the exact finding and diff. `approve` runs only in a terminal (the agent's shell has
   none) and the PreToolUse hook blocks `testguard approve` from the agent
-  ([[0002-approvals-outside-the-repo]], [[0020-approvals]]).
+  ([[0002-approvals-outside-the-repo]], [[0020-approvals]]). Both are speed bumps: an agent
+  running as the same OS user can forge a key into the store, so CI is the wall.
 - **The guard's own config is protected.** Edits to `.claude/settings*.json`, `testguard.toml`,
   test-runner config and `.github/workflows/` are findings, so the agent can't switch the guard off.
 - **The agent can't mute findings.** The ignore list is read from the merge base, so an
@@ -122,7 +123,8 @@ Today, `testguard check [<base>]` (default `main`):
 
 `testguard approve [<base>]`, run by a human in a terminal: steps 1 to 4, then it lists the
 unapproved findings, asks for `yes`, and appends their keys to the store.
-`testguard hook pre-tool-use` reads the Bash call's JSON from stdin and exits 2 if it names
+`testguard hook pre-tool-use` reads the Bash call's JSON from stdin and exits 2 if its
+`tool_input` names
 `testguard` and `approve`, or `approvals.txt`.
 
 `testguard eval <dir>`, the scoring run ([[0016-eval-command]]):

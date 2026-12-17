@@ -93,9 +93,12 @@ fn unapproved(files: &[testguard::ChangedFile]) -> Result<Vec<testguard::Finding
 /// reason on stderr). Input it can't read blocks too.
 fn pre_tool_use() -> ExitCode {
     let mut input = String::new();
-    match std::io::Read::read_to_string(&mut std::io::stdin(), &mut input) {
-        Ok(_) if !approvals::tries_to_approve(&input) => ExitCode::SUCCESS,
-        Ok(_) => {
+    let read = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)
+        .map_err(|e| e.to_string())
+        .and_then(|_| approvals::tries_to_approve(&input));
+    match read {
+        Ok(false) => ExitCode::SUCCESS,
+        Ok(true) => {
             eprintln!(
                 "testguard: only a human approves findings, in their own terminal. Ask them."
             );

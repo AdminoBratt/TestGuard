@@ -29,8 +29,10 @@ change they meant, without the agent being able to do it.
 
 ## Decisions (and why)
 
-- [[0020-approvals]]: the terminal check is the wall, the hook is a speed bump, the key
-  covers the whole diff.
+- [[0020-approvals]]: the terminal check and the hook are speed bumps (the review forged an
+  approval from Bash; same OS user, so no fix inside testguard), and the key covers the whole diff.
+- The hook reads only `tool_input`, with `serde_json`, after the review found the session's paths
+  could block every command.
 - I asked Admino how CI should accept an approval: a PR comment with the finding's code
   (recommended), a label, or none.
 

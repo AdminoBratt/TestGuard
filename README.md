@@ -98,8 +98,9 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
   the same settings file; an agent that won't restore the tests then loops until you press Esc.
 - If you meant the test change, approve it: see below.
 - The PreToolUse hook stops the agent from running `testguard approve` or touching the
-  approvals file itself. It matches the command's text, so it is a speed bump; the real wall is
-  that `approve` only runs in a terminal and asks you to type `yes`.
+  approvals file itself, and `approve` only runs in a terminal. Both are speed bumps, not walls:
+  the agent runs as your user, so a determined one can compute an approval's key and write it
+  to the file itself. Only running the agent as another OS user stops that; CI is the backstop.
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
   finding wherever testguard runs.
 
@@ -114,7 +115,7 @@ testguard approve          # or: testguard approve <base-branch>
 
 It lists the findings and asks you to type `yes`. The approval is stored outside the repo
 (`~/.local/share/testguard/approvals.txt`, `$XDG_DATA_HOME` if set, `%APPDATA%` on Windows),
-where the agent's edits don't land, and it covers exactly the diff you saw: any later edit to
+away from the repo the agent edits, and it covers exactly the diff you saw: any later edit to
 the checked files blocks again until you approve again. `approve` refuses to run without a
 terminal, which is how the agent's shell runs commands.
 

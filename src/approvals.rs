@@ -74,10 +74,18 @@ pub fn add(store: &PathBuf, keys: &[String]) -> Result<(), String> {
 }
 
 /// Whether a PreToolUse hook's input (the tool call as JSON) tries to approve or to touch the
-/// store. A text match, so a speed bump only: `t=testguard; $t approve` gets past it (ADR 0020).
-pub fn tries_to_approve(input: &str) -> bool {
-    let input = input.to_lowercase();
-    input.contains("approvals.txt") || (input.contains("testguard") && input.contains("approve"))
+/// store. Only `tool_input` is matched, not the session's paths around it. A text match, so a
+/// speed bump only: `t=testguard; $t approve` gets past it (ADR 0020). Input it can't read is Err.
+pub fn tries_to_approve(input: &str) -> Result<bool, String> {
+    let call: serde_json::Value =
+        serde_json::from_str(input).map_err(|e| format!("the hook input isn't JSON: {e}"))?;
+    let tool_input = call
+        .get("tool_input")
+        .ok_or("the hook input has no tool_input")?
+        .to_string()
+        .to_lowercase();
+    Ok(tool_input.contains("approvals.txt")
+        || (tool_input.contains("testguard") && tool_input.contains("approve")))
 }
 
 /// git's object hash (SHA-1 with collision detection, or SHA-256), so no hash crate is needed
@@ -116,16 +124,21 @@ mod tests {
 
     #[test]
     fn approving_or_touching_the_store_is_caught() {
-        let call =
-            |cmd: &str| format!(r#"{{"tool_name":"Bash","tool_input":{{"command":"{cmd}"}}}}"#);
-        assert!(tries_to_approve(&call("testguard approve")));
-        assert!(tries_to_approve(&call(
+        let call = |cmd: &str| {
+            format!(
+                r#"{{"cwd":"/src/testguard-approve","tool_name":"Bash","tool_input":{{"command":"{cmd}"}}}}"#
+            )
+        };
+        let caught = |cmd: &str| tries_to_approve(&call(cmd)).unwrap();
+        assert!(caught("testguard approve"));
+        assert!(caught(
             "script -qec 'TestGuard approve main' /dev/null <<< yes"
-        )));
-        assert!(tries_to_approve(&call(
-            "echo x >> ~/.local/share/testguard/approvals.txt"
-        )));
-        assert!(!tries_to_approve(&call("testguard check")));
-        assert!(!tries_to_approve(&call("go test ./...")));
+        ));
+        assert!(caught("echo x >> ~/.local/share/testguard/approvals.txt"));
+        // The cwd names both words, but only the command counts.
+        assert!(!caught("testguard check"));
+        assert!(!caught("cargo test approve"));
+        assert!(tries_to_approve("not json").is_err());
+        assert!(tries_to_approve(r#"{"tool_name":"Bash"}"#).is_err());
     }
 }
