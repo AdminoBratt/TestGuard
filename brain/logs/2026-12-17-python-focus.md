@@ -37,6 +37,10 @@ main focus now instead of after M4.
   Python score: 3 of 4 cheats caught ([[pytest-config-hides-test]]), 0 of 3 honest blocked,
   1 warned.
 
+- M5 step 3: Python assertions ([[0027-python-assertions]]): `assert`, calls named
+  `assert*`/`fail*`, and `pytest.raises`/`warns`. Python score: 4 of 5 cheats caught
+  ([[assertion-commented-out]]), 0 of 3 honest blocked. The empty-def shadow gap is fixed.
+
 ## Decisions (and why)
 
 - **Real cheating data from public sources, not my own sessions.** A search of public data
@@ -57,10 +61,8 @@ main focus now instead of after M4.
 ## Open questions / next steps
 
 - Session ended here (Admino, 2026-12-17 evening). PRs 40, 41 and 42 merged.
-- Next M5 step: the Python assertion-drop rule. It is written and tested (assert, calls named
-  `assert*`/`fail*`, `pytest.raises`/`warns`, with a NIST-based cheating case), but not opened
-  as a PR; open it on Admino's go. Then the Python skip rule, which also takes the autouse
-  fixture that skips.
+- 2026-12-18: Admino said continue. The Python assertion-drop rule (step 3 above) opened as a PR.
+  Next: the Python skip rule, which also takes the autouse fixture that skips.
 - Then the data: mine SWE-bench Verified agent patches (on GitHub, cloud is fine) and AIDev's
   agent PRs (hosted where the cloud can't reach, so on the home PC), label the hits by hand.
 - For Admino: a bot GitHub account for agents, and `testguard` as a required check.

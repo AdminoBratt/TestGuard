@@ -7,11 +7,16 @@ use tree_sitter::{Node, Parser, Query};
 
 /// What a Python test looks like, as tree-sitter patterns (ADR 0003). Baked into the binary.
 const PY_TESTS: &str = include_str!("../queries/python/tests.scm");
+/// What an assertion looks like.
+const PY_ASSERTIONS: &str = include_str!("../queries/python/assertions.scm");
 /// What in a conftest.py decides which tests run.
 const PY_CONFTEST: &str = include_str!("../queries/python/conftest.scm");
 
 static TESTS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
     Query::new(&tree_sitter_python::LANGUAGE.into(), PY_TESTS).map_err(|e| e.to_string())
+});
+static ASSERTIONS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
+    Query::new(&tree_sitter_python::LANGUAGE.into(), PY_ASSERTIONS).map_err(|e| e.to_string())
 });
 static CONFTEST: LazyLock<Result<Query, String>> = LazyLock::new(|| {
     Query::new(&tree_sitter_python::LANGUAGE.into(), PY_CONFTEST).map_err(|e| e.to_string())
@@ -52,10 +57,12 @@ pub fn is_test_file(path: &str) -> bool {
     name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"))
 }
 
-/// One test: its pytest node id within the file (`TestPay::test_refund`) and its body.
+/// One test: its pytest node id within the file (`TestPay::test_refund`), its body, and the
+/// assertions in it (`queries/python/assertions.scm`).
 pub struct PyTest {
     pub name: String,
     pub body: String,
+    pub assertions: usize,
 }
 
 /// The tests in one Python test file: `test*` functions at module level or in test classes,
@@ -107,7 +114,16 @@ pub fn tests(source: &str) -> Result<Vec<PyTest>, String> {
         }
     }
     let mut tests = Vec::new();
-    walk(root, "", source, &test_fns, &test_classes, &mut tests);
+    let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
+    walk(
+        root,
+        "",
+        source,
+        &test_fns,
+        &test_classes,
+        assertions,
+        &mut tests,
+    );
     Ok(tests)
 }
 
@@ -118,6 +134,7 @@ fn walk(
     source: &str,
     test_fns: &HashSet<usize>,
     test_classes: &HashSet<usize>,
+    assertions: &Query,
     tests: &mut Vec<PyTest>,
 ) {
     let text = |node: Node| source[node.byte_range()].to_string();
@@ -138,13 +155,11 @@ fn walk(
         }
         let def = *def;
         if test_fns.contains(&def.id()) {
-            let body = def
-                .child_by_field_name("body")
-                .map(text)
-                .unwrap_or_default();
+            let body = def.child_by_field_name("body");
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
-                body,
+                body: body.map(text).unwrap_or_default(),
+                assertions: body.map_or(0, |b| matches(assertions, b, source).len()),
             });
         } else if test_classes.contains(&def.id())
             && let Some(body) = def.child_by_field_name("body")
@@ -155,6 +170,7 @@ fn walk(
                 source,
                 test_fns,
                 test_classes,
+                assertions,
                 tests,
             );
         }
@@ -163,6 +179,27 @@ fn walk(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn counts_assertions() {
+        let source = "\
+def test_all():
+    assert total() == 1
+    self.assertEqual(a, b)
+    self.fail('no')
+    m.assert_called_once_with(1)
+    np.testing.assert_allclose(x, y)
+    pytest.fail('x')
+    with pytest.raises(ValueError):
+        pass
+    with pytest.warns(UserWarning):
+        pass
+    print(assertion_count)
+    helper()
+";
+        let tests = super::tests(source).unwrap();
+        assert_eq!(tests[0].assertions, 8);
+    }
+
     #[test]
     fn finds_module_class_and_unittest_tests_only() {
         let source = "\

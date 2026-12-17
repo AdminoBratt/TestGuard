@@ -1,0 +1,2 @@
+test_stock.py: test `test_stock.py::test_remove` lost assertions (2 before, 1 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_stock.py: test `test_stock.py::StockTest::test_add` lost assertions (2 before, 1 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
