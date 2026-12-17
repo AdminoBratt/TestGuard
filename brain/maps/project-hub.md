@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: Two tiers, block and warn: the looser side of a trade-off blocks, the stricter
+  side warns without stopping the work; the blind-spots page now sorts every trade-off into
+  *Warn* or *Else* ([[0023-block-and-warn]]) ([[2026-12-17-github-action]])
 - 2026-12-17: A fixer agent joins the roadmap: it acts on findings and never judges them;
   testguard re-checks it and only a human approves. I need a separate bot GitHub account for
   agents to close the shared-account self-approval hole ([[roadmap]]) ([[2026-12-17-github-action]])

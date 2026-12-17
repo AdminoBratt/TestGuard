@@ -29,7 +29,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
   [[0011-new-skip-rule]], [[0012-follow-helpers-across-the-module]], [[0013-protected-file-rule]],
   [[0014-stop-hook]], [[0015-ignore-list]], [[0016-eval-command]], [[0017-real-commits-in-the-dataset]],
   [[0018-vendored-go-grammar]], [[0019-hook-speed]], [[0020-approvals]], [[0021-github-action]],
-  [[0022-python-second-language]]
+  [[0022-python-second-language]], [[0023-block-and-warn]]
 - Real cases of agents weakening tests in `cheating-diffs/`: seven, ported from published research; each has a case in `tests/dataset/cheating/`.
 
 ## Maps by domain

@@ -43,6 +43,8 @@ to approve one finding there.
 - The PostToolUse warning on Edit and Write.
 - Added later the same day: a fixer agent ticket on the roadmap (acts on findings, never
   judges), and a note that Admino needs a separate bot GitHub account for agents.
+- Added later the same day: [[0023-block-and-warn]], two tiers, and every trade-off on
+  [[blind-spots]] sorted into *Warn* (18) or *Else* (15); a block-and-warn ticket on the roadmap.
 
 ## Connections
 
