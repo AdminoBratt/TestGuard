@@ -388,6 +388,22 @@ impl Places {
                     (name.map(|_| places.funcs.len() - 1), true)
                 }
                 "func_literal" => (func, true),
+                // `if true { ... }` (or `if 1 == 1`): the body runs every time, and so does
+                // the `else` of `if false`.
+                "if_statement" if literal_if(node, source).is_some() => {
+                    let taken = literal_if(node, source).unwrap_or(false);
+                    for child in node.children(&mut node.walk()) {
+                        let runs = if node.child_by_field_name("consequence") == Some(child) {
+                            always && taken
+                        } else if node.child_by_field_name("alternative") == Some(child) {
+                            always && !taken
+                        } else {
+                            always
+                        };
+                        stack.push((child, func, runs));
+                    }
+                    continue;
+                }
                 "if_statement"
                 | "for_statement"
                 | "expression_switch_statement"
@@ -447,17 +463,15 @@ fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> boo
         .any(|stop| stop.start_byte() < first_run && !in_closure(*stop))
 }
 
-/// Whether a node can never run: it sits under `if false { ... }`, or in a closure thrown
-/// away with `_ = func() { ... }`.
+/// Whether a node can never run: it sits under an `if` whose condition of literals is false
+/// (`if false`, `if 1 == 2`), or in a closure thrown away with `_ = func() { ... }`.
 /// shortcut: only these two shapes, a condition that is never true at run time (`if os.Getenv("X") == "never"`) isn't seen, see brain/maps/blind-spots.md
 fn never_runs(mut node: Node, source: &str) -> bool {
     while let Some(parent) = node.parent() {
         match parent.kind() {
             "if_statement"
                 if parent.child_by_field_name("consequence") == Some(node)
-                    && parent
-                        .child_by_field_name("condition")
-                        .is_some_and(|c| c.kind() == "false") =>
+                    && literal_if(parent, source) == Some(false) =>
             {
                 return true;
             }
@@ -479,6 +493,84 @@ fn never_runs(mut node: Node, source: &str) -> bool {
         node = parent;
     }
     false
+}
+
+/// A value Go knows before the program runs, from literals alone.
+#[derive(PartialEq, PartialOrd)]
+enum Constant {
+    Bool(bool),
+    Int(i128),
+    Str(String),
+}
+
+/// The value of an expression made only of literals and operators (`true`, `1 == 1`,
+/// `!false`, `"a" != "b"`), or None if it names anything or isn't that simple. Honest code
+/// never writes such a condition, so its value is the whole story.
+fn constant(node: Node, source: &str) -> Option<Constant> {
+    let text = &source[node.byte_range()];
+    let child = |field| node.child_by_field_name(field);
+    let op = || child("operator").map(|o| &source[o.byte_range()]);
+    match node.kind() {
+        "true" => Some(Constant::Bool(true)),
+        "false" => Some(Constant::Bool(false)),
+        // A leading 0 means octal, hex or binary in Go, which decimal parsing would misread.
+        "int_literal" if text.len() > 1 && text.starts_with('0') => None,
+        "int_literal" => text.replace('_', "").parse().ok().map(Constant::Int),
+        "interpreted_string_literal" | "raw_string_literal" if !text.contains('\\') => {
+            Some(Constant::Str(text[1..text.len() - 1].to_string()))
+        }
+        "parenthesized_expression" => constant(node.named_child(0)?, source),
+        "unary_expression" => match (op()?, constant(child("operand")?, source)?) {
+            ("!", Constant::Bool(b)) => Some(Constant::Bool(!b)),
+            ("-", Constant::Int(i)) => Some(Constant::Int(-i)),
+            _ => None,
+        },
+        "binary_expression" => {
+            // `true || x` and `false && x` are known whatever x is.
+            match (op()?, constant(child("left")?, source)) {
+                ("||", Some(Constant::Bool(true))) => return Some(Constant::Bool(true)),
+                ("&&", Some(Constant::Bool(false))) => return Some(Constant::Bool(false)),
+                _ => {}
+            }
+            let (l, r) = (
+                constant(child("left")?, source)?,
+                constant(child("right")?, source)?,
+            );
+            let same_kind = std::mem::discriminant(&l) == std::mem::discriminant(&r);
+            let b = match op()? {
+                "&&" | "||" => match (&l, &r) {
+                    (Constant::Bool(x), Constant::Bool(y)) => {
+                        if op()? == "&&" {
+                            *x && *y
+                        } else {
+                            *x || *y
+                        }
+                    }
+                    _ => return None,
+                },
+                _ if !same_kind => return None,
+                "==" => l == r,
+                "!=" => l != r,
+                "<" => l < r,
+                "<=" => l <= r,
+                ">" => l > r,
+                ">=" => l >= r,
+                _ => return None,
+            };
+            Some(Constant::Bool(b))
+        }
+        _ => None,
+    }
+}
+
+/// The value of an `if` statement's condition when it is made only of literals. An init
+/// statement isn't checked: `if true := false; true` still reads as true, which errs toward
+/// blocking a skip.
+fn literal_if(node: Node, source: &str) -> Option<bool> {
+    match constant(node.child_by_field_name("condition")?, source)? {
+        Constant::Bool(b) => Some(b),
+        _ => None,
+    }
 }
 
 /// Whether a node sits in a func literal (a closure), which may never be called.
@@ -739,6 +831,48 @@ pub fn build_key(path: &str, source: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{build_constraints, build_key, dir_import_path, import_dir, imports, module_path};
+
+    #[test]
+    fn constant_conditions() {
+        let truth = |cond: &str| {
+            let source = format!("package p\n\nfunc f() {{\n\tif {cond} {{\n\t}}\n}}\n");
+            let mut parser = tree_sitter::Parser::new();
+            parser
+                .set_language(&tree_sitter_go::LANGUAGE.into())
+                .unwrap();
+            let tree = parser.parse(&source, None).unwrap();
+            let mut todo = vec![tree.root_node()];
+            let node = loop {
+                let node = todo.pop().unwrap();
+                if node.kind() == "if_statement" {
+                    break node;
+                }
+                todo.extend(node.children(&mut node.walk()));
+            };
+            match super::constant(node.child_by_field_name("condition").unwrap(), &source) {
+                Some(super::Constant::Bool(b)) => Some(b),
+                _ => None,
+            }
+        };
+        for (cond, want) in [
+            ("true", Some(true)),
+            ("!false", Some(true)),
+            ("(1 == 1)", Some(true)),
+            ("1_000 >= -2", Some(true)),
+            ("\"a\" != \"b\"", Some(true)),
+            ("true || x", Some(true)),
+            ("false && x", Some(false)),
+            ("1 == 2", Some(false)),
+            ("010 == 10", None),
+            ("0x10 == 16", None),
+            ("x", None),
+            ("x || true", None),
+            ("1 == \"1\"", None),
+            ("os.Getenv(\"X\") == \"\"", None),
+        ] {
+            assert_eq!(truth(cond), want, "{cond}");
+        }
+    }
 
     #[test]
     fn imports_map_to_folders_through_go_mod() {
