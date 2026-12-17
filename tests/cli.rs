@@ -299,6 +299,27 @@ fn a_warning_is_shown_but_blocks_nothing() {
     assert!(String::from_utf8_lossy(&out.stdout).contains(warning));
     assert_eq!(run(&["hook", "stop"], "").status.code(), Some(0));
 
+    // A warning can't block: not an env file in another encoding, nor a half-written
+    // magefile (a Go file that isn't watched, so it isn't loaded or parsed).
+    fs::write(dir.join(".envrc"), b"X=1 # caf\xe9\n").unwrap();
+    fs::write(
+        dir.join("magefile.go"),
+        "//go:build mage\n\npackage main\n\nfunc {\n",
+    )
+    .unwrap();
+    let out = run(&["check"], "");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains(".envrc: warning: "));
+    assert_eq!(run(&["hook", "stop"], "").status.code(), Some(0));
+    // Once a test in its folder changes, the folder's Go files are read and a broken one
+    // blocks, as it always did; that's not this rule.
+    fs::remove_file(dir.join("magefile.go")).unwrap();
+
     // The PostToolUse hook shows a warning after an edit to that file only.
     let edit = |path: &Path| {
         format!(

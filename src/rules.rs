@@ -244,14 +244,14 @@ pub fn protected(path: &str) -> Option<&'static str> {
 
 /// Files that can change how the tests run but mostly hold honest edits, so a change is a
 /// warning, not a block (ADR 0023): test scripts CI may call, and env files that can set
-/// `GOFLAGS=-short`. Matched by name at any depth, with what they are.
+/// `GOFLAGS=-short`. Matched by name at any depth, with what they are. Never a Go file: those
+/// are parsed, and a half-written one would block.
+/// shortcut: magefiles aren't watched, see brain/maps/blind-spots.md
 pub fn watched(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let script = [".sh", ".bash", ".mk"]
         .iter()
-        .any(|ext| name.ends_with(ext))
-        || name == "magefile.go"
-        || format!("/{path}").contains("/magefiles/");
+        .any(|ext| name.ends_with(ext));
     let env = name == ".envrc" || name == ".env" || name.starts_with(".env.");
     match (script, env) {
         (true, _) => Some("a script that may run the tests"),
@@ -318,8 +318,6 @@ mod tests {
             "scripts/test.sh",
             "ci/run.bash",
             "build/go.mk",
-            "magefile.go",
-            "magefiles/test.go",
             ".envrc",
             "svc/.env",
             ".env.test",
@@ -331,7 +329,7 @@ mod tests {
             "docs/sh.md",
             "env.go",
             "my.envrc",
-            "notmagefiles/x.go",
+            "magefile.go",
         ] {
             assert!(
                 super::watched(path).is_none(),

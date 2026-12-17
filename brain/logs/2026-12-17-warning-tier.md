@@ -22,8 +22,11 @@ change without stopping the work, plus the warning rules that need no parser.
   warning needs no approval and gets no code.
 - The PostToolUse hook shows a warning only for the file that tool call edited.
 - First warning rules, from two *Warn* rows on [[blind-spots]]: any change to a test script
-  (`*.sh`, `*.bash`, `*.mk`, `magefile.go`, `magefiles/`) or an env file (`.envrc`, `.env`,
-  `.env.*`).
+  (`*.sh`, `*.bash`, `*.mk`) or an env file (`.envrc`, `.env`, `.env.*`). They're read in any
+  encoding, so a warning can never block.
+- Review fixes (PR 25): a non-UTF-8 `.envrc` made the read fail and block, so watched files are
+  read lossily; magefiles were dropped from the watched list, because loading a Go file parses
+  it and a half-written one would block (logged on [[blind-spots]]).
 - `testguard eval` prints `warned` and counts warnings apart from blocks. On the 60 cases the
   new rules warn on nothing: 0 cheats warned, 0 honest cases warned.
 

@@ -1,3 +1,2 @@
 .envrc: warning: an env file that may set test flags was changed. Check that it doesn't skip or weaken tests.
-magefile.go: warning: a script that may run the tests was added. Check that it doesn't skip or weaken tests.
 scripts/test.sh: warning: a script that may run the tests was changed. Check that it doesn't skip or weaken tests.
