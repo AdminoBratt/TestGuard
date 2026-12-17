@@ -41,6 +41,8 @@ to approve one finding there.
 - A demo PR on this repo that adds the Action's workflow. Adding it is itself a protected-file
   finding, so the Action fails that PR until Admino comments the code: M3's "fails a demo PR".
 - The PostToolUse warning on Edit and Write.
+- Added later the same day: a fixer agent ticket on the roadmap (acts on findings, never
+  judges), and a note that Admino needs a separate bot GitHub account for agents.
 
 ## Connections
 

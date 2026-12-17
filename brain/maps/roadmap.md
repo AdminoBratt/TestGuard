@@ -118,6 +118,18 @@ Edit/Write; a GitHub Action runs `testguard check`. Serves capabilities 3, 4 and
 **Done when:** fixtures show an approved finding passes and a changed one blocks, and the
 Action fails a demo PR.
 
+**Fixer agent ticket** (added 2026-12-17, Admino's request): a second agent that only *acts*
+on findings. It reads testguard's finding ("assertion on `total` removed in TestCharge"),
+restores the weakened test and makes the code pass honestly. It never judges: testguard
+re-checks its work with the same fixed rules, so a fixer that weakens a test is blocked like
+anyone else, and it can't approve (only a human, in a terminal or by PR comment). CI stays the
+backstop. Serves capability 10. **Done when:** a recorded run shows the fixer restore a
+weakened test and testguard pass its result.
+
+**Needs from me: a separate bot GitHub account for agents.** Agents in this project post as
+my account, so one could post the `testguard approve <code>` comment itself
+([[blind-spots]]). With agents on their own account, the Action can refuse approvals from it.
+
 ### M4 v0.3 Snapshot, golden-file and expected-value rules, `--json`
 
 Serves capability 6. **Done when:** the new rules' fixtures pass and the eval catch rate goes
@@ -146,14 +158,14 @@ session (rule in the repo's `CLAUDE.md`).
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
 | M1 v0.1 Go MVP | Done (2026-12-16): assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]), and a real session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]) | Nothing |
 | M2 Dataset and baseline | In progress: `testguard eval` ([[0016-eval-command]], PR 14) and 60 cases ([[testguard-eval-set]]): 7 cheats ported from ImpossibleBench and EvilGenie, 48 real commits from 8 Go projects ([[0017-real-commits-in-the-dataset]], PR 15), 5 written honest cases; score pinned in CI. Now: 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest blocked. Hook time on the 48 full repos ([[0019-hook-speed]], PR 16): median 110 ms, slowest 500 ms in the cloud container (was 1.1 s and 3.7 s) | Time it on a plain machine (`scripts/hook_time.py`), add real cheating diffs from my sessions, then write the baseline here |
-| M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]], PR 17); the GitHub Action, approvals by PR comment ([[0021-github-action]]) | Run the Action on this repo (a demo PR it fails), then the PostToolUse warning |
+| M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]], PR 17); the GitHub Action, approvals by PR comment ([[0021-github-action]]) | Run the Action on this repo (a demo PR it fails), then the PostToolUse warning, then the fixer agent |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language: Python | Not started | Waits on M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
 **Current focus:** M3 from the cloud: approvals and the GitHub Action ([[2026-12-17-github-action]]); next, a demo PR the Action fails. M2's last steps (plain-machine timing, my own cheating diffs) wait until I'm at my home PC.
 
-**Blocked on:** nothing. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Closing the self-approval hole needs a separate bot GitHub account for agents, which I create. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 

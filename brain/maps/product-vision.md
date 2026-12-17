@@ -59,6 +59,7 @@ Milestone numbers are from the [[roadmap]]. "Today" means what the repo already 
 | 7 | **A second language: Python** | The same fixture suite passes for Python ([[0022-python-second-language]]) | No | M5 | Long term |
 | 8 | **Hardcoding detection**: source branches that match literals from tests | Fixtures plus the eval set | No | M6 | Long term |
 | 9 | **Measured proof**: 100% of the cheating set caught, 0 honest diffs blocked, Stop hook under 100 ms on a medium repo | `testguard eval` prints the numbers and the README publishes them | Partly: `testguard eval` prints them over 60 cases, 48 of them real commits, pinned in CI ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]]); hook time on full repos is measured by `scripts/hook_time.py`, median 110 ms ([[0019-hook-speed]]); no baseline yet | M2 (baseline), M6 (published) | Near to long term |
+| 10 | **Fixer agent**: a second agent acts on findings, never judges them | It restores a weakened test and makes the code pass; testguard re-checks it, and it can't approve | No | M3 (after the Action) | Mid term |
 
 ## Design rules that follow from the vision
 
