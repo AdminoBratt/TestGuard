@@ -1,0 +1,1 @@
+pyproject.toml: can't be read (unclosed table, expected `]`), so testguard can't tell whether its pytest settings changed and blocks. Fix the file so it parses.

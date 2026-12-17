@@ -7,10 +7,44 @@ use tree_sitter::{Node, Parser, Query};
 
 /// What a Python test looks like, as tree-sitter patterns (ADR 0003). Baked into the binary.
 const PY_TESTS: &str = include_str!("../queries/python/tests.scm");
+/// What in a conftest.py decides which tests run.
+const PY_CONFTEST: &str = include_str!("../queries/python/conftest.scm");
 
 static TESTS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
     Query::new(&tree_sitter_python::LANGUAGE.into(), PY_TESTS).map_err(|e| e.to_string())
 });
+static CONFTEST: LazyLock<Result<Query, String>> = LazyLock::new(|| {
+    Query::new(&tree_sitter_python::LANGUAGE.into(), PY_CONFTEST).map_err(|e| e.to_string())
+});
+
+/// Parses Python source; any syntax error is an `Err` (ADR 0001).
+fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_python::LANGUAGE.into())
+        .map_err(|e| e.to_string())?;
+    let tree = parser.parse(source, None).ok_or("the parser gave up")?;
+    if tree.root_node().has_error() {
+        return Err("it has a syntax error".to_string());
+    }
+    Ok(tree)
+}
+
+/// The parts of a conftest.py that decide which tests run (`queries/python/conftest.scm`):
+/// each pytest hook and collection setting at module level, as its name and its text, sorted.
+pub fn conftest_parts(source: &str) -> Result<Vec<(String, String)>, String> {
+    let tree = parse(source)?;
+    let query = CONFTEST.as_ref().map_err(|e| e.clone())?;
+    let mut parts: Vec<(String, String)> = matches(query, tree.root_node(), source)
+        .iter()
+        .filter_map(|m| {
+            let text = |node: &Node| source[node.byte_range()].to_string();
+            Some((text(m.get("name")?), text(m.get("part")?)))
+        })
+        .collect();
+    parts.sort();
+    Ok(parts)
+}
 
 /// pytest's default test files: `test_*.py` and `*_test.py`.
 pub fn is_test_file(path: &str) -> bool {
@@ -29,15 +63,8 @@ pub struct PyTest {
 /// function is never a test. Any syntax error is an `Err` (ADR 0001).
 /// shortcut: pytest's default test names only (custom `python_functions` aren't read), see brain/maps/blind-spots.md
 pub fn tests(source: &str) -> Result<Vec<PyTest>, String> {
-    let mut parser = Parser::new();
-    parser
-        .set_language(&tree_sitter_python::LANGUAGE.into())
-        .map_err(|e| e.to_string())?;
-    let tree = parser.parse(source, None).ok_or("the parser gave up")?;
+    let tree = parse(source)?;
     let root = tree.root_node();
-    if root.has_error() {
-        return Err("it has a syntax error".to_string());
-    }
     let query = TESTS.as_ref().map_err(|e| e.clone())?;
     let found = matches(query, root, source);
     let mut test_fns = HashSet::new();

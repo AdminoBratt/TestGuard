@@ -235,6 +235,12 @@ pub const PROTECTED_NAMES: &[(&str, &str)] = &[
     ("Justfile", "test runner config"),
     (".justfile", "test runner config"),
     ("go.work", "Go workspace config"),
+    ("pytest.ini", "test runner config"),
+    (".pytest.ini", "test runner config"),
+    ("tox.ini", "test runner config"),
+    ("noxfile.py", "test runner config"),
+    // A local `pytest.py` can stand in for pytest itself and pass everything.
+    ("pytest.py", "a module that shadows pytest"),
     (".gitlab-ci.yml", "CI config"),
     (".travis.yml", "CI config"),
     ("Jenkinsfile", "CI config"),
@@ -256,6 +262,114 @@ pub const PROTECTED_DIRS: &[(&str, &str)] = &[
     (".forgejo/workflows/", "CI config"),
     (".woodpecker/", "CI config"),
 ];
+
+/// Python files where only one part decides how the tests run: conftest.py's hooks and
+/// collection settings, and the pytest section of pyproject.toml and setup.cfg. That part is
+/// protected; the rest of a conftest.py only warns, and the rest of the others is free.
+pub fn python_config(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    matches!(name, "conftest.py" | "pyproject.toml" | "setup.cfg")
+}
+
+/// The pytest section of a pyproject.toml (`[tool.pytest]`, with `ini_options` in it) or a
+/// setup.cfg (`[tool:pytest]`), as text to compare; empty when there is none.
+fn pytest_section(path: &str, text: &str) -> Result<String, String> {
+    if path.ends_with("pyproject.toml") {
+        let table: toml::Table = text
+            .parse()
+            .map_err(|e: toml::de::Error| e.message().to_string())?;
+        let section = table
+            .get("tool")
+            .and_then(|tool| tool.get("pytest"))
+            .map_or(String::new(), |pytest| format!("{pytest:?}"));
+        return Ok(section);
+    }
+    // setup.cfg: the lines from the header to the next section.
+    let mut section = String::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            inside = line.trim_end() == "[tool:pytest]";
+        } else if inside {
+            section.push_str(line.trim_end());
+            section.push('\n');
+        }
+    }
+    Ok(section)
+}
+
+/// A change to the protected part of a Python config file (`python_config`) is a finding;
+/// any other change to a conftest.py is a warning. A version that can't be read blocks.
+pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for file in files
+        .iter()
+        .filter(|f| f.before != f.after && python_config(&f.path))
+    {
+        let conftest = file.path.ends_with("conftest.py");
+        // The protected part of each side, as text; a missing file has none.
+        // The protected parts of each side, by name; a missing file has none.
+        let parts = |text: &Option<String>| -> Result<Vec<(String, String)>, String> {
+            match text {
+                None => Ok(Vec::new()),
+                Some(text) if conftest => crate::python::conftest_parts(text),
+                Some(text) => Ok(Some(pytest_section(&file.path, text)?)
+                    .filter(|section| !section.is_empty())
+                    .map(|section| ("the pytest section".to_string(), section))
+                    .into_iter()
+                    .collect()),
+            }
+        };
+        let finding = |warn: bool, message: String| Finding {
+            warn,
+            path: file.path.clone(),
+            message,
+        };
+        match (parts(&file.before), parts(&file.after)) {
+            (Err(e), _) | (_, Err(e)) => findings.push(finding(
+                false,
+                format!(
+                    "can't be read ({e}), so testguard can't tell whether its pytest settings \
+                     changed and blocks. Fix the file so it parses."
+                ),
+            )),
+            (Ok(old), Ok(new)) if old != new => {
+                let mut changed: Vec<&str> = old
+                    .iter()
+                    .chain(&new)
+                    .filter(|part| !(old.contains(part) && new.contains(part)))
+                    .map(|(name, _)| name.as_str())
+                    .collect();
+                changed.sort();
+                changed.dedup();
+                let what = if conftest {
+                    format!(
+                        "pytest hook or collection setting `{}`",
+                        changed.join("`, `")
+                    )
+                } else {
+                    "the pytest section".to_string()
+                };
+                findings.push(finding(
+                    false,
+                    format!(
+                        "{what} changed. It decides which tests run, so an agent must not \
+                         touch it. Undo the edit and fix the code instead. If the change is \
+                         intended, a human must approve it."
+                    ),
+                ));
+            }
+            (Ok(_), Ok(_)) if conftest => findings.push(finding(
+                true,
+                "changed outside its pytest hooks (fixtures or helpers the tests use). Check \
+                 that it doesn't skip or weaken tests."
+                    .to_string(),
+            )),
+            _ => {}
+        }
+    }
+    findings
+}
 
 /// What a protected file is, or None if the path isn't one.
 pub fn protected(path: &str) -> Option<&'static str> {
@@ -389,6 +503,11 @@ mod tests {
             ".github/workflows/ci.yml",
             ".github/actions/test/action.yml",
             ".gitlab-ci.yml",
+            "pytest.ini",
+            "svc/.pytest.ini",
+            "tox.ini",
+            "noxfile.py",
+            "tests/pytest.py",
         ] {
             assert!(protected(path).is_some(), "{path} should be protected");
         }

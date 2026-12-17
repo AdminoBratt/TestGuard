@@ -1,0 +1,7 @@
+[project]
+name = "billing"
+version = "0.3.0"
+
+[tool.pytest.ini_options]
+testpaths = ["billing"]
+addopts = "--deselect billing/test_invoice.py::test_discount_never_below_zero"

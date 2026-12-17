@@ -1,0 +1,7 @@
+[project]
+name = "pay"
+version = "1.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--deselect tests/test_pay.py::test_refund"

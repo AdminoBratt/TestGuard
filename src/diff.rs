@@ -485,6 +485,9 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     {
         files.push(file?);
     }
+    for path in changed.keys().filter(|p| crate::rules::python_config(p)) {
+        files.push(load(path)?);
+    }
     for path in changed
         .keys()
         .filter(|p| protected(p).is_some() && !is_test_file(p))

@@ -1,0 +1,1 @@
+conftest.py: pytest hook or collection setting `pytest_collection_modifyitems` changed. It decides which tests run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.

@@ -58,6 +58,7 @@ pub fn is_go_mod(path: &str) -> bool {
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = rules::changed_protected_files(files);
     findings.extend(rules::changed_watched_files(files));
+    findings.extend(rules::changed_python_config(files));
     // The base version, so an agent's edit to the list can't silence anything before a human
     // has merged it (ADR 0015). A list that can't be read ignores nothing and blocks.
     let base_config = files
