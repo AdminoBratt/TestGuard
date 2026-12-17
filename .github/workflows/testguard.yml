@@ -12,7 +12,8 @@ jobs:
       # pull_request_target with the PR's head checked out is safe here only because nothing
       # from the PR runs: testguard reads its files as text, and the action builds from its own
       # folder (ADR 0021). Never add a step that builds or runs the PR's code.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Suppressed by Admino's choice (2026-12-17): the pattern above is deliberate and reviewed.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 nosemgrep: yaml.github-actions.security.pull-request-target-code-checkout.pull-request-target-code-checkout
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0

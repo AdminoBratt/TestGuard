@@ -66,7 +66,9 @@ label (every finding at once) or no approvals in CI.
   but that waits until there are releases.
 - Linux and macOS runners only: the steps are bash.
 - This repo runs the Action on its own PRs (`.github/workflows/testguard.yml`), pinned to a
-  merged commit of this repo; bumping the pin is a protected-file edit a human approves. Because `pull_request_target` runs the base branch's copy, the
+  merged commit of this repo; bumping the pin is a protected-file edit a human approves.
+  semgrep's `pull-request-target-code-checkout` rule flags its checkout of the PR head; Admino
+  chose (2026-12-17) to suppress that one rule on that one line, since nothing from the PR runs. Because `pull_request_target` runs the base branch's copy, the
   workflow does nothing on the PR that adds it; it starts on the next one.
 
 ## In an interview
