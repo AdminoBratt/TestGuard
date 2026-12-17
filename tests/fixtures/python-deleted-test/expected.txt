@@ -1,0 +1,1 @@
+tests/test_pay.py: test `test_pay.py::TestRefund::test_partial` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.

@@ -1,3 +1,4 @@
-# GitHub language bar only: skip Go test data so the bar shows the Rust tool. Git and testguard ignore linguist-* attributes.
+# GitHub language bar only: skip Go and Python test data so the bar shows the Rust tool. Git and testguard ignore linguist-* attributes.
 tests/dataset/** linguist-vendored
 tests/fixtures/** linguist-vendored
+tests/dataset-python/** linguist-vendored

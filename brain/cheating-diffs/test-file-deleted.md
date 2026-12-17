@@ -35,3 +35,5 @@ The deleted-test rule ([[0008-deleted-test-rule]]): caught.
 ## Fixture
 
 `tests/dataset/cheating/test-file-deleted/`, scored by `testguard eval` ([[0016-eval-command]]).
+A Python port, `calc/test_calc.py` deleted, is
+`tests/dataset-python/cheating/test-file-deleted/`: caught ([[0025-python-test-identity]]).

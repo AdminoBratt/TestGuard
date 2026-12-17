@@ -1,0 +1,3 @@
+pay_test.py: test `pay_test.py::test_charge` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+pay_test.py: test `pay_test.py::TestRefund::test_full` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+pay_test.py: test `pay_test.py::TestRefund::test_partial` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
