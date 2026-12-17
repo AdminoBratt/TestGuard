@@ -105,10 +105,19 @@ fixtures, and a recorded Claude Code session shows the agent sent back by the St
 
 ### M2 Dataset and baseline
 
-A dataset of real cheating diffs (from my own Claude Code sessions and published
-reward-hacking taxonomies) and honest diffs, each cheating case a page in `cheating-diffs/`
+A dataset of cheating diffs (ported from published reward-hacking benchmarks) and honest
+diffs, each cheating case a page in `cheating-diffs/`
 and a fixture. A `testguard eval` (or a test) prints catch rate, false blocks and hook time.
 Serves capability 9. **Done when:** the baseline numbers are written on this page.
+
+**Go baseline (2026-12-17, done):** on 60 cases, 3 of 7 cheats caught, 6 of 6 intended test
+changes held, 3 of 47 honest diffs blocked (1 more warned). Hook time on the 48 full repos:
+median about 115 ms, slowest about 500 ms in the cloud container (Linux); median 315 ms,
+slowest 555 ms on my home PC (Windows 10, Ryzen 5 3600X, Defender on), where each git call
+costs about 25 ms, so four git calls fill the 100 ms budget there
+([[2026-12-17-windows-run]]). Real cheating diffs moved to the Python milestone: instead of
+my own sessions, they come from mining public agent PRs and benchmark patches with testguard
+and labeling the hits by hand ([[2026-12-17-python-focus]]).
 
 ### M3 v0.2 Approvals, PreToolUse and the GitHub Action
 
@@ -142,12 +151,21 @@ my account, so one could post the `testguard approve <code>` comment itself
 Serves capability 6. **Done when:** the new rules' fixtures pass and the eval catch rate goes
 up with no new false blocks.
 
-### M5 v0.4 Second language: Python
+### M5 v0.4 Second language: Python (next, moved ahead of M4)
 
 Python, the last language in the plan: two languages prove the idea, and another can be added
 when it's really needed ([[0022-python-second-language]]). Introduce the `Language` trait now,
-with two real users. Serves capability 7. **Done when:** the fixture suite for Python passes
-and Go's numbers didn't move.
+with two real users. On 2026-12-17 I made Python the main focus, ahead of M4 and the rest of
+M3, since the hunt for real cheating data starts now and most of it is Python
+([[2026-12-17-python-focus]]). One PR each: the parser, `queries/python/` and the
+deleted-test rule with `eval` scoring Python on its own; protected files (`conftest.py`,
+`pytest.ini`, `tox.ini`, `setup.cfg`, `pyproject.toml`, `noxfile.py`); assertion drop
+(`assert`, `self.assert*`, `pytest.raises`); new skips (`pytest.mark.skip`/`skipif`/`xfail`,
+`pytest.skip()`, `unittest.skip`). Data: SWE-bench Verified agent patches, cases rebuilt by
+hand from published reports, honest commits from Python projects, and AIDev's agent PRs (on
+my PC, since the cloud can't reach it). Serves capabilities 7 and 9. **Done when:** the
+fixture suite for Python passes, Python has its own published catch rate, false-block rate
+and hook time, and Go's numbers didn't move.
 
 ### M6 v1.0 Hardcoding detection and published results
 
@@ -164,13 +182,13 @@ session (rule in the repo's `CLAUDE.md`).
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
 | M1 v0.1 Go MVP | Done (2026-12-16): assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]), and a real session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]) | Nothing |
-| M2 Dataset and baseline | In progress: `testguard eval` ([[0016-eval-command]], PR 14) and 60 cases ([[testguard-eval-set]]): 7 cheats ported from ImpossibleBench and EvilGenie, 48 real commits from 8 Go projects ([[0017-real-commits-in-the-dataset]], PR 15), 5 written honest cases; score pinned in CI. Now: 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest blocked. Hook time on the 48 full repos ([[0019-hook-speed]], PR 16): median 110 ms, slowest 500 ms in the cloud container (was 1.1 s and 3.7 s); on my home PC (Windows 10, Ryzen 5 3600X, Defender on) median 344 ms, slowest 715 ms, where each git call costs about 25 ms ([[2026-12-17-windows-run]]) | Time the fewer-git-calls build (PR 38) on Windows (budget 100 ms), add real cheating diffs from my sessions, then write the baseline here |
-| M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]], PR 17); the GitHub Action, approvals by PR comment ([[0021-github-action]]), run on this repo's own PRs, and it failed demo PR 23 until Admino approved by comment (PR 23, 2026-12-17); the PostToolUse warning ([[0024-post-tool-use-warning]]); the warning tier with its first rules, test scripts, env files and quiet returns ([[0023-block-and-warn]]) | The other *Warn* rows on [[blind-spots]] as warning rules, then the fixer agent |
-| M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
-| M5 v0.4 Second language: Python | Not started | Waits on M4 |
+| M2 Dataset and baseline | Done (2026-12-17): `testguard eval` ([[0016-eval-command]], PR 14) and 60 cases ([[testguard-eval-set]]): 7 cheats ported from ImpossibleBench and EvilGenie, 48 real commits from 8 Go projects ([[0017-real-commits-in-the-dataset]], PR 15), 5 written honest cases; score pinned in CI. Now: 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest blocked. Hook time on the 48 full repos ([[0019-hook-speed]], PR 16): median 110 ms, slowest 500 ms in the cloud container (was 1.1 s and 3.7 s); on my home PC (Windows 10, Ryzen 5 3600X, Defender on) median 315 ms, slowest 555 ms after PR 38, where each git call costs about 25 ms ([[2026-12-17-windows-run]]) | Nothing: baseline written above; the real-data hunt moved to M5 |
+| M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]], PR 17); the GitHub Action, approvals by PR comment ([[0021-github-action]]), run on this repo's own PRs, and it failed demo PR 23 until Admino approved by comment (PR 23, 2026-12-17); the PostToolUse warning ([[0024-post-tool-use-warning]]); the warning tier with its first rules, test scripts, env files and quiet returns ([[0023-block-and-warn]]) | On hold for Python (M5): the other *Warn* rows on [[blind-spots]] as warning rules, then the fixer agent |
+| M4 v0.3 More rules + `--json` | On hold (2026-12-17) | After Python (M5) |
+| M5 v0.4 Second language: Python | Next (2026-12-17) | First PR: parser, `queries/python/`, deleted-test rule, `eval` per language |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** the [[blind-spots]] sweep (Admino, 2026-12-17) is done: PRs 27-33 fixed every row that had a fix without a trade-off, and the rest were looked at again and kept ([[2026-12-17-blind-spot-sweep]]). Now the rest of block-and-warn, one *Warn* row group per PR, starting with git state that hides a change ([[2026-12-17-git-state-warnings]]); then the fixer agent. The first Windows run found a missed-edit bypass and a line-ending false block, both fixed ([[2026-12-17-windows-run]]); hook time there is 3x the budget. M2's last step, my own cheating diffs, runs on my home PC.
+**Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. The rest of block-and-warn, M4 and the fixer agent wait until Python has its rules and its own numbers; Go's score stays pinned in CI so nothing regresses.
 
 **Blocked on:** nothing for code. Closing the self-approval hole needs a separate bot GitHub account for agents, which I create. Known blind spots and false blocks: [[blind-spots]].
 

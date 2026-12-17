@@ -31,6 +31,11 @@ to."
 - Python is where many AI coding agents write tests (pytest), and it has a tree-sitter
   grammar, so it fits the same design ([[0003-tree-sitter-queries-in-scm]]).
 
+## Update 2026-12-17: Python moves up
+
+Admino made Python the main focus now, ahead of M4: the hunt for real cheating data starts
+now, and most public agent data is Python ([[2026-12-17-python-focus]]).
+
 ## Consequences
 
 - C# and TypeScript are out of the plan. Adding one later means new query files and fixtures,

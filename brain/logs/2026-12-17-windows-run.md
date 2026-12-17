@@ -47,7 +47,8 @@ container, whose `git` wrapper skews times ([[0019-hook-speed]]).
   one `git show` each, the filter and sparse settings from one `git config --get-regexp`, and
   untracked and skip-worktree files from one `ls-files -v`. Git processes per hook run:
   zap 24 to 8, chi 12 to 6, cobra 20 to 9. The cloud time doesn't move (median 113-129 ms
-  either way, since a Linux git call costs about 2 ms); the gain is on Windows.
+  either way, since a Linux git call costs about 2 ms); the gain is on Windows: median
+  433 ms to 315 ms, slowest 800 ms to 555 ms, with identical output on all 48 commits.
 
 - Windows check of PR 36 and PR 38 (PR 39): the eval matches Linux. Two CLI tests failed only
   on Windows. One test repo inherited `core.autocrlf=true`, so the test repos now set it to
@@ -65,7 +66,8 @@ container, whose `git` wrapper skews times ([[0019-hook-speed]]).
 
 ## Next steps
 
-- Time the fewer-git-calls build on the home PC and put the number on the roadmap.
+- Done: the PR 38 number is on the [[roadmap]] as part of the M2 baseline
+  ([[2026-12-17-python-focus]]).
 
 ## Connections
 

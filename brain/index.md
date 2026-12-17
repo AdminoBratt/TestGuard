@@ -50,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-17-python-focus]]: M2 closed, Python moved up, data from public agent work
 - [[2026-12-17-language-bar]]: why GitHub showed the repo as Go, and the fix
 - [[2026-12-17-windows-run]]: hook time on Windows, and two bugs it found
 - [[2026-12-17-git-state-warnings]]: `check` warns when git state hides a change

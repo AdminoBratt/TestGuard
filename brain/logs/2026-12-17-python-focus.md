@@ -1,0 +1,54 @@
+---
+title: 2026-12-17 Python focus
+type: log
+tags: [note, agent-safety, testing]
+date: 2026-12-17
+created: 2026-12-17
+updated: 2026-12-17
+status: seed
+---
+
+# 2026-12-17 Python focus
+
+## Goal
+
+Close M2 with the Go baseline, and reorder the plan after two decisions by Admino: real
+cheating data comes from public agent work instead of his own sessions, and Python becomes the
+main focus now instead of after M4.
+
+## What was done
+
+- Wrote the Go baseline on the [[roadmap]]: 3 of 7 cheats caught, 6 of 6 intended changes
+  held, 3 of 47 honest diffs blocked. Hook time median about 115 ms in the cloud and 315 ms
+  on the Windows home PC after PR 38 ([[2026-12-17-windows-run]]). M2 is done.
+- Moved M5 (Python) ahead of M4 and the rest of M3, and put those on hold.
+- Gave M5 a plan of four PRs and a data plan, and added "Python has its own numbers" to its
+  done-when.
+
+## Decisions (and why)
+
+- **Real cheating data from public sources, not my own sessions.** A search of public data
+  (2026-12-17) found no ready-made dataset of cheating diffs. Two studies put cheating at about
+  0.3% of agent PRs, so it is rare. The fastest route is to run testguard over real agent PRs
+  and benchmark patches and to label its hits by hand. The same run gives honest cases for the
+  false-block rate.
+- **Python first.** Most of that public data is Python: SWE-bench Verified agent patches,
+  AIDev's agent PRs, and the published cases (a commented-out assertion, `@unittest.skip` on
+  failing tests). Hunting data for Python while the rules exist only for Go would waste the
+  hunt. Go's score stays pinned in CI, so holding the Go work costs no regressions.
+- **Licenses:** CC-BY and MIT data can be cut into the dataset with credit in
+  `tests/dataset/SOURCES.md`. Share-alike data (TRACE, rh-bench) is only used as a local check
+  and is never copied into the repo.
+- **Windows speed:** not chased further for now. Four git calls fill the 100 ms budget on
+  Windows, and the catch rate matters more.
+
+## Open questions / next steps
+
+- PR 1 of M5: the Python parser, `queries/python/`, the deleted-test rule, and `eval`
+  scoring Python on its own.
+- AIDev is hosted where the cloud container can't reach, so that mining runs on the home PC.
+
+## Connections
+
+- [[0022-python-second-language]]: the language choice this moves forward
+- [[testguard-eval-set]]: the dataset that gets a Python half

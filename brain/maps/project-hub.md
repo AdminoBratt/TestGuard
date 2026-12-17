@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M2, the dataset and baseline. `testguard eval` (PR 14) scores 60 cases, 48 of them real commits from 8 Go projects (PR 15): 3 of 7 cheats caught, 6 of 6 intended test changes held, 3 of 47 honest diffs blocked. Hook time on the 48 full repos: median 110 ms, slowest 500 ms, down from 1.1 s and 3.7 s (PR 16). M3 started from the cloud while M2 waits on my home PC: `testguard approve` and the PreToolUse hook ([[0020-approvals]]), the GitHub Action ([[0021-github-action]]) and the PostToolUse warning ([[0024-post-tool-use-warning]]). M0 and M1 are done, with every known gap on [[blind-spots]]. Status checked 2026-12-17.
+**Current focus:** Python (M5), moved ahead of M4 and the rest of M3 on 2026-12-17 ([[2026-12-17-python-focus]]): the Python parser and rules, then a Python dataset mined from public agent PRs and benchmark patches. M2 is done; the Go baseline is 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest diffs blocked, and a hook median of about 115 ms on Linux and 315 ms on Windows. M0, M1 are done and M3's approvals, Action and first warnings are in; every known gap is on [[blind-spots]]. Status checked 2026-12-17.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,7 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: Python is the main focus now, ahead of M4; real cheating data comes from mining public agent PRs and benchmark patches, not my own sessions; M2 closed with the Go baseline ([[2026-12-17-python-focus]])
 - 2026-12-17: testguard compares file contents, not git's size-and-time shortcut, and reads CRLF as LF, after the Windows run found a bypass and a false block ([[2026-12-17-windows-run]])
 - 2026-12-17: The blind-spot sweep (PRs 27-33) fixed every row that had a fix with no trade-off; the rest were re-checked and kept, each with its reason in the log ([[2026-12-17-blind-spot-sweep]])
 - 2026-12-17: A bare `return` ending an `if` without an assertion, anywhere in a test outside
@@ -149,6 +150,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-17-python-focus]]: M2 closed, Python moved up, data from public agent work
 - [[2026-12-17-windows-run]]: hook time on Windows, and two bugs it found
 - [[2026-12-17-git-state-warnings]]: `check` warns when git state hides a change
 - [[2026-12-17-blind-spot-sweep]]: every blind spot and trade-off gone through again (PRs 27-33)
