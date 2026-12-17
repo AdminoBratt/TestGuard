@@ -26,7 +26,9 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   unconditional. A small evaluator in `parse.rs` (`constant`) reads literals and operators; any
   name makes it give up. The same evaluator lets `if 1 == 2 { m.Run() }` count as never
   running. Honest code never writes such a condition, so no trade-off. General condition
-  changes stay a trade-off row.
+  changes stay a trade-off row. The review added the `else` of a literal-false `if`, and made
+  the evaluator give up on ints with a leading 0 (octal, hex, binary), so `010 == 8` can't be
+  misread as false.
 
 ## Decisions (and why)
 

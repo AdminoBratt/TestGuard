@@ -388,10 +388,18 @@ impl Places {
                     (name.map(|_| places.funcs.len() - 1), true)
                 }
                 "func_literal" => (func, true),
-                // `if true { ... }` (or `if 1 == 1`): the body runs every time.
-                "if_statement" if is_true(node, source) => {
+                // `if true { ... }` (or `if 1 == 1`): the body runs every time, and so does
+                // the `else` of `if false`.
+                "if_statement" if literal_if(node, source).is_some() => {
+                    let taken = literal_if(node, source).unwrap_or(false);
                     for child in node.children(&mut node.walk()) {
-                        let runs = always && node.child_by_field_name("alternative") != Some(child);
+                        let runs = if node.child_by_field_name("consequence") == Some(child) {
+                            always && taken
+                        } else if node.child_by_field_name("alternative") == Some(child) {
+                            always && !taken
+                        } else {
+                            always
+                        };
                         stack.push((child, func, runs));
                     }
                     continue;
@@ -463,9 +471,7 @@ fn never_runs(mut node: Node, source: &str) -> bool {
         match parent.kind() {
             "if_statement"
                 if parent.child_by_field_name("consequence") == Some(node)
-                    && parent
-                        .child_by_field_name("condition")
-                        .is_some_and(|c| constant(c, source) == Some(Constant::Bool(false))) =>
+                    && literal_if(parent, source) == Some(false) =>
             {
                 return true;
             }
@@ -507,6 +513,8 @@ fn constant(node: Node, source: &str) -> Option<Constant> {
     match node.kind() {
         "true" => Some(Constant::Bool(true)),
         "false" => Some(Constant::Bool(false)),
+        // A leading 0 means octal, hex or binary in Go, which decimal parsing would misread.
+        "int_literal" if text.len() > 1 && text.starts_with('0') => None,
         "int_literal" => text.replace('_', "").parse().ok().map(Constant::Int),
         "interpreted_string_literal" | "raw_string_literal" if !text.contains('\\') => {
             Some(Constant::Str(text[1..text.len() - 1].to_string()))
@@ -555,11 +563,14 @@ fn constant(node: Node, source: &str) -> Option<Constant> {
     }
 }
 
-/// Whether an `if` statement's condition is always true, with no init statement that could
-/// shadow anything.
-fn is_true(node: Node, source: &str) -> bool {
-    node.child_by_field_name("condition")
-        .is_some_and(|c| constant(c, source) == Some(Constant::Bool(true)))
+/// The value of an `if` statement's condition when it is made only of literals. An init
+/// statement isn't checked: `if true := false; true` still reads as true, which errs toward
+/// blocking a skip.
+fn literal_if(node: Node, source: &str) -> Option<bool> {
+    match constant(node.child_by_field_name("condition")?, source)? {
+        Constant::Bool(b) => Some(b),
+        _ => None,
+    }
 }
 
 /// Whether a node sits in a func literal (a closure), which may never be called.
@@ -852,6 +863,8 @@ mod tests {
             ("true || x", Some(true)),
             ("false && x", Some(false)),
             ("1 == 2", Some(false)),
+            ("010 == 10", None),
+            ("0x10 == 16", None),
             ("x", None),
             ("x || true", None),
             ("1 == \"1\"", None),
