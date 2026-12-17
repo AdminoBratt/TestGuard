@@ -65,10 +65,18 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     // `git update-index --assume-unchanged` or `--skip-worktree` makes `git diff` trust the
     // index for a file and miss its edits. ls-files -v tags skip-worktree `S` (`s` with both
     // flags) and assume-unchanged with another lowercase letter. A flagged file on disk is
-    // read as changed; one gone from disk is deleted, unless it's skip-worktree, which sparse
-    // checkouts leave off disk on purpose.
-    // shortcut: a skip-worktree file deleted from disk isn't seen, see brain/maps/blind-spots.md
+    // read as changed; one gone from disk is deleted, unless it's skip-worktree in a sparse
+    // checkout, which leaves such files off disk on purpose.
+    // shortcut: in a sparse checkout, a skip-worktree file deleted from disk isn't seen, see brain/maps/blind-spots.md
     let index = git(root, &["ls-files", "-v", "-z"])?;
+    // `git config` exits 1 when the key is unset, which means no sparse checkout.
+    let sparse = Command::new("git")
+        .current_dir(root)
+        .args(["config", "--bool", "core.sparseCheckout"])
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?
+        .stdout
+        .starts_with(b"true");
     for entry in index.split('\0').filter(|e| !e.is_empty()) {
         let Some((tag, path)) = entry.split_once(' ') else {
             return Err(format!(
@@ -81,7 +89,7 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
             continue;
         }
         let on_disk = root.join(path).is_file();
-        if !on_disk && skip_worktree {
+        if !on_disk && skip_worktree && sparse {
             continue;
         }
         let in_base = !git(root, &["ls-tree", "-z", merge_base, "--", path])?.is_empty();
