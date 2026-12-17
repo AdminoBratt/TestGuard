@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [dataset catalog, training data, eval data]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-17
 status: seed
 ---
 
@@ -35,12 +35,14 @@ Verdicts:
 
 ## The catalog
 
-None yet. Each row links to a card in `sources/datasets/`.
+Each row links to a card in `sources/datasets/`.
 
 | Dataset | What it is | Licence | Verdict | Use |
 | --- | --- | --- | --- | --- |
+| [[testguard-eval-set]] | Labelled cheating and honest Go diffs for `testguard eval` | MIT OR Apache-2.0 | eval | M2 baseline |
 
 ## Where the raw data goes
 
 Raw files live in the project's data folder, which is gitignored, so data never goes to
-GitHub; only the cards do.
+GitHub; only the cards do. The exception is [[testguard-eval-set]]: its cases are small Go
+files written for this repo, so they live in `tests/dataset/`.

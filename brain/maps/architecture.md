@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [architecture, system design]
 created: 2026-12-14
-updated: 2026-12-16
+updated: 2026-12-17
 status: seed
 ---
 
@@ -30,7 +30,7 @@ station does one job, and only the first and last stations touch the outside wor
 flowchart LR
   agent([Claude Code hook<br/>or CI]) -->|CLI args, CLAUDE_PROJECT_DIR| main
   subgraph edges [I/O at the edges]
-    main["main<br/>check, hook stop (approve planned)"]
+    main["main<br/>check, hook stop, eval (approve planned)"]
     diff["diff<br/>shells out to git"]
     approve["approve<br/>store outside the repo"]
     render["render<br/>stderr + exit 2, text + exit 1, --json"]
@@ -53,13 +53,14 @@ flowchart LR
 | --- | --- | --- | --- |
 | Second brain | `brain/`, `CLAUDE.md`, `.claude/commands/` | Knowledge and project memory, so every Claude session starts with the full picture | Claude sessions, me in Obsidian |
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
-| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]). `approve` is planned | `lib`, `diff` |
+| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]). `eval <dir>` prints the dataset's scores. `approve` is planned | `lib`, `diff`, `eval` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
 | Diff | `src/diff.rs` | Runs `git` (with `core.fsmonitor` off) for the merge base, changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
 | Parse | `src/parse.rs` | Parses a Go file with tree-sitter (queries compiled once per run) and lists its tests with their assertion and skip counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`) | parse |
 | Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]) | lib, diff |
+| Eval | `src/eval.rs`, `tests/dataset/{cheating,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list | git, `diff`, lib |
 | Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
 | JSON render (planned) | `src/render.rs` | `--json`. The hook's stderr + exit 2 lives in `main` today | stdout |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
@@ -113,8 +114,18 @@ Today, `testguard check [<base>]` (default `main`):
    back to work with that text. Any error exits 2 too. No findings: exit 0.
 4. Planned: `approve` drops findings a human approved before step 3.
 
+`testguard eval <dir>`, the scoring run ([[0016-eval-command]]):
+
+1. For each case in `<dir>/cheating/` and `<dir>/honest/`, `eval` makes a git repo in the temp
+   folder, commits `before/` on `main` and leaves `after/` uncommitted, like an agent's edits.
+2. It moves into that repo and times `diff` and `check`, exactly the hook's steps 1 to 4. A
+   finding or an error counts as blocked.
+3. It prints each case's verdict and time, then the catch rate, the false-block rate and the
+   median and slowest time, and deletes the scratch repos.
+
 ## Logs
 
+- [[2026-12-17-eval-command]]: `testguard eval` and the first dataset
 - [[2026-12-16-ignore-list]]: the `testguard.toml` ignore list
 - [[2026-12-16-stop-hook]]: `testguard hook stop` and the README hook config
 - [[2026-12-16-protected-file-rule]]: fourth rule, protected files

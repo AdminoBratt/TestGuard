@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [north star, vision, end product]
 created: 2026-12-14
-updated: 2026-12-16
+updated: 2026-12-17
 status: seed
 ---
 
@@ -58,7 +58,7 @@ Milestone numbers are from the [[roadmap]]. "Today" means what the repo already 
 | 6 | **Catch subtler cheats**: snapshots, golden files, changed expected values, `--json` | Fixtures for each, plus the eval set | No | M4 | Mid term |
 | 7 | **A second language** | The same fixture suite passes for language 2 | No | M5 | Long term |
 | 8 | **Hardcoding detection**: source branches that match literals from tests | Fixtures plus the eval set | No | M6 | Long term |
-| 9 | **Measured proof**: 100% of the cheating set caught, 0 honest diffs blocked, Stop hook under 100 ms on a medium repo | `testguard eval` prints the numbers and the README publishes them | No | M2 (baseline), M6 (published) | Near to long term |
+| 9 | **Measured proof**: 100% of the cheating set caught, 0 honest diffs blocked, Stop hook under 100 ms on a medium repo | `testguard eval` prints the numbers and the README publishes them | Partly: `testguard eval` prints them over a first 12-case dataset ([[0016-eval-command]]); no baseline yet | M2 (baseline), M6 (published) | Near to long term |
 
 ## Design rules that follow from the vision
 

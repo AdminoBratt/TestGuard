@@ -47,7 +47,8 @@ Read this first in every session. It is the shortcut to the full picture.
   `/brain-*` commands:
   - a new ADR in `brain/decisions/` for each architecture choice, including why a Rust
     construct was chosen, with an "In an interview" section;
-  - a page in `brain/cheating-diffs/` for each real cheating case, plus its fixture.
+  - a page in `brain/cheating-diffs/` for each real cheating case, plus its case folder in
+    `tests/dataset/cheating/` (scored by `testguard eval`, ADR 0016).
 - `brain/private/` and `brain/.obsidian/` never go to git.
 
 ## How Admino likes to work
@@ -145,4 +146,5 @@ cargo test                       # the Rust crate and the fixture suite
 cargo clippy --all-targets -- -D warnings
 python -m pytest -q              # tests (includes the brain checker and the leftovers check)
 python scripts/check_brain.py    # check brain/ against its conventions
+cargo run --release -- eval tests/dataset   # score testguard on the eval dataset
 ```
