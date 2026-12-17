@@ -27,8 +27,9 @@ are in [[CONVENTIONS]]; read them before adding anything.
   [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]],
   [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]], [[0009-assertion-drop-rule]], [[0010-tests-per-build]],
   [[0011-new-skip-rule]], [[0012-follow-helpers-across-the-module]], [[0013-protected-file-rule]],
-  [[0014-stop-hook]]
-- Real cases of agents weakening tests in `cheating-diffs/`: none yet. Each becomes a fixture.
+  [[0014-stop-hook]], [[0015-ignore-list]], [[0016-eval-command]], [[0017-real-commits-in-the-dataset]],
+  [[0018-vendored-go-grammar]], [[0019-hook-speed]], [[0020-approvals]]
+- Real cases of agents weakening tests in `cheating-diffs/`: seven, ported from published research; each has a case in `tests/dataset/cheating/`.
 
 ## Maps by domain
 
@@ -48,6 +49,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-17-approvals]]: M3, `testguard approve` and the PreToolUse hook
 - [[2026-12-17-hook-speed]]: M2, the hook ten times faster on full repos
 - [[2026-12-17-real-commits-dataset]]: M2, 48 real commits in the dataset and the false blocks they found
 - [[2026-12-17-eval-command]]: M2, `testguard eval` and the first dataset

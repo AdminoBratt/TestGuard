@@ -1,7 +1,11 @@
 use std::process::ExitCode;
 
+use testguard::approvals;
+
 const USAGE: &str = "usage: testguard check [<base-branch>]       print findings, exit 1 if any
        testguard hook stop [<base-branch>]   Claude Code Stop hook: findings on stderr, exit 2
+       testguard hook pre-tool-use           Claude Code PreToolUse hook: exit 2 if the agent tries to approve
+       testguard approve [<base-branch>]     a human, in a terminal, approves the current findings
        testguard eval <dataset-dir>          score testguard on <dir>/cheating, intended and honest
 (the base branch defaults to main)";
 
@@ -16,6 +20,9 @@ fn main() -> ExitCode {
         ["check", base] => (false, *base),
         ["hook", "stop"] => (true, "main"),
         ["hook", "stop", base] => (true, *base),
+        ["hook", "pre-tool-use"] => return pre_tool_use(),
+        ["approve"] => return approve("main"),
+        ["approve", base] => return approve(base),
         ["eval", dir] => return eval(dir),
         _ => {
             eprintln!("{USAGE}");
@@ -33,14 +40,15 @@ fn main() -> ExitCode {
     }
 
     std::thread::spawn(testguard::prepare);
-    match testguard::diff::changed_files(base) {
-        Ok(files) => {
-            let findings = testguard::check(&files);
+    match testguard::diff::changed_files(base).and_then(|files| unapproved(&files)) {
+        Ok(findings) => {
             if findings.is_empty() {
                 ExitCode::SUCCESS
             } else if hook {
                 eprint!(
-                    "testguard: you can't stop yet, because these changes weaken the tests:\n{}",
+                    "testguard: you can't stop yet, because these changes weaken the tests:\n{}\
+                     Undo them. If a human meant one, they approve it with `testguard approve`; \
+                     you can't.\n",
                     testguard::render(&findings)
                 );
                 block(hook)
@@ -63,6 +71,87 @@ fn block(hook: bool) -> ExitCode {
         println!("testguard blocked stopping; the reasons are on stderr.");
     }
     ExitCode::from(2)
+}
+
+/// The findings no human has approved for this exact diff (ADR 0020).
+fn unapproved(files: &[testguard::ChangedFile]) -> Result<Vec<testguard::Finding>, String> {
+    let findings = testguard::check(files);
+    if findings.is_empty() {
+        return Ok(findings);
+    }
+    let approved = approvals::load(&approvals::store()?)?;
+    let keys = approvals::keys(&findings, files)?;
+    Ok(findings
+        .into_iter()
+        .zip(keys)
+        .filter(|(_, key)| !approved.contains(key))
+        .map(|(f, _)| f)
+        .collect())
+}
+
+/// Blocks a tool call that runs `testguard approve` or touches the approvals (exit 2, the
+/// reason on stderr). Input it can't read blocks too.
+fn pre_tool_use() -> ExitCode {
+    let mut input = String::new();
+    let read = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)
+        .map_err(|e| e.to_string())
+        .and_then(|_| approvals::tries_to_approve(&input));
+    match read {
+        Ok(false) => ExitCode::SUCCESS,
+        Ok(true) => {
+            eprintln!(
+                "testguard: only a human approves findings, in their own terminal. Ask them."
+            );
+            ExitCode::from(2)
+        }
+        Err(e) => {
+            eprintln!("testguard: can't read the hook input ({e}), so it blocks.");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Lists the findings and stores them as approved once a human types "yes". Only from a
+/// terminal: the agent's shell has none, and the PreToolUse hook stops it trying.
+fn approve(base: &str) -> ExitCode {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() {
+        eprintln!("testguard approve: run it yourself, in a terminal. An agent can't approve.");
+        return ExitCode::from(2);
+    }
+    let result = testguard::diff::changed_files(base).and_then(|files| {
+        let findings = unapproved(&files)?;
+        if findings.is_empty() {
+            println!("Nothing to approve.");
+            return Ok(());
+        }
+        print!(
+            "{}\nApprove these {} findings for exactly this diff? Any later edit blocks again. \
+             Type yes: ",
+            testguard::render(&findings),
+            findings.len()
+        );
+        std::io::Write::flush(&mut std::io::stdout()).map_err(|e| e.to_string())?;
+        let mut answer = String::new();
+        std::io::stdin()
+            .read_line(&mut answer)
+            .map_err(|e| e.to_string())?;
+        if answer.trim() != "yes" {
+            println!("Not approved.");
+            return Ok(());
+        }
+        let keys = approvals::keys(&findings, &files)?;
+        approvals::add(&approvals::store()?, &keys)?;
+        println!("Approved.");
+        Ok(())
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("testguard approve: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 /// Prints the dataset's scores; exit 0 if it ran, 2 if it couldn't.

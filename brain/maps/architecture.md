@@ -30,7 +30,7 @@ station does one job, and only the first and last stations touch the outside wor
 flowchart LR
   agent([Claude Code hook<br/>or CI]) -->|CLI args, CLAUDE_PROJECT_DIR| main
   subgraph edges [I/O at the edges]
-    main["main<br/>check, hook stop, eval (approve planned)"]
+    main["main<br/>check, hook stop, hook pre-tool-use, approve, eval"]
     diff["diff<br/>shells out to git"]
     approve["approve<br/>store outside the repo"]
     render["render<br/>stderr + exit 2, text + exit 1, --json"]
@@ -53,7 +53,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Second brain | `brain/`, `CLAUDE.md`, `.claude/commands/` | Knowledge and project memory, so every Claude session starts with the full picture | Claude sessions, me in Obsidian |
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
-| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]). `eval <dir>` prints the dataset's scores. `approve` is planned | `lib`, `diff`, `eval` |
+| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
 | Diff | `src/diff.rs` | Runs `git` (with `core.fsmonitor` off) for the merge base, changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
@@ -64,7 +64,7 @@ flowchart LR
 | Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
 | Dataset cutter | `scripts/dataset_case.py` | Cuts a commit of a cloned Go repo into a case: its changed files and trimmed `go.mod` files. Run by hand, never by testguard ([[0017-real-commits-in-the-dataset]]) | git, `tests/dataset/` |
 | Vendored Go grammar | `vendor/tree-sitter-go/` | tree-sitter-go 0.25.0 with a two-line Go 1.26 `new(value)` patch and the parser regenerated from it; a path dependency of the crate ([[0018-vendored-go-grammar]]) | parse |
-| Approve (planned) | `src/approve.rs` | Stores and filters human approvals, keyed by a hash of the finding, outside the repo | the user's data dir |
+| Approvals | `src/approvals.rs` | Human approvals in `approvals.txt` in the user's data folder, outside the repo; each key is git's hash of a finding plus the whole diff, so any later edit blocks again ([[0020-approvals]]) | git (`hash-object`), the user's data dir |
 | JSON render (planned) | `src/render.rs` | `--json`. The hook's stderr + exit 2 lives in `main` today | stdout |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
 | Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
@@ -73,8 +73,10 @@ flowchart LR
 ## Boundaries that matter
 
 - **The agent can't approve its own changes.** Approvals live outside the repo, keyed by a
-  hash of the exact finding, and the PreToolUse hook blocks `testguard approve` from the
-  agent ([[0002-approvals-outside-the-repo]]).
+  hash of the exact finding and diff. `approve` runs only in a terminal (the agent's shell has
+  none) and the PreToolUse hook blocks `testguard approve` from the agent
+  ([[0002-approvals-outside-the-repo]], [[0020-approvals]]). Both are speed bumps: an agent
+  running as the same OS user can forge a key into the store, so CI is the wall.
 - **The guard's own config is protected.** Edits to `.claude/settings*.json`, `testguard.toml`,
   test-runner config and `.github/workflows/` are findings, so the agent can't switch the guard off.
 - **The agent can't mute findings.** The ignore list is read from the merge base, so an
@@ -116,7 +118,14 @@ Today, `testguard check [<base>]` (default `main`):
 2. Steps 1 to 4 above run unchanged.
 3. Findings go to stderr under one header line and the exit code is 2, which sends the agent
    back to work with that text. Any error exits 2 too. No findings: exit 0.
-4. Planned: `approve` drops findings a human approved before step 3.
+4. Before step 3, `main` drops findings a human approved for this exact diff
+   ([[0020-approvals]]); a store it can't read blocks. `check` does the same.
+
+`testguard approve [<base>]`, run by a human in a terminal: steps 1 to 4, then it lists the
+unapproved findings, asks for `yes`, and appends their keys to the store.
+`testguard hook pre-tool-use` reads the Bash call's JSON from stdin and exits 2 if its
+`tool_input` names
+`testguard` and `approve`, or `approvals.txt`.
 
 `testguard eval <dir>`, the scoring run ([[0016-eval-command]]):
 

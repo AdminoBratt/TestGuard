@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+pub mod approvals;
 mod config;
 pub mod diff;
 pub mod eval;

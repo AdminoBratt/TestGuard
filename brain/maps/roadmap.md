@@ -144,12 +144,12 @@ session (rule in the repo's `CLAUDE.md`).
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
 | M1 v0.1 Go MVP | Done (2026-12-16): assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]), and a real session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]) | Nothing |
 | M2 Dataset and baseline | In progress: `testguard eval` ([[0016-eval-command]], PR 14) and 60 cases ([[testguard-eval-set]]): 7 cheats ported from ImpossibleBench and EvilGenie, 48 real commits from 8 Go projects ([[0017-real-commits-in-the-dataset]], PR 15), 5 written honest cases; score pinned in CI. Now: 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest blocked. Hook time on the 48 full repos ([[0019-hook-speed]], PR 16): median 110 ms, slowest 500 ms in the cloud container (was 1.1 s and 3.7 s) | Time it on a plain machine (`scripts/hook_time.py`), add real cheating diffs from my sessions, then write the baseline here |
-| M3 v0.2 Approvals + Action | Not started | Waits on M2 |
+| M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]]) | The GitHub Action and how CI accepts an approval, then the PostToolUse warning |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M2: real cheating diffs and the baseline; hook time is near budget ([[2026-12-17-hook-speed]]).
+**Current focus:** M3 from the cloud: approvals done ([[2026-12-17-approvals]]), the GitHub Action next. M2's last steps (plain-machine timing, my own cheating diffs) wait until I'm at my home PC.
 
 **Blocked on:** nothing. Known blind spots and false blocks: [[blind-spots]].
 

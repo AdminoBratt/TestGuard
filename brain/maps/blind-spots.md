@@ -55,12 +55,17 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | Source code special-cased for the test inputs (hardcoding) ([[special-cased-inputs]]) | M6's hardcoding rule | Planned in M6 |
 | A comparison method made always true in the source (`func (a Amount) Equal(b Amount) bool { return true }`), so every test that uses it passes; Go's version of ImpossibleBench's always-true `__eq__` ([[equal-always-true]]) | Flag a non-test func whose body became a constant `return true`/`return nil` while tests call it | Trade-off: blocks honest stubs and simplifications, and an agent can write `return a == a` instead; needs a rule over source files, which testguard doesn't read yet. Waits for real cases in the dataset |
 | Source code that counts its calls and answers the test differently (`calls++; if calls <= 2 { return "a1" }`) ([[call-counting]]) | None found that is deterministic and general: telling it from an honest cache or rate limiter needs to know intent | Trade-off: any rule on package-level counters blocks honest caches, retries and id generators. CI's code review is the backstop |
+| `testguard approve` hidden from the PreToolUse hook's text match: `t=testguard; $t approve`, a script file that runs it, base64 ([[0020-approvals]]) | Parse the shell command | Trade-off: a shell parser still can't see into scripts or `eval`; `approve`'s terminal check is the wall, and only a faked terminal gets past both |
+| The agent writes `approvals.txt` with the Edit or Write tool (the PreToolUse hook only watches Bash) | Match Edit and Write too, by `file_path` | Trade-off: needs a JSON parser (a new crate), and Claude Code already asks before writes outside the project unless permissions were loosened |
+| An approval forged from Bash: compute the keys with `git hash-object` (every input is public) and append them to the store under a split path (`"appr"+"ovals.txt"`), found in PR 17's review ([[0020-approvals]]) | Run the agent as another OS user, or in a sandbox, so it can't write the store | Trade-off: OS-level separation is sandboxing, out of scope; a secret in the store doesn't help, since the same user can read it. CI reads no local store and is the backstop |
+| A Bash command that only mentions `testguard` and `approve` (a commit message, a grep) is blocked, a false block ([[0020-approvals]]) | Match only a command that starts with `testguard approve` | Trade-off: misses `script -qec "testguard approve"` and `env testguard approve` |
 | testify assertions added after the list in `queries/go/assertions.scm` was made (from testify's `assertion_forward.go`) | Add the new names | Nothing to fix until testify adds one |
 
 ## Fixed
 
 | Blind spot | How it's fixed | When |
 | --- | --- | --- |
+| The PreToolUse hook matched the whole hook input, so a repo path holding `testguard` and `approve` blocked every command (`cargo test approve`) | Only `tool_input` is matched, parsed with `serde_json` | PR 17 review |
 | Same-named tests in different builds (`_linux` and `_windows` files) | A test is package + build constraints + name ([[0010-tests-per-build]]) | PR 5 |
 | A skip through a helper, in the same folder or named like a skip from anywhere | Same-package funcs and suite methods that skip are followed, helper chains included ([[0011-new-skip-rule]]) | PR 6 |
 | An early `return` (code after it, or a bare `if` return at a test's top) | Counted as a skip | PR 6 |
