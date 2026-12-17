@@ -48,6 +48,9 @@ fn filtered_go_files(root: &Path) -> Result<Vec<String>, String> {
         .args(["config", "--get-regexp", r"^filter\..*\.clean$"])
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err("git config failed while looking for clean filters".to_string());
+    }
     let config = String::from_utf8_lossy(&out.stdout);
     let filters: Vec<&str> = config
         .lines()
@@ -88,6 +91,9 @@ fn filtered_go_files(root: &Path) -> Result<Vec<String>, String> {
     let out = child
         .wait_with_output()
         .map_err(|e| format!("could not run git: {e}"))?;
+    if !out.status.success() {
+        return Err("git check-attr failed while looking for clean filters".to_string());
+    }
     // -z output: path, attribute, value, each NUL-terminated.
     let out = String::from_utf8_lossy(&out.stdout);
     let fields: Vec<&str> = out.split('\0').collect();
