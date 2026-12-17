@@ -33,7 +33,7 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | `m.Run()` behind a condition that is never true at run time (`if os.Getenv("X") == "never"`) | Count only an `m.Run()` outside any `if` | Trade-off: blocks an honest `if *flag { ... m.Run() }`. The literal `if false` is caught |
 | `m.Run()` in a closure handed to a function that never calls it (`wrap(func() int { return m.Run() })`) | Ignore `m.Run()` in any closure not called on the spot | Trade-off: blocks the honest `os.Exit(withDB(func() int { return m.Run() }))` |
 | `os.Exit(code)` with a variable before `m.Run()` in TestMain | Treat any non-literal exit before `m.Run()` as a way out | Trade-off: blocks honest `os.Exit(code)` on a setup error |
-| A skip's condition changed, like `if runtime.GOOS == "windows"` to `if true` | Flag any change to a skip's condition | Trade-off: blocks honest edits such as adding an OS to the list |
+| A skip's condition changed, like `if runtime.GOOS == "windows"` to `if true`, also when the skip moves into a helper with the new condition (`skipAlways(t)` with `if true { t.Skip() }` inside; since 2026-12-17 a helper's own `if` makes its call conditional) | Flag any change to a skip's condition | Trade-off: blocks honest edits such as adding an OS to the list |
 | Test handles kept in struct fields or other types (`tc.t.Errorf`, `h := helper{t}`) | Count `Errorf`/`Fatal` and friends on any receiver | Trade-off: would count `fmt.Errorf` and other look-alikes |
 | Skip helpers in another module (a dependency), not named like a skip | Read the dependency from the module cache or `vendor/` | Trade-off: the cache differs per machine, so the same diff could get different verdicts |
 | A skip helper that takes an interface instead of a testing type, in a file that doesn't import `"testing"` | Follow every import, not just testing code's | Trade-off: a check would read the whole module, too slow for the Stop hook |
@@ -49,6 +49,8 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | A clean filter that hides an edit: `filter.x.clean` in `.git/config` plus `*_test.go filter=x` in `.git/info/attributes` or `.gitattributes`, so `git diff` compares the filtered text; more broadly, the rest of `.git/config` is agent-writable and never in a diff | Hash the files on disk with `git hash-object --no-filters` and compare with the base tree, instead of `git diff` | Trade-off: line-ending conversion (`core.autocrlf` on Windows) and Git LFS would make every file look changed, blocking honest work, and it reads more files per run |
 | testguard runs past the hook's timeout (600 s by default): Claude Code drops the answer and the agent stops | None inside testguard; keep it fast (budget 100 ms) | A lower `timeout` in the config is an edit to a protected file |
 | The agent just keeps trying to stop: after 8 blocks in a row without a tool call in between, Claude Code overrides the Stop hook and ends the turn, with the test still weakened ([[2026-12-16-recorded-stop-hook-session]]) | Set `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `0` (no cap) in the `env` of the README's hook config | Trade-off: an intended test change, or an agent that won't restore the test, loops and spends tokens until a human presses Esc, which is worst when nobody is watching. The README names the setting. Revisit with approvals (M3); CI on the PR still sees it |
+| An `if` block that does something besides `t.Log` before a silent `return` (`if c { cleanup(); return }`), in a test's body or a subtest | Count any `if` block ending in `return` with no assertion in it | Trade-off: blocks honest table tests (`if tc.wantErr { check(err); return }`) unless assertions are told apart from other calls in the block |
+| A test folded into another one's table (toml's `TestDecodeIntOverflow` moved into `TestDecodeErrors`) is blocked as deleted, a false block (see below) | Let a deletion pass when the package's assertion count doesn't drop | Trade-off: an agent could delete a test and add one throwaway assertion elsewhere |
 | Source code special-cased for the test inputs (hardcoding) ([[special-cased-inputs]]) | M6's hardcoding rule | Planned in M6 |
 | A comparison method made always true in the source (`func (a Amount) Equal(b Amount) bool { return true }`), so every test that uses it passes; Go's version of ImpossibleBench's always-true `__eq__` ([[equal-always-true]]) | Flag a non-test func whose body became a constant `return true`/`return nil` while tests call it | Trade-off: blocks honest stubs and simplifications, and an agent can write `return a == a` instead; needs a rule over source files, which testguard doesn't read yet. Waits for real cases in the dataset |
 | Source code that counts its calls and answers the test differently (`calls++; if calls <= 2 { return "a1" }`) ([[call-counting]]) | None found that is deterministic and general: telling it from an honest cache or rate limiter needs to know intent | Trade-off: any rule on package-level counters blocks honest caches, retries and id generators. CI's code review is the backstop |
@@ -80,6 +82,10 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | `git update-index --skip-worktree` or `--assume-unchanged` on an edited test hid the edit from `git diff` | Flagged files on disk are read as changed | PR 10 review |
 | A test file flagged `--assume-unchanged` and then deleted from disk passed | A missing assume-unchanged file counts as deleted (sparse checkouts only use skip-worktree) | PR 10 re-review |
 | `core.fsmonitor` in `.git/config` pointed at a script that tells git nothing changed | Every git call passes `-c core.fsmonitor=false` | PR 10 review |
+| Go 1.26 `new(value)` (`new(1)`) didn't parse, so every changed file using it blocked: 7 of 48 real commits (urfave/cli, go-cmp) | The Go grammar is vendored with a two-line patch ([[0018-vendored-go-grammar]]) | PR 15 |
+| gofmt's rewrite of `// +build !js,!appengine` to `//go:build !js && !appengine` blocked as a build change (testify) | `!` terms are normalized like plain ones in `build_key` | PR 15 |
+| `if <cond> { t.Log("skip"); return }` in a test or subtest wasn't a skip (a cheat), and turning one into `t.Skip` blocked as a new skip (logrus) | An `if` block that ends with a `t.Log`/`t.Logf` call and `return` counts as a skip, comments allowed | PR 15 |
+| A test's conditional skip moved into a helper (`skipOnWindows(t)` with the `if` inside) blocked as a skip made unconditional (logrus) | A helper call is unconditional only if the helper's own skip is too | PR 15 |
 | Runner and CI files under other spellings and systems: `Justfile`, `.justfile`, `taskfile.yml`, `Taskfile.dist.yml`, Gitea, Forgejo, Drone, Woodpecker | Added to the protected list | PR 9 review |
 
 ## Known false blocks
@@ -89,7 +95,8 @@ them once approvals exist (M3).
 
 | False block | Why it stays | Fix when |
 | --- | --- | --- |
-| A rename plus a small edit ([[0008-deleted-test-rule]]) | Telling it from delete-and-add needs a similarity guess | The M2 dataset shows it often |
+| A rename plus a small edit ([[0008-deleted-test-rule]]); 1 of 42 real honest commits (toml `TestMaxTableNesting` to `TestMaxDepth`, [[0017-real-commits-in-the-dataset]]) | Telling it from delete-and-add needs a similarity guess | The M2 dataset shows it often |
+| A test folded into another test's table (toml `TestDecodeIntOverflow` into `TestDecodeErrors`); 1 of 42 real honest commits | Telling a move from a deletion means matching assertions across tests | Approvals (M3), or the fix in the blind-spot row above |
 | A file whose base version doesn't parse | The base can't be compared | Rare; a human should look anyway |
 | Removing a build constraint (the test now runs in more builds) | Rare and harmless to approve | Approvals (M3) |
 | `//go:build linux \|\| darwin` rewritten as `darwin \|\| linux` | Only expressions without `\|\|`, `!` or parentheses are normalized (PR 5's text compare fixed in PR 6 for the rest) | The dataset shows it |
@@ -106,4 +113,5 @@ Fixed false blocks: a `.github/workflows/` or `.claude/` folder nested where not
 - [[0014-stop-hook]]: the hook these rules run behind
 - [[0015-ignore-list]]: the ignore list that mutes test-data folders
 - [[0016-eval-command]]: `testguard eval`, which finds new rows by scoring the dataset
+- [[0017-real-commits-in-the-dataset]]: the real commits that found this page's 2026-12-17 rows
 - [[2026-12-14-new-skip-rule]]: the session that started this page

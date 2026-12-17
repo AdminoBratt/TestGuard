@@ -58,3 +58,21 @@
       (if_statement
         consequence: (block
           (statement_list . (return_statement) @return .))))))
+
+; `if <anything> { ...; t.Log("skipping"); return }` anywhere in a test, subtests included:
+; logging right before a return is how a test reports a skip it doesn't take with t.Skip.
+(if_statement
+  consequence: (block
+    (statement_list
+      (expression_statement
+        (call_expression
+          function: (selector_expression
+            operand: (identifier) @handle
+            field: (field_identifier) @log)))
+      .
+      (comment)*
+      .
+      (return_statement) @return
+      (comment)*
+      .))
+  (#match? @log "^Logf?$"))

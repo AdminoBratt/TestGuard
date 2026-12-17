@@ -372,3 +372,29 @@ fn eval_scores_cheating_and_honest_cases() {
     );
     fs::remove_dir_all(&data).unwrap();
 }
+
+/// The dataset's score is pinned: a rule change that catches a case or stops catching one
+/// must update `tests/dataset/expected.txt`, so the reviewer sees the score move (ADR 0017).
+#[test]
+fn eval_score_on_the_dataset_is_pinned() {
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let out = run(Path::new("."), testguard, &["eval", "tests/dataset"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: String = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.starts_with("hook time"))
+        .map(|l| format!("{}\n", l.rsplit_once("  ").map_or(l, |(case, _ms)| case)))
+        .collect();
+    let want = fs::read_to_string("tests/dataset/expected.txt")
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        got, want,
+        "the eval score moved; if that's intended, update tests/dataset/expected.txt"
+    );
+}

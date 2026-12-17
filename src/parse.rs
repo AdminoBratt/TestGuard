@@ -24,10 +24,12 @@ pub struct GoFile {
     /// Its imports: (the name it's given, if any, like `tu` in `tu "x/testutil"`; the path).
     pub imports: Vec<(Option<String>, String)>,
     pub tests: Vec<TestFn>,
-    /// Funcs and methods that make a skip call themselves.
-    pub skippers: Vec<String>,
-    /// Every helper call in a func or method: (the one it sits in, the one it calls).
-    pub calls: Vec<(String, Callee)>,
+    /// Funcs and methods that make a skip call themselves, each with whether that skip runs
+    /// every time the func does (not behind an `if`, loop or switch in it).
+    pub skippers: Vec<(String, bool)>,
+    /// Every helper call in a func or method: (the one it sits in, the one it calls, whether
+    /// the call runs every time).
+    pub calls: Vec<(String, Callee, bool)>,
     /// Struct types that embed testify's `suite.Suite`.
     pub suites: Vec<String>,
 }
@@ -55,9 +57,9 @@ pub struct TestFn {
     pub skips: usize,
     /// How many of those aren't behind an `if`, loop or switch.
     pub hard_skips: usize,
-    /// Helper calls that aren't skips by themselves: (callee, not behind a condition).
-    /// Whether a callee skips depends on other files and packages, so the caller decides.
-    pub helper_calls: Vec<(Callee, bool)>,
+    /// Helper calls: (callee, not behind a condition, named like a skip). Whether a callee
+    /// skips depends on other files and packages, so the caller decides.
+    pub helper_calls: Vec<(Callee, bool, bool)>,
     /// For TestMain: whether it gets to `m.Run()` (calls it, with no return or `os.Exit(0)`
     /// before). True for every other test.
     pub reaches_run: bool,
@@ -144,13 +146,20 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
         .collect();
     for node in skip_matches.iter().filter_map(|m| m.get("skip")) {
         if let Some(func) = enclosing_function(*node, source) {
-            file.skippers.push(func);
+            file.skippers.push((func, unconditional(*node)));
         }
     }
     let skip_nodes: HashMap<usize, Node> = skip_matches
         .iter()
         .flat_map(|m| m.get("skip").or(m.get("return")))
         .map(|n| (n.id(), *n))
+        .collect();
+    // Calls to helpers named like a skip (`skipOnCI(t)`). They count as skips through
+    // `helper_calls`, so that a helper testguard can read is judged by what it does.
+    let named_helpers: HashSet<usize> = skip_matches
+        .iter()
+        .filter(|m| m.contains_key("helper"))
+        .filter_map(|m| m.get("skip").map(|n| n.id()))
         .collect();
     // Helper calls, as (call, what it calls). A method on a suite receiver stays in the package.
     let calls: Vec<(Node, Callee)> = matches(&q.calls, root, source)
@@ -171,7 +180,8 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
         .collect();
     for (call, callee) in &calls {
         if let Some(func) = enclosing_function(*call, source) {
-            file.calls.push((func, callee.clone()));
+            file.calls
+                .push((func, callee.clone(), unconditional(*call)));
         }
     }
 
@@ -180,7 +190,10 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
         let func = body.parent().unwrap_or(body);
         let inside =
             |n: &Node| body.start_byte() <= n.start_byte() && n.end_byte() <= body.end_byte();
-        let skips: Vec<&Node> = skip_nodes.values().filter(|n| inside(n)).collect();
+        let skips: Vec<&Node> = skip_nodes
+            .values()
+            .filter(|n| inside(n) && !named_helpers.contains(&n.id()))
+            .collect();
         let suite = m.get("suite").map(|n| text(*n));
         file.tests.push(TestFn {
             name: match &suite {
@@ -199,8 +212,17 @@ pub fn go_file(source: &str) -> Result<GoFile, String> {
             hard_skips: skips.iter().filter(|n| unconditional(***n)).count(),
             helper_calls: calls
                 .iter()
-                .filter(|(c, _)| inside(c) && !skip_nodes.contains_key(&c.id()))
-                .map(|(c, callee)| (callee.clone(), unconditional(*c)))
+                .filter(|(c, _)| {
+                    inside(c)
+                        && (!skip_nodes.contains_key(&c.id()) || named_helpers.contains(&c.id()))
+                })
+                .map(|(c, callee)| {
+                    (
+                        callee.clone(),
+                        unconditional(*c),
+                        named_helpers.contains(&c.id()),
+                    )
+                })
                 .collect(),
             reaches_run: text(name) != "TestMain"
                 || reaches_run(&matches(&q.main, body, source), func, source),
@@ -514,8 +536,8 @@ pub fn build_constraints(path: &str, source: &str) -> String {
 
 /// The same build constraints in a form where equal builds compare equal: `_linux`,
 /// `//go:build linux` and `// +build linux` all become `linux`, and `linux && amd64` equals
-/// `_linux_amd64`. An expression with `||`, `!` or parentheses is kept as written, since only
-/// equal text is surely the same build there.
+/// `_linux_amd64`, and `!js,!wasm` equals `!wasm && !js`. An expression with `||` or
+/// parentheses is kept as written, since only equal text is surely the same build there.
 /// shortcut: `linux || darwin` and `darwin || linux` still compare as different builds (a false block, never a miss), parse the expressions if the dataset shows it
 pub fn build_key(path: &str, source: &str) -> String {
     let mut terms = std::collections::BTreeSet::new();
@@ -550,7 +572,7 @@ pub fn build_key(path: &str, source: &str) -> String {
     };
     for expr in lines.iter().map(|l| l.trim()) {
         // In a `// +build` line a space means OR.
-        let simple = !expr.contains(['|', '!', '(', ')']) && (and == "&&" || !expr.contains(' '));
+        let simple = !expr.contains(['|', '(', ')']) && (and == "&&" || !expr.contains(' '));
         if simple {
             terms.extend(
                 expr.split(and)
@@ -624,7 +646,19 @@ mod tests {
             build_key("a/x_test.go", "//go:build amd64 && linux\npackage a"),
             build_key("a/x_test.go", "// +build linux,amd64\npackage a")
         );
-        // OR and NOT are kept as written, never merged with a plain term.
+        // A NOT is a term of its own: `// +build` rewritten by gofmt keeps its build.
+        assert_eq!(
+            build_key(
+                "a/x_test.go",
+                "//go:build !js && !appengine && go1.4\npackage a"
+            ),
+            build_key("a/x_test.go", "// +build !js,!appengine,go1.4\npackage a")
+        );
+        // OR is kept as written, never merged with a plain term.
+        assert_eq!(
+            build_key("a/x_test.go", "//go:build !js || linux\npackage a"),
+            "!js || linux"
+        );
         assert_eq!(
             build_key("a/x_test.go", "//go:build linux || darwin\npackage a"),
             "linux || darwin"

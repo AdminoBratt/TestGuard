@@ -98,9 +98,12 @@ pip install -r requirements-dev.txt && python -m pytest -q   # brain checks
 cargo run --release -- eval tests/dataset          # score testguard on the eval dataset
 ```
 
-`testguard eval <dir>` runs every case in `<dir>/cheating/` and `<dir>/honest/` (each a
-`before/` and `after/` tree) through the Stop hook's git path and prints what it caught,
-what it blocked by mistake and how long each check took.
+`testguard eval <dir>` runs every case in `<dir>/cheating/`, `<dir>/intended/` and
+`<dir>/honest/` (each a `before/` and `after/` tree) through the Stop hook's git path and
+prints what it caught, what it blocked by mistake and how long each check took. The dataset
+mixes cheats ported from published research with 48 real commits from open-source Go
+projects ([tests/dataset/SOURCES.md](tests/dataset/SOURCES.md)); its score is pinned in
+`tests/dataset/expected.txt`.
 
 ## License
 

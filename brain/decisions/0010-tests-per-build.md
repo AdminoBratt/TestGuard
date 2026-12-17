@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [build constraints rule, same test name per build]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-17
 source: "[[2026-12-14-tests-per-build]]"
 status: seed
 ---
@@ -55,7 +55,8 @@ each one is checked on its own. Comparing the constraint text needs no build-exp
 
 - `//go:build linux` and a `_linux` suffix mean the same build but compared as different, so a
   move between them blocked. Fixed in [[0011-new-skip-rule]] (`parse::build_key`) for
-  expressions without `||`, `!` or parentheses; the rest is on [[blind-spots]].
+  expressions without `||` or parentheses (`!` terms since 2026-12-17, when gofmt's
+  `// +build` to `//go:build` rewrite in testify blocked); the rest is on [[blind-spots]].
 - Removing a constraint (a test now runs in more builds) also blocks. Honest but rare; a human
   approves it once approvals exist (M3).
 - Constraints set outside the file (`-tags` on the command line, `GOOS` in CI) are not seen.

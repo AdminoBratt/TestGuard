@@ -2,7 +2,7 @@
 //!
 //! `check` and the modules it calls are pure (ADR 0004); `diff` and `main.rs` do the I/O.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 mod config;
 pub mod diff;
@@ -157,14 +157,20 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
             if t.suite.as_ref().is_some_and(|s| !suites.contains(&s)) {
                 continue;
             }
-            // Calls to funcs that skip, each marked whether it's behind a condition.
+            // Calls to funcs that skip, each marked whether it skips for sure: the call
+            // always runs and so does the helper's skip. A helper named like a skip that
+            // testguard can't read is taken at its name.
             let helper_skips: Vec<bool> = t
                 .helper_calls
                 .iter()
-                .filter(|(callee, _)| {
-                    resolve(file, callee, files, modules).is_some_and(|h| helpers.contains(&h))
+                .filter_map(|(callee, hard, named)| {
+                    let helper = resolve(file, callee, files, modules);
+                    match (helper.and_then(|h| helpers.get(&h).copied()), named) {
+                        (Some(helper_hard), _) => Some(*hard && helper_hard),
+                        (None, true) => Some(*hard),
+                        (None, false) => None,
+                    }
                 })
-                .map(|(_, hard)| *hard)
                 .collect();
             tests.push(rules::Test {
                 path: file.path.clone(),
@@ -183,27 +189,39 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
 }
 
 /// Every func that skips whoever calls it, as `folder::name`: it makes a skip call, or calls
-/// another such func, in any package (followed until nothing new turns up).
-fn skip_helpers(files: &[Parsed], modules: &[(String, String)]) -> HashSet<String> {
-    let mut helpers: HashSet<String> = files
-        .iter()
-        .flat_map(|f| {
-            f.file
-                .skippers
-                .iter()
-                .map(|s| key(rules::package(&f.path), s))
-        })
-        .collect();
+/// another such func, in any package (followed until nothing new turns up). The value says
+/// whether it skips every time it runs: a skip, or a call to such a helper, outside any `if`,
+/// loop or switch in it.
+fn skip_helpers(files: &[Parsed], modules: &[(String, String)]) -> HashMap<String, bool> {
+    let mut helpers: HashMap<String, bool> = HashMap::new();
+    for f in files {
+        for (name, hard) in &f.file.skippers {
+            *helpers
+                .entry(key(rules::package(&f.path), name))
+                .or_default() |= hard;
+        }
+    }
     loop {
-        let known = helpers.len();
+        let mut changed = false;
         for file in files {
-            for (caller, callee) in &file.file.calls {
-                if resolve(file, callee, files, modules).is_some_and(|h| helpers.contains(&h)) {
-                    helpers.insert(key(rules::package(&file.path), caller));
+            for (caller, callee, call_hard) in &file.file.calls {
+                let Some(&callee_hard) = resolve(file, callee, files, modules)
+                    .as_ref()
+                    .and_then(|h| helpers.get(h))
+                else {
+                    continue;
+                };
+                let hard = *call_hard && callee_hard;
+                let caller = key(rules::package(&file.path), caller);
+                // New, or found to skip every time after all; `true` never goes back.
+                let old = helpers.get(&caller).copied();
+                if old != Some(true) && old != Some(hard) {
+                    helpers.insert(caller, hard);
+                    changed = true;
                 }
             }
         }
-        if helpers.len() == known {
+        if !changed {
             return helpers;
         }
     }

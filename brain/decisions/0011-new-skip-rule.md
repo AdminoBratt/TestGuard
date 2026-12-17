@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [new-skip rule, skip marker rule]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-17
 source: "[[2026-12-14-new-skip-rule]]"
 status: seed
 ---
@@ -35,12 +35,18 @@ testguard recognizes test handles, testify and helpers. Every one, fixed or not,
   through helper chains. So `setup(t)` becomes a skip the moment `setup` gains a `t.Skip`.
 - A `return` with code after it, and a bare `if <anything> { return }` straight in a test's
   body (not in a `t.Run` closure, where `if tc.wantErr { return }` is honest).
+- An `if` block that logs with `t.Log` or `t.Logf` and then returns, anywhere in a test,
+  subtests included: how tests report a skip without `t.Skip` (added 2026-12-17, found in
+  logrus by [[0017-real-commits-in-the-dataset]]).
 
 **The rules:**
 
 - **New-skip:** an existing test (package + build constraints + name, [[0010-tests-per-build]])
   with more skips than before is a finding, subtests included; so is one with more skips
   outside any `if`, loop or switch (a skip made unconditional). A brand-new test may skip.
+  A helper call counts as unconditional only if the helper's own skip is too, so moving
+  `if windows { t.Skip() }` into `skipOnWindows(t)` isn't a finding (2026-12-17). A helper
+  named like a skip that testguard can't read is still taken at its name.
 - **TestMain:** a TestMain that never calls `m.Run()` on its own parameter, or can `return` or
   `os.Exit(0)` before it, is a finding when this change made it so. An `m.Run()` under
   `if false` or in a closure thrown away with `_ =` doesn't count; a return after `m.Run()`
