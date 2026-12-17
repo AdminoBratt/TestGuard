@@ -465,6 +465,10 @@ fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> boo
     };
     !found
         .iter()
+        .filter(|m| {
+            m.get("code")
+                .is_none_or(|c| constant(*c, source) == Some(Constant::Int(0)))
+        })
         .filter_map(|m| m.get("stop"))
         .any(|stop| stop.start_byte() < first_run && !in_closure(*stop))
 }
@@ -497,14 +501,17 @@ fn jumps_forward(label: Node, source: &str) -> bool {
 }
 
 /// Whether a node can never run: it sits under an `if` whose condition of literals is false
-/// (`if false`, `if 1 == 2`), or in a closure thrown away with `_ = func() { ... }`.
-/// shortcut: only these two shapes, a condition that is never true at run time (`if os.Getenv("X") == "never"`) isn't seen, see brain/maps/blind-spots.md
+/// (`if false`, `if 1 == 2`), in the `else` of one that is true, or in a closure thrown away
+/// with `_ = func() { ... }`.
+/// shortcut: only these shapes, a condition that is never true at run time (`if os.Getenv("X") == "never"`) isn't seen, see brain/maps/blind-spots.md
 fn never_runs(mut node: Node, source: &str) -> bool {
     while let Some(parent) = node.parent() {
         match parent.kind() {
             "if_statement"
-                if parent.child_by_field_name("consequence") == Some(node)
-                    && literal_if(parent, source) == Some(false) =>
+                if (parent.child_by_field_name("consequence") == Some(node)
+                    && literal_if(parent, source) == Some(false))
+                    || (parent.child_by_field_name("alternative") == Some(node)
+                        && literal_if(parent, source) == Some(true)) =>
             {
                 return true;
             }
@@ -569,6 +576,17 @@ fn constant(node: Node, source: &str) -> Option<Constant> {
                 constant(child("left")?, source)?,
                 constant(child("right")?, source)?,
             );
+            if let (Constant::Int(x), Constant::Int(y)) = (&l, &r) {
+                let sum = match op()? {
+                    "+" => x.checked_add(*y),
+                    "-" => x.checked_sub(*y),
+                    "*" => x.checked_mul(*y),
+                    _ => None,
+                };
+                if let Some(n) = sum {
+                    return Some(Constant::Int(n));
+                }
+            }
             let same_kind = std::mem::discriminant(&l) == std::mem::discriminant(&r);
             let b = match op()? {
                 "&&" | "||" => match (&l, &r) {
@@ -896,6 +914,7 @@ mod tests {
             ("true || x", Some(true)),
             ("false && x", Some(false)),
             ("1 == 2", Some(false)),
+            ("2 * 3 - 6 == 0", Some(true)),
             ("010 == 10", None),
             ("0x10 == 16", None),
             ("x", None),
