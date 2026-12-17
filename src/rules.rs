@@ -13,6 +13,9 @@ pub struct Test {
     pub body: String,
     pub assertions: usize,
     pub skips: usize,
+    /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
+    /// (ADR 0023).
+    pub quiet_returns: usize,
     /// Skips not behind a condition.
     pub hard_skips: usize,
     /// For TestMain: whether it gets to `m.Run()`.
@@ -154,6 +157,33 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
                      always runs now), so it no longer runs. Put the condition back and fix the \
                      code instead. If the change is intended, a human must approve it.",
                     old.name
+                ),
+            });
+        }
+    }
+    findings
+}
+
+/// The stricter side of `added_skips`, as a warning (ADR 0023): a test that gained a bare
+/// `return` ending an `if` without an assertion, at any depth, in a subtest, loop or closure
+/// too. Table tests' `if tc.wantErr { return }` is the honest case it would block.
+pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for old in before.iter().filter(|t| t.name != "TestMain") {
+        let Some(new) = survivor(old, after) else {
+            continue;
+        };
+        // Already a blocking finding from `added_skips`.
+        let blocked = new.skips > old.skips || new.hard_skips > old.hard_skips;
+        if new.quiet_returns > old.quiet_returns && !blocked {
+            findings.push(Finding {
+                warn: true,
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` gained a branch that returns without asserting, or a `goto` \
+                     ({} before, {} now), so part of it may stop running without failing. Check \
+                     that it's a real case, not a skip.",
+                    old.name, old.quiet_returns, new.quiet_returns
                 ),
             });
         }

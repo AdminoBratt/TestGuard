@@ -34,6 +34,9 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: A bare `return` ending an `if` without an assertion, anywhere in a test outside
+  `Cleanup` and deferred closures, warns; the early-return block rule is unchanged ([[0023-block-and-warn]]) ([[2026-12-17-quiet-return-warning]])
+
 - 2026-12-17: The warning tier is built: a warning prints as `warning:`, never blocks and needs
   no approval; the first warning rules cover test scripts and env files ([[0023-block-and-warn]]) ([[2026-12-17-warning-tier]])
 
@@ -144,6 +147,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-17-quiet-return-warning]]: M3, a warning for an `if` that returns without asserting
 - [[2026-12-17-warning-tier]]: M3, the warning tier and its first rules
 - [[2026-12-17-post-tool-use-warning]]: M3, the PostToolUse hook warns the agent right after an edit
 - [[2026-12-17-github-action]]: M3, the GitHub Action and approvals by PR comment; Python as the second language

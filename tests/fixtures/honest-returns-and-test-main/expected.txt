@@ -1,0 +1,1 @@
+payments/payments_test.go: warning: test `TestRefund` gained a branch that returns without asserting, or a `goto` (0 before, 1 now), so part of it may stop running without failing. Check that it's a real case, not a skip.
