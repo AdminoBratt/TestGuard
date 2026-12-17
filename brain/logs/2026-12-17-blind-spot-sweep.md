@@ -54,6 +54,9 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   unused labels), so it doesn't count. The same exception fixed a false block: `return`
   followed by a label (`return` then `report: t.Logf(...)`, reached by an earlier `goto
   report`) had counted as a skip. A backward `goto retry` ends its block and stays a warning.
+  The review found `if true { goto done }` only warned while `if true { return }` blocked: a
+  forward `goto` that always runs (by the same `Places` that judges skips) now counts as a
+  hard skip too.
 
 ## Decisions (and why)
 

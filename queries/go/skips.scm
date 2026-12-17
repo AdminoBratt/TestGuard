@@ -53,6 +53,10 @@
     (var_declaration)
   ])
 
+; Any goto. parse.rs keeps it as a skip only when it always runs and jumps forward, past the
+; code before its label: `if true { goto done }`.
+(goto_statement (label_name) @label) @goto
+
 ; `if <anything> { return }` straight in the test's body: a silent way out.
 ; shortcut: only at the top of the test, not inside a t.Run closure, where `if tc.wantErr { return }` is honest and common, see brain/maps/blind-spots.md
 (function_declaration

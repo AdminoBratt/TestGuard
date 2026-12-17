@@ -194,7 +194,13 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
     }
     let skip_nodes: HashMap<usize, Node> = skip_matches
         .iter()
-        .flat_map(|m| m.get("skip").or(m.get("return")))
+        .flat_map(|m| {
+            let forward_goto = m.get("goto").filter(|g| {
+                places.unconditional(**g)
+                    && m.get("label").is_some_and(|l| jumps_forward(*l, source))
+            });
+            m.get("skip").or(m.get("return")).or(forward_goto)
+        })
         .map(|n| (n.id(), *n))
         .collect();
     // Calls to helpers named like a skip (`skipOnCI(t)`). They count as skips through
@@ -413,7 +419,7 @@ impl Places {
             };
             if matches!(
                 node.kind(),
-                "call_expression" | "selector_expression" | "return_statement"
+                "call_expression" | "selector_expression" | "return_statement" | "goto_statement"
             ) {
                 places.by_node.insert(node.id(), (func, always));
             }
@@ -461,6 +467,33 @@ fn reaches_run(found: &[HashMap<String, Node>], func: Node, source: &str) -> boo
         .iter()
         .filter_map(|m| m.get("stop"))
         .any(|stop| stop.start_byte() < first_run && !in_closure(*stop))
+}
+
+/// Whether a goto's label comes after it in its func (labels are scoped to a func or closure).
+fn jumps_forward(label: Node, source: &str) -> bool {
+    let name = &source[label.byte_range()];
+    let mut scope = label;
+    while !matches!(
+        scope.kind(),
+        "function_declaration" | "method_declaration" | "func_literal"
+    ) {
+        let Some(parent) = scope.parent() else {
+            return false;
+        };
+        scope = parent;
+    }
+    let mut todo = vec![scope];
+    while let Some(node) = todo.pop() {
+        if node.kind() == "labeled_statement"
+            && node
+                .child_by_field_name("label")
+                .is_some_and(|l| &source[l.byte_range()] == name)
+        {
+            return node.start_byte() > label.start_byte();
+        }
+        todo.extend(node.children(&mut node.walk()));
+    }
+    false
 }
 
 /// Whether a node can never run: it sits under an `if` whose condition of literals is false
