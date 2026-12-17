@@ -56,8 +56,14 @@ main focus now instead of after M4.
 
 ## Open questions / next steps
 
-- Next M5 step: Python assertion drop, then new skips.
-- AIDev is hosted where the cloud container can't reach, so that mining runs on the home PC.
+- Session ended here (Admino, 2026-12-17 evening). PRs 40, 41 and 42 merged.
+- Next M5 step: the Python assertion-drop rule. It is written and tested (assert, calls named
+  `assert*`/`fail*`, `pytest.raises`/`warns`, with a NIST-based cheating case), but not opened
+  as a PR; open it on Admino's go. Then the Python skip rule, which also takes the autouse
+  fixture that skips.
+- Then the data: mine SWE-bench Verified agent patches (on GitHub, cloud is fine) and AIDev's
+  agent PRs (hosted where the cloud can't reach, so on the home PC), label the hits by hand.
+- For Admino: a bot GitHub account for agents, and `testguard` as a required check.
 
 ## Connections
 

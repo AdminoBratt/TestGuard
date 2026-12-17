@@ -188,9 +188,9 @@ session (rule in the repo's `CLAUDE.md`).
 | M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (3 of 4 cheats caught, 0 of 3 honest blocked, 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]) | Python assertion-drop rule |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. The rest of block-and-warn, M4 and the fixer agent wait until Python has its rules and its own numbers; Go's score stays pinned in CI so nothing regresses.
+**Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. Python now finds pytest and unittest tests, blocks a deleted one, and protects the pytest config that can hide tests (PRs 41 and 42). Next, in order: the Python assertion-drop rule (written, not yet opened as a PR), the Python skip rule, then mining SWE-bench Verified agent patches and AIDev's agent PRs (AIDev on my PC). The rest of block-and-warn, M4 and the fixer agent wait until Python has its rules and its own numbers; Go's score stays pinned in CI so nothing regresses.
 
-**Blocked on:** nothing for code. Closing the self-approval hole needs a separate bot GitHub account for agents, which I create. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Two things only I can do: create a separate bot GitHub account for agents (closes the self-approval hole), and add `testguard` as a required check in the protect-main ruleset. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
