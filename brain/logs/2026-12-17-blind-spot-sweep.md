@@ -70,9 +70,39 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   protected-file rule and the approval key read a protected file's text, and both should see
   the change.
 
+## Rows looked at again that keep their trade-off
+
+Each open row's fix was tried again for a version without a trade-off. These stay as logged,
+because every fix found still adds a blind spot or a false block:
+
+- **Silent returns in `t.Run`, `t.Log` + return deeper down, `if c { cleanup(); return }`:**
+  telling an honest `if tc.wantErr { return }` from a skip needs intent. The warning tier
+  (PR 26) already shows them.
+- **Assertions through a helper:** counting helper calls on the after side only would fix
+  the `assertions-moved-to-helper` false block, but an assertion swapped for a helper that
+  checks nothing would then pass.
+- **`m.Run()` behind a run-time condition or in a closure handed to another func:** a
+  condition with names can't be settled without running it, and following the callee
+  still misses a callee in another package.
+- **`os.Exit(code)` with a variable:** honest code exits with a variable on setup errors.
+- **A skip's condition changed:** any rule blocks honest edits such as adding an OS.
+- **Wrapper types with their own `Errorf`, and handle fields declared in another file:**
+  counting any receiver's `Errorf` counts `fmt.Errorf`.
+- **Skip helpers in other modules, or taking an interface outside test files:** reading the
+  module cache breaks determinism; following every import is too slow for the hook.
+- **Rows removed from a table test:** belongs to M4's expected-value rule.
+- **Protected files that git ignores, user-level settings, the base branch moved:** each fix
+  depends on per-machine state the agent can also write. CI sees what reaches the PR.
+- **A filter on protected files, sparse checkouts:** honest repos use both.
+- **Approve guard false block and text tricks:** narrowing the match loosens the guard, and
+  widening it needs a shell parser that still can't see into scripts; the terminal check
+  and CI are the walls.
+- **A folded test, the Stop hook cap, the hook timeout:** need approvals (M3) or are Claude
+  Code's own limits.
+
 ## Open questions / next steps
 
-- The rest of the rows, one PR each or a few related ones together.
+- The sweep is done. Next on Admino's go: the rest of block-and-warn, then the fixer agent.
 
 ## Connections
 
