@@ -258,6 +258,10 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
                 .filter(|ret| ret.kind() == "goto_statement" || ret.named_child_count() == 0)
                 .filter(|ret| !runs_after_test(**ret, source))
                 .filter(|ret| {
+                    // Every goto counts: its block's assertions may be the ones it jumps past.
+                    if ret.kind() == "goto_statement" {
+                        return true;
+                    }
                     let block = ret.parent().and_then(|list| list.parent()).unwrap_or(**ret);
                     !matches(&q.assertions, block, source)
                         .iter()
