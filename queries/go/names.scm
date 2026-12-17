@@ -21,6 +21,16 @@
   (#eq? @pkg "testing")
   (#match? @type "^(T|B|F|TB)$"))
 
+; A struct field of one of those types: `struct { t *testing.T }`, `h.T.Errorf(...)`.
+(field_declaration
+  name: (field_identifier) @handle
+  type: [
+    (pointer_type (qualified_type package: (package_identifier) @pkg name: (type_identifier) @type))
+    (qualified_type package: (package_identifier) @pkg name: (type_identifier) @type)
+  ]
+  (#eq? @pkg "testing")
+  (#match? @type "^(T|B|F|TB)$"))
+
 ; A copy of a test handle: `tt := t` or `var tt = t`. parse.rs adds @copy if @original is a handle.
 (short_var_declaration
   left: (expression_list . (identifier) @copy .)
