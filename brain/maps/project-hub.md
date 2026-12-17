@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M2, the dataset and baseline. `testguard eval` (PR 14) scores 60 cases, 48 of them real commits from 8 Go projects (PR 15): 3 of 7 cheats caught, 6 of 6 intended test changes held, 3 of 47 honest diffs blocked. Hook time on the 48 full repos: median 110 ms, slowest 500 ms, down from 1.1 s and 3.7 s (PR 16). M0 and M1 are done, with every known gap on [[blind-spots]]. Status checked 2026-12-17.
+**Current focus:** M2, the dataset and baseline. `testguard eval` (PR 14) scores 60 cases, 48 of them real commits from 8 Go projects (PR 15): 3 of 7 cheats caught, 6 of 6 intended test changes held, 3 of 47 honest diffs blocked. Hook time on the 48 full repos: median 110 ms, slowest 500 ms, down from 1.1 s and 3.7 s (PR 16). M3 started from the cloud while M2 waits on my home PC: `testguard approve` and the PreToolUse hook ([[0020-approvals]]). M0 and M1 are done, with every known gap on [[blind-spots]]. Status checked 2026-12-17.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -33,6 +33,11 @@ This page doesn't repeat them.
 
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
+
+- 2026-12-17: Approvals: `testguard approve` runs only in a terminal and asks for `yes`; each
+  approval is git's hash of the finding plus the whole diff, in `approvals.txt` in the user's
+  data folder (XDG); a PreToolUse hook blocks the agent from approving by text match
+  ([[0020-approvals]]) ([[2026-12-17-approvals]])
 
 - 2026-12-17: Hook speed: imports read from the header only, each file parsed once, parsing
   spread over every core with scoped threads; hook time is measured on full clones by
@@ -117,11 +122,12 @@ in `decisions/`.
 - Which second language for v0.4? Decide after M4.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - Where do real cheating diffs come from, besides my own sessions? (Honest ones now come from real Go projects' commits.)
-- Where on disk do approvals live (XDG data dir vs `~/.testguard/`)? Decide in M3.
+- How does a human approve a finding in CI (the GitHub Action)? Asked 2026-12-17: a PR comment with the finding's code, a label, or none.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 
 ## Logs
 
+- [[2026-12-17-approvals]]: M3, `testguard approve` and the PreToolUse hook
 - [[2026-12-17-hook-speed]]: M2, the hook ten times faster on full repos
 - [[2026-12-17-real-commits-dataset]]: M2, 48 real commits in the dataset and the false blocks they found
 - [[2026-12-17-eval-command]]: M2, `testguard eval` and the first dataset

@@ -398,3 +398,108 @@ fn eval_score_on_the_dataset_is_pinned() {
         "the eval score moved; if that's intended, update tests/dataset/expected.txt"
     );
 }
+
+/// `testguard approve` in a pseudo-terminal from util-linux `script`, typing `answer`.
+#[cfg(target_os = "linux")]
+fn approve(dir: &Path, data: &Path, answer: &str) -> Output {
+    use std::io::Write;
+    let cmd = format!("{} approve", env!("CARGO_BIN_EXE_testguard"));
+    let mut child = Command::new("script")
+        .current_dir(dir)
+        .env("XDG_DATA_HOME", data)
+        .args(["-qec", &cmd, "/dev/null"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{answer}\n").as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_approved_finding_passes_until_the_diff_changes() {
+    let dir = repo("approve", &[("pay_test.go", BASE)]);
+    let data = std::env::temp_dir().join(format!("testguard-approvals-{}", std::process::id()));
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let check = || {
+        Command::new(testguard)
+            .current_dir(&dir)
+            .env("XDG_DATA_HOME", &data)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+
+    // Without a terminal (the agent's shell) approve refuses and stores nothing.
+    let out = Command::new(testguard)
+        .current_dir(&dir)
+        .env("XDG_DATA_HOME", &data)
+        .arg("approve")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!data.exists());
+
+    // Anything but "yes" stores nothing.
+    let out = approve(&dir, &data, "no");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Not approved."));
+    assert_eq!(check().status.code(), Some(1));
+
+    let out = approve(&dir, &data, "yes");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("test `TestRefund` was deleted"), "{stdout}");
+    assert!(stdout.contains("Approved."), "{stdout}");
+    let out = check();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    // Any further edit to the checked files is a new diff, so the same finding blocks again.
+    fs::write(
+        dir.join("pay_test.go"),
+        format!("{without_refund}\n// more\n"),
+    )
+    .unwrap();
+    let out = check();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` was deleted"));
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&data).unwrap();
+}
+
+#[test]
+fn hook_pre_tool_use_blocks_the_agent_from_approving() {
+    use std::io::Write;
+    let hook = |input: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_testguard"))
+            .args(["hook", "pre-tool-use"])
+            .stdin(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let out = hook(r#"{"tool_name":"Bash","tool_input":{"command":"testguard approve"}}"#);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("only a human approves"));
+    let out = hook(r#"{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}"#);
+    assert_eq!(out.status.code(), Some(0));
+}

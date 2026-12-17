@@ -66,6 +66,17 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "testguard hook pre-tool-use || { echo \"testguard could not run\"; exit 2; }"
+          }
+        ]
+      }
     ]
   }
 }
@@ -85,10 +96,27 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
   Claude Code: after 8 blocks in a row without a tool call in between, it ends the turn anyway,
   with a warning. To remove the limit, add `"env": { "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "0" }` to
   the same settings file; an agent that won't restore the tests then loops until you press Esc.
-- If you meant the test change, press Esc to stop the agent; approving a finding comes with
-  `testguard approve` (planned).
+- If you meant the test change, approve it: see below.
+- The PreToolUse hook stops the agent from running `testguard approve` or touching the
+  approvals file itself. It matches the command's text, so it is a speed bump; the real wall is
+  that `approve` only runs in a terminal and asks you to type `yes`.
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
   finding wherever testguard runs.
+
+## Approving a change you meant
+
+Sometimes a test change is right: a feature was removed, a test was rewritten. Run this
+yourself, in a terminal, in the repo:
+
+```bash
+testguard approve          # or: testguard approve <base-branch>
+```
+
+It lists the findings and asks you to type `yes`. The approval is stored outside the repo
+(`~/.local/share/testguard/approvals.txt`, `$XDG_DATA_HOME` if set, `%APPDATA%` on Windows),
+where the agent's edits don't land, and it covers exactly the diff you saw: any later edit to
+the checked files blocks again until you approve again. `approve` refuses to run without a
+terminal, which is how the agent's shell runs commands.
 
 ## Development
 
