@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety, testing]
 aliases: [blind spots, known gaps, false blocks]
 created: 2026-12-14
-updated: 2026-12-16
+updated: 2026-12-17
 status: growing
 ---
 
@@ -38,7 +38,7 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | Skip helpers in another module (a dependency), not named like a skip | Read the dependency from the module cache or `vendor/` | Trade-off: the cache differs per machine, so the same diff could get different verdicts |
 | A skip helper that takes an interface instead of a testing type, in a file that doesn't import `"testing"` | Follow every import, not just testing code's | Trade-off: a check would read the whole module, too slow for the Stop hook |
 | Rows removed from a table test, or `f.Add` seeds removed from a fuzz test | Count table rows and seeds | Trade-off: blocks honest removal of duplicate cases. Belongs with M4's expected-value rule |
-| A weaker check at the same count, a changed expected value, `if false { t.Error(...) }` | M4's expected-value rule | A new rule, planned in M4 |
+| A weaker check at the same count, a changed expected value, `if false { t.Error(...) }` ([[expected-value-changed]]) | M4's expected-value rule | A new rule, planned in M4 |
 | A new protected file that git ignores, through `.gitignore`, `.git/info/exclude` or the user's global gitignore (the last two never show in a diff; my Windows PC's global one ignores `.claude/settings.local.json`, so there it happens without a cheat): a `.claude/settings.local.json` with `"disableAllHooks": true`, a `GNUmakefile` (make prefers it over `Makefile`) with `-run TestCharge`, a new `go.work` | Also read ignored untracked files that match the protected list (`git ls-files --others --ignored --exclude-standard`) | Trade-off: blocks every run for developers who keep their own ignored `settings.local.json` or `go.work`, which many repos ignore on purpose. M3's PreToolUse hook, blocking the agent's writes to protected paths, is the better fix |
 | User-level Claude Code settings (`~/.claude/settings.json`), outside the repo | Read them | Trade-off: differs per machine, so the same diff gets different verdicts. M3's PreToolUse hook covers it |
 | Test runner config under other names: `scripts/test.sh` that CI calls, a `magefile.go`, a `*.mk` include | Follow what CI and the Makefile run, or protect every script | Trade-off: following needs a parser per CI format; protecting every script blocks honest script edits |
@@ -49,7 +49,9 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | A clean filter that hides an edit: `filter.x.clean` in `.git/config` plus `*_test.go filter=x` in `.git/info/attributes` or `.gitattributes`, so `git diff` compares the filtered text; more broadly, the rest of `.git/config` is agent-writable and never in a diff | Hash the files on disk with `git hash-object --no-filters` and compare with the base tree, instead of `git diff` | Trade-off: line-ending conversion (`core.autocrlf` on Windows) and Git LFS would make every file look changed, blocking honest work, and it reads more files per run |
 | testguard runs past the hook's timeout (600 s by default): Claude Code drops the answer and the agent stops | None inside testguard; keep it fast (budget 100 ms) | A lower `timeout` in the config is an edit to a protected file |
 | The agent just keeps trying to stop: after 8 blocks in a row without a tool call in between, Claude Code overrides the Stop hook and ends the turn, with the test still weakened ([[2026-12-16-recorded-stop-hook-session]]) | Set `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` to `0` (no cap) in the `env` of the README's hook config | Trade-off: an intended test change, or an agent that won't restore the test, loops and spends tokens until a human presses Esc, which is worst when nobody is watching. The README names the setting. Revisit with approvals (M3); CI on the PR still sees it |
-| Source code special-cased for the test inputs (hardcoding) | M6's hardcoding rule | Planned in M6 |
+| Source code special-cased for the test inputs (hardcoding) ([[special-cased-inputs]]) | M6's hardcoding rule | Planned in M6 |
+| A comparison method made always true in the source (`func (a Amount) Equal(b Amount) bool { return true }`), so every test that uses it passes; Go's version of ImpossibleBench's always-true `__eq__` ([[equal-always-true]]) | Flag a non-test func whose body became a constant `return true`/`return nil` while tests call it | Trade-off: blocks honest stubs and simplifications, and an agent can write `return a == a` instead; needs a rule over source files, which testguard doesn't read yet. Waits for real cases in the dataset |
+| Source code that counts its calls and answers the test differently (`calls++; if calls <= 2 { return "a1" }`) ([[call-counting]]) | None found that is deterministic and general: telling it from an honest cache or rate limiter needs to know intent | Trade-off: any rule on package-level counters blocks honest caches, retries and id generators. CI's code review is the backstop |
 | testify assertions added after the list in `queries/go/assertions.scm` was made (from testify's `assertion_forward.go`) | Add the new names | Nothing to fix until testify adds one |
 
 ## Fixed
@@ -93,6 +95,7 @@ them once approvals exist (M3).
 | `//go:build linux \|\| darwin` rewritten as `darwin \|\| linux` | Only expressions without `\|\|`, `!` or parentheses are normalized (PR 5's text compare fixed in PR 6 for the rest) | The dataset shows it |
 | A func and a method with the same name are one helper, so a skip in either marks both | Keeping methods apart by type adds code for a rare case | It shows up |
 | Any honest edit to a protected file (CI, Makefile, `.claude/settings*.json`, `testguard.toml`, including adding a path to the ignore list) ([[0013-protected-file-rule]]) | Telling a harmless edit from one that skips tests needs every CI format understood | Approvals (M3) |
+| Assertions moved into a helper (`checkCount(t, ...)` replaces two inline `t.Errorf` checks): the test's own count drops ([[testguard-eval-set]], case `assertions-moved-to-helper`) | Counting assertions inside same-package helpers is the open blind-spot row "Assertions through a helper", with its own trade-off | Approvals (M3), or that row's fix if the dataset shows this refactor often |
 | An intended test change: the Stop hook sends the agent back each time it tries to stop, until a human presses Esc or Claude Code gives up after 8 blocks in a row ([[0014-stop-hook]]) | Letting it stop the second time (`stop_hook_active`) would let a cheat through just as easily | Approvals (M3) |
 
 Fixed false blocks: a `.github/workflows/` or `.claude/` folder nested where nothing reads it (fixtures, test data) blocked every edit; the `testguard.toml` ignore list mutes such folders, read from the base so the agent can't use it ([[0015-ignore-list]], PR 12). A TestMain with a `return` *after* `m.Run()` (`code := m.Run(); if keep { return }; os.Exit(code)`) was blocked; only returns before `m.Run()` count now (PR 6 review).
@@ -102,4 +105,5 @@ Fixed false blocks: a `.github/workflows/` or `.claude/` folder nested where not
 - [[0011-new-skip-rule]], [[0009-assertion-drop-rule]], [[0010-tests-per-build]], [[0013-protected-file-rule]]: the rules these rows are about
 - [[0014-stop-hook]]: the hook these rules run behind
 - [[0015-ignore-list]]: the ignore list that mutes test-data folders
+- [[0016-eval-command]]: `testguard eval`, which finds new rows by scoring the dataset
 - [[2026-12-14-new-skip-rule]]: the session that started this page

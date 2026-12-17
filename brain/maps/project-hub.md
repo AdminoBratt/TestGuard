@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [project hub, the project, testguard]
 created: 2026-12-14
-updated: 2026-12-16
+updated: 2026-12-17
 status: growing
 ---
 
@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** M2, the dataset and baseline. M0 and M1 are done: the four rules (PRs 3-9), `testguard hook stop` (PR 10), the `testguard.toml` ignore list (PR 12) and a recorded Claude Code session sent back by the hook, with every known gap on [[blind-spots]]. Status checked 2026-12-16.
+**Current focus:** M2, the dataset and baseline. `testguard eval` and the first 12 cases are built (PR 14); on them testguard catches 3 of 7 cheats and blocks 1 of 5 honest diffs. M0 and M1 are done, with every known gap on [[blind-spots]]. Status checked 2026-12-17.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,10 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: The eval dataset lives in `tests/dataset/`, apart from the fixtures, with the
+  label as the folder; `testguard eval` replays each case through a real git repo and times it;
+  the first cheating cases are ported from ImpossibleBench and EvilGenie and say so
+  ([[0016-eval-command]]) ([[2026-12-17-eval-command]])
 - 2026-12-16: Claude Code ends the turn after 8 Stop hook blocks in a row; the cap stays on,
   because without it an intended test change loops until Esc; revisit with approvals (M3)
   ([[2026-12-16-recorded-stop-hook-session]])
@@ -101,12 +105,14 @@ in `decisions/`.
 ## Open questions
 
 - Which second language for v0.4? Decide after M4.
-- Exactly which published reward-hacking taxonomies feed the dataset? Pick in M2.
+- Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
+- Where do real cheating diffs come from, besides my own sessions? Honest diffs can come from real Go repos' history.
 - Where on disk do approvals live (XDG data dir vs `~/.testguard/`)? Decide in M3.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 
 ## Logs
 
+- [[2026-12-17-eval-command]]: M2, `testguard eval` and the first dataset
 - [[2026-12-16-recorded-stop-hook-session]]: M1 done, a real session sent back by the Stop hook
 - [[2026-12-16-ignore-list]]: M1, the `testguard.toml` ignore list
 - [[2026-12-16-m1-code-done-session]]: the day's session: PRs 9 and 10 merged after review, all M1 code in, work paused

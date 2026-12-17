@@ -52,7 +52,7 @@ Where a thing goes, in one question each:
 | A dataset to judge for training or testing | `sources/datasets/` | `short-name.md`, plus a row in `maps/datasets.md` |
 | The full text of a book or article | `sources/raw/` | same name as its source page |
 | An architecture decision (ADR) | `decisions/` | `NNNN-short-title.md`, e.g. `0001-fail-closed.md`, `type: decision` |
-| A real case of an agent weakening a test | `cheating-diffs/` | `short-name.md`, `type: case`, plus a fixture in `tests/fixtures/` |
+| A real case of an agent weakening a test | `cheating-diffs/` | `short-name.md`, `type: case`, plus its case folder in `tests/dataset/cheating/` |
 | A raw thought or idea to keep private | `private/` | anything |
 
 **Sources vs wiki.** A source page is about *one thing someone else made* (a book, an
@@ -69,7 +69,8 @@ Consequences, In an interview. The last one is the choice in two sentences you c
 A replaced ADR stays, with `status: evergreen` and a line at the top linking its replacement.
 
 **Cheating cases** (`cheating-diffs/`) use the sections Source, The diff, What was weakened,
-Rule that catches it, Fixture. Every case has a fixture folder of the same name.
+Rule that catches it, Fixture. Every case has a folder of the same name in
+`tests/dataset/cheating/`, scored by `testguard eval`, not by the fixture suite (ADR 0016).
 
 **Inbox** should be emptied regularly: each item becomes a source or wiki page, or is deleted.
 

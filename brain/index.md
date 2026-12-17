@@ -48,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-17-eval-command]]: M2, `testguard eval` and the first dataset
 - [[2026-12-16-recorded-stop-hook-session]]: M1 done, a real session sent back by the Stop hook
 - [[2026-12-16-ignore-list]]: M1, the `testguard.toml` ignore list
 - [[2026-12-16-m1-code-done-session]]: the day's session: PRs 9 and 10 merged, all M1 code in, work paused

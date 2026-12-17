@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 mod config;
 pub mod diff;
+pub mod eval;
 mod parse;
 mod rules;
 

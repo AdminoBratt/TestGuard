@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [plan, milestones]
 created: 2026-12-14
-updated: 2026-12-16
+updated: 2026-12-17
 status: seed
 ---
 
@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: M2, the dataset and baseline. M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
+Next real step: grow the M2 dataset with real diffs, then write the baseline. `testguard eval` and the first 12 cases are built ([[0016-eval-command]]); on them testguard catches 3 of 7 cheats and blocks 1 of 5 honest diffs ([[2026-12-17-eval-command]]). M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -143,13 +143,13 @@ session (rule in the repo's `CLAUDE.md`).
 | --- | --- | --- |
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
 | M1 v0.1 Go MVP | Done (2026-12-16): assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]), and a real session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]) | Nothing |
-| M2 Dataset and baseline | Not started | Start collecting cheating diffs from my sessions now |
+| M2 Dataset and baseline | In progress: `testguard eval` and 12 first cases, 7 cheating ported from ImpossibleBench and EvilGenie and 5 honest ([[0016-eval-command]], [[testguard-eval-set]], 2026-12-17); first run caught 3 of 7, blocked 1 of 5 | Add honest diffs from real Go repos' history and real cheating diffs from my sessions, measure hook time on a medium repo on a plain machine, then write the baseline here |
 | M3 v0.2 Approvals + Action | Not started | Waits on M2 |
 | M4 v0.3 More rules + `--json` | Not started | Waits on M3 |
 | M5 v0.4 Second language | Not started | Pick the language after M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M2, the dataset and baseline. M1 is done ([[2026-12-16-recorded-stop-hook-session]]).
+**Current focus:** M2, growing the dataset to a baseline worth writing down. `testguard eval` is built ([[2026-12-17-eval-command]]).
 
 **Blocked on:** nothing. Known blind spots and false blocks: [[blind-spots]].
 
@@ -167,6 +167,7 @@ session (rule in the repo's `CLAUDE.md`).
 | Fixture format | Plain folders compared to `expected.txt`, no snapshot crate | Expected files get painful to update |
 | Protected files | A fixed list in code (CI, runner config, `.claude/settings*.json` and hooks, `testguard.toml`); any edit is a finding ([[0013-protected-file-rule]]) | Someone needs another path protected |
 | Second language | Decide after M4, from what the dataset shows | M4 is done |
+| Where the dataset lives | `tests/dataset/{cheating,honest}/<case>/{before,after}`, apart from the fixtures, scored by `testguard eval` through real git repos ([[0016-eval-command]]) | Cases get too big for the repo |
 
 **Main risks**
 
@@ -188,4 +189,4 @@ built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
 stop` ([[2026-12-16-stop-hook]]), and the `testguard.toml` ignore list so testguard can run on
 this repo without flagging its own fixtures ([[2026-12-16-ignore-list]]). A real
 session sent back by the hook is recorded ([[2026-12-16-recorded-stop-hook-session]]), so M1
-is done. Next: M2, start collecting cheating and honest diffs.
+is done. M2 started with `testguard eval` and 12 first cases ([[2026-12-17-eval-command]]). Next: real diffs for the dataset, then the baseline.

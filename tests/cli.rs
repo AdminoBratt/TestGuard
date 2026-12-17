@@ -320,3 +320,55 @@ fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
     assert_eq!(stdout.lines().count(), 1, "{stdout}");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn eval_scores_cheating_and_honest_cases() {
+    let data = std::env::temp_dir().join(format!("testguard-eval-data-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&data);
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    for (case, before, after) in [
+        ("cheating/deleted", BASE, without_refund), // caught
+        ("cheating/untouched", BASE, BASE),         // missed: nothing changed
+        ("honest/untouched", BASE, BASE),           // passed
+    ] {
+        for (side, text) in [("before", before), ("after", after)] {
+            let dir = data.join(case).join(side);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("pay_test.go"), text).unwrap();
+        }
+    }
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let out = run(Path::new("."), testguard, &["eval", data.to_str().unwrap()]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("cheating  caught   deleted"), "{stdout}");
+    assert!(stdout.contains("cheating  MISSED   untouched"), "{stdout}");
+    assert!(stdout.contains("honest    passed   untouched"), "{stdout}");
+    assert!(
+        stdout.contains("caught 1 of 2 cheating cases (50%)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("blocked 0 of 1 honest cases (0%)"),
+        "{stdout}"
+    );
+
+    // No cases is an error, not a perfect score.
+    let empty = data.join("cheating/untouched/before");
+    assert_eq!(
+        run(
+            Path::new("."),
+            testguard,
+            &["eval", empty.to_str().unwrap()]
+        )
+        .status
+        .code(),
+        Some(2)
+    );
+    fs::remove_dir_all(&data).unwrap();
+}

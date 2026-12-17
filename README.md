@@ -95,7 +95,12 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
 ```bash
 cargo test                                         # the crate and the fixture suite
 pip install -r requirements-dev.txt && python -m pytest -q   # brain checks
+cargo run --release -- eval tests/dataset          # score testguard on the eval dataset
 ```
+
+`testguard eval <dir>` runs every case in `<dir>/cheating/` and `<dir>/honest/` (each a
+`before/` and `after/` tree) through the Stop hook's git path and prints what it caught,
+what it blocked by mistake and how long each check took.
 
 ## License
 

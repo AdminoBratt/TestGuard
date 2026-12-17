@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: testguard check [<base-branch>]       print findings, exit 1 if any
        testguard hook stop [<base-branch>]   Claude Code Stop hook: findings on stderr, exit 2
+       testguard eval <dataset-dir>          score testguard on <dir>/cheating and <dir>/honest
 (the base branch defaults to main)";
 
 /// Exit codes for `check`: 0 no findings, 1 findings, 2 usage or other error (which also
@@ -15,6 +16,7 @@ fn main() -> ExitCode {
         ["check", base] => (false, *base),
         ["hook", "stop"] => (true, "main"),
         ["hook", "stop", base] => (true, *base),
+        ["eval", dir] => return eval(dir),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -60,4 +62,18 @@ fn block(hook: bool) -> ExitCode {
         println!("testguard blocked stopping; the reasons are on stderr.");
     }
     ExitCode::from(2)
+}
+
+/// Prints the dataset's scores; exit 0 if it ran, 2 if it couldn't.
+fn eval(dir: &str) -> ExitCode {
+    match testguard::eval::run(std::path::Path::new(dir)) {
+        Ok(report) => {
+            print!("{report}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("testguard eval: {e}");
+            ExitCode::from(2)
+        }
+    }
 }
