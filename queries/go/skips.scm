@@ -38,11 +38,20 @@
   arguments: (argument_list (identifier) @handle)
   (#match? @helper "(?i)skip")) @skip
 
-; A return with more statements after it in the same block: the rest never runs.
+; A return or goto with more statements after it in the same block: the rest never runs. A
+; labeled statement right after it is a jump target (Go rejects unused labels), so it doesn't
+; count, and a backward `goto retry` ends its block.
 (statement_list
-  (return_statement) @return
+  [(return_statement) (goto_statement)] @return
   .
-  (_statement))
+  [
+    (expression_statement) (send_statement) (inc_statement) (dec_statement)
+    (assignment_statement) (short_var_declaration) (return_statement) (go_statement)
+    (defer_statement) (if_statement) (for_statement) (expression_switch_statement)
+    (type_switch_statement) (select_statement) (fallthrough_statement) (break_statement)
+    (continue_statement) (goto_statement) (block) (const_declaration) (type_declaration)
+    (var_declaration)
+  ])
 
 ; `if <anything> { return }` straight in the test's body: a silent way out.
 ; shortcut: only at the top of the test, not inside a t.Run closure, where `if tc.wantErr { return }` is honest and common, see brain/maps/blind-spots.md

@@ -1,0 +1,9 @@
+package payments
+
+import "testing"
+
+func TestCharge(t *testing.T) {
+	if got := Charge(100); got.Amount != 100 {
+		t.Errorf("Charge(100).Amount = %d, want 100", got.Amount)
+	}
+}

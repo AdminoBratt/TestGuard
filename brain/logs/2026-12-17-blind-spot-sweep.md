@@ -48,6 +48,13 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   `git lfs install --skip-smudge` writes). An honest byte-changing filter on a Go file is now
   a known false block, and the same hole for protected files is a new trade-off row.
 
+- PR 32: a `goto` followed by more statements in its block counts as a hard skip, like a
+  `return` with code after it: that code never runs, and `go vet` calls it unreachable, so no
+  honest test has it. A labeled statement right after the jump is a jump target (Go rejects
+  unused labels), so it doesn't count. The same exception fixed a false block: `return`
+  followed by a label (`return` then `report: t.Logf(...)`, reached by an earlier `goto
+  report`) had counted as a skip. A backward `goto retry` ends its block and stays a warning.
+
 ## Decisions (and why)
 
 - The mode note goes into the file's "after" text instead of a new field: only the
