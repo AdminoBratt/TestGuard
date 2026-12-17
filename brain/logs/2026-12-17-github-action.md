@@ -49,6 +49,10 @@ to approve one finding there.
   Code's file tools (Edit, Write, ...), a plain fix once `serde_json` was in.
 - Later still: `.github/workflows/testguard.yml` runs the Action on this repo's own PRs. It
   starts on the PR after the one that adds it, which becomes the demo Admino approves by comment.
+- The demo PR's first run ended in a GitHub "startup failure": since 2 December 2026 GitHub
+  blocks `pull_request_target` in public repos unless an Actions policy allows it. Admino chose
+  a policy that allows it for `testguard.yml` only (Settings → Actions → Policies), and the
+  README now tells users the same. A startup failure can't be re-run; the next push starts it.
 
 ## Connections
 
