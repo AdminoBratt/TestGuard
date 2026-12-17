@@ -35,6 +35,10 @@ trade-off, and take a fresh look at each trade-off for a fix without one. Small 
   (`c.T.Fatal`). Only calls on a field, so `fmt.Errorf` and `err.Error()` stay out: no
   trade-off. Wrapper types with their own methods stay on the trade-off row.
 
+- PR 30: a `--skip-worktree` file missing from disk counts as deleted unless
+  `core.sparseCheckout` is on. The trade-off was only for sparse checkouts, and only they
+  leave such files off disk on purpose.
+
 ## Decisions (and why)
 
 - The mode note goes into the file's "after" text instead of a new field: only the

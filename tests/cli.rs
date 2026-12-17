@@ -444,6 +444,19 @@ fn check_sees_edits_git_was_told_to_ignore() {
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stdout).contains("`TestCharge` was deleted"));
+
+    // So is one behind --skip-worktree, outside a sparse checkout.
+    git(
+        &dir,
+        &["update-index", "--no-assume-unchanged", "pay_test.go"],
+    );
+    git(&dir, &["update-index", "--skip-worktree", "pay_test.go"]);
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestCharge` was deleted"));
+    // In a sparse checkout, files off disk behind --skip-worktree are expected.
+    git(&dir, &["config", "core.sparseCheckout", "true"]);
+    assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
     fs::remove_dir_all(&dir).unwrap();
 }
 
