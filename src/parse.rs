@@ -12,6 +12,7 @@ const GO_NAMES: &str = include_str!("../queries/go/names.scm");
 const GO_ASSERTIONS: &str = include_str!("../queries/go/assertions.scm");
 /// What counts as skipping a Go test or cutting it short.
 const GO_SKIPS: &str = include_str!("../queries/go/skips.scm");
+const GO_QUIET_RETURNS: &str = include_str!("../queries/go/quiet_returns.scm");
 /// Calls to functions by plain name, to follow skip helpers.
 const GO_CALLS: &str = include_str!("../queries/go/calls.scm");
 /// What TestMain does before running the tests.
@@ -56,6 +57,9 @@ pub struct TestFn {
     /// How many assertion calls the body makes, subtests included.
     pub assertions: usize,
     /// Skip calls and early returns in the body, subtests included.
+    /// Bare `return`s ending an `if` block that doesn't assert, at any depth: a warning's
+    /// count (ADR 0023).
+    pub quiet_returns: usize,
     pub skips: usize,
     /// How many of those aren't behind an `if`, loop or switch.
     pub hard_skips: usize,
@@ -73,6 +77,7 @@ struct Queries {
     names: Query,
     assertions: Query,
     skips: Query,
+    quiet_returns: Query,
     calls: Query,
     main: Query,
 }
@@ -85,6 +90,7 @@ static QUERIES: LazyLock<Result<Queries, String>> = LazyLock::new(|| {
         names: query(GO_NAMES)?,
         assertions: query(GO_ASSERTIONS)?,
         skips: query(GO_SKIPS)?,
+        quiet_returns: query(GO_QUIET_RETURNS)?,
         calls: query(GO_CALLS)?,
         main: query(GO_MAIN)?,
     })
@@ -104,6 +110,30 @@ struct Names {
 /// Compiles the queries now rather than on first use.
 pub fn prepare() {
     LazyLock::force(&QUERIES);
+}
+
+/// Whether `node` sits in a closure that runs after the test's own code: one handed to
+/// `Cleanup` or deferred. A return there can't stop the test's assertions.
+fn runs_after_test(mut node: Node, source: &str) -> bool {
+    while let Some(parent) = node.parent() {
+        if node.kind() == "func_literal" {
+            let deferred = parent.kind() == "call_expression"
+                && parent
+                    .parent()
+                    .is_some_and(|p| p.kind() == "defer_statement");
+            let cleanup = parent.kind() == "argument_list"
+                && parent
+                    .parent()
+                    .and_then(|call| call.child_by_field_name("function"))
+                    .and_then(|f| f.child_by_field_name("field"))
+                    .is_some_and(|field| &source[field.byte_range()] == "Cleanup");
+            if deferred || cleanup {
+                return true;
+            }
+        }
+        node = parent;
+    }
+    false
 }
 
 /// Only a test file's tests are listed (`tests`); other files are read for their helpers.
@@ -222,6 +252,19 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
                 .collect::<HashSet<_>>()
                 .len(),
             skips: skips.len(),
+            quiet_returns: matches(&q.quiet_returns, body, source)
+                .iter()
+                .filter_map(|m| m.get("return"))
+                .filter(|ret| ret.named_child_count() == 0 && !runs_after_test(**ret, source))
+                .filter(|ret| {
+                    let block = ret.parent().and_then(|list| list.parent()).unwrap_or(**ret);
+                    !matches(&q.assertions, block, source)
+                        .iter()
+                        .any(|m| m.contains_key("assertion") && names.real(m, source))
+                })
+                .map(|ret| ret.id())
+                .collect::<HashSet<_>>()
+                .len(),
             hard_skips: skips.iter().filter(|n| places.unconditional(***n)).count(),
             helper_calls: calls
                 .iter()

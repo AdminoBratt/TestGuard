@@ -109,6 +109,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::deleted_tests(&before, &after));
     findings.extend(rules::dropped_assertions(&before, &after));
     findings.extend(rules::added_skips(&before, &after));
+    findings.extend(rules::added_quiet_returns(&before, &after));
     findings.extend(rules::test_main_never_runs(&before, &after));
     // The rules above saw every file, so a helper in an ignored folder still counts for the
     // tests outside it. The config itself is never ignored.
@@ -255,6 +256,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 body: t.body.clone(),
                 assertions: t.assertions,
                 skips: t.skips + helper_skips.len(),
+                quiet_returns: t.quiet_returns,
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,
             });

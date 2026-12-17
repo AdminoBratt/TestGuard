@@ -1,0 +1,1 @@
+store/store_test.go: warning: test `TestSave` gained an `if` that returns without asserting (0 before, 1 now), so part of it may stop running without failing. Check that it's a real case, not a skip.

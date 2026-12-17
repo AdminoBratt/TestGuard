@@ -12,7 +12,8 @@ status: seed
 # ADR 0023: two tiers, block and warn
 
 Status: accepted (Admino, 2026-12-17). The tier itself and the first warning rules (test
-scripts and env files) are built ([[2026-12-17-warning-tier]]); the other *Warn* rows follow.
+scripts and env files) are built ([[2026-12-17-warning-tier]]), then quiet returns
+([[2026-12-17-quiet-return-warning]]); the other *Warn* rows follow.
 
 ## Context
 
