@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** Python (M5), moved ahead of M4 and the rest of M3 on 2026-12-17 ([[2026-12-17-python-focus]]): the Python parser and rules, then a Python dataset mined from public agent PRs and benchmark patches. M2 is done; the Go baseline is 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest diffs blocked, and a hook median of about 115 ms on Linux and 315 ms on Windows. M0, M1 are done and M3's approvals, Action and first warnings are in; every known gap is on [[blind-spots]]. Status checked 2026-12-17.
+**Current focus:** Python (M5), moved ahead of M4 and the rest of M3 on 2026-12-17 ([[2026-12-17-python-focus]]): Python tests are found and deleted ones block ([[0025-python-test-identity]]), and the pytest config that can hide tests is protected ([[0026-python-protected-parts]]); next the Python assertion-drop and skip rules, then a Python dataset mined from SWE-bench Verified agent patches and AIDev's agent PRs. Python score so far: 3 of 4 cheats caught, 0 of 3 honest blocked. M2 is done; the Go baseline is 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest diffs blocked, and a hook median of about 115 ms on Linux and 315 ms on Windows. M0, M1 are done and M3's approvals, Action and first warnings are in; every known gap is on [[blind-spots]]. Status checked 2026-12-17.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,8 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: Python config is protected by the part that picks the tests: conftest hooks and collection settings, the pytest/tox/plugin settings in pyproject.toml and setup.cfg, and runner and startup files whole ([[0026-python-protected-parts]]) ([[2026-12-17-python-focus]])
+- 2026-12-17: Python tests are named by pytest node id with the file, and the existing rules run on them unchanged ([[0025-python-test-identity]]) ([[2026-12-17-python-focus]])
 - 2026-12-17: Python is the main focus now, ahead of M4; real cheating data comes from mining public agent PRs and benchmark patches, not my own sessions; M2 closed with the Go baseline ([[2026-12-17-python-focus]])
 - 2026-12-17: testguard compares file contents, not git's size-and-time shortcut, and reads CRLF as LF, after the Windows run found a bypass and a false block ([[2026-12-17-windows-run]])
 - 2026-12-17: The blind-spot sweep (PRs 27-33) fixed every row that had a fix with no trade-off; the rest were re-checked and kept, each with its reason in the log ([[2026-12-17-blind-spot-sweep]])
@@ -145,7 +147,7 @@ in `decisions/`.
 ## Open questions
 
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
-- Where do real cheating diffs come from, besides my own sessions? (Honest ones now come from real Go projects' commits.)
+- For me: create a bot GitHub account for agents, and make `testguard` a required check in protect-main.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 
 ## Logs
