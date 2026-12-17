@@ -803,3 +803,51 @@ fn git_state_that_hides_changes_warns_in_check_only() {
     assert_eq!(out.status.code(), Some(0));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn an_edit_with_its_old_mtime_put_back_is_still_seen() {
+    let dir = repo("mtime", &[("pay_test.go", BASE)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    // Settings an agent can write to `.git/config`: git then trusts size and whole-second
+    // mtime alone (Windows always trusts them, having no ctime or inode to check).
+    git(&dir, &["config", "core.trustctime", "false"]);
+    git(&dir, &["config", "core.checkStat", "minimal"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    run(&dir, "git", &["update-index", "--refresh"]);
+    let file = dir.join("pay_test.go");
+    let mtime = fs::metadata(&file).unwrap().modified().unwrap();
+    // Same size: `TestRefund` becomes `testRefund`, which go test no longer runs.
+    fs::write(&file, BASE.replace("func TestRefund", "func testRefund")).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    let diff = run(&dir, "git", &["diff", "--name-only", "HEAD"]);
+    assert_eq!(String::from_utf8_lossy(&diff.stdout), "", "git is fooled");
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestRefund` was deleted"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn windows_line_ends_change_no_verdict() {
+    // A body over several lines, so line ends fall inside it.
+    let base = "package pay\n\nimport \"testing\"\n\nfunc TestRefund(t *testing.T) {\n\tt.Fatal(\"b\")\n}\n";
+    let dir = repo("crlf", &[("pay_test.go", base)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    // A Windows checkout: LF in git, CRLF on disk. A pure rename must still read as a rename.
+    git(&dir, &["config", "core.autocrlf", "true"]);
+    let renamed = base.replace("func TestRefund", "func TestRefundAll");
+    fs::write(dir.join("pay_test.go"), renamed.replace('\n', "\r\n")).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}

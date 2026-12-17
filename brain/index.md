@@ -50,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-17-windows-run]]: hook time on Windows, and two bugs it found
 - [[2026-12-17-git-state-warnings]]: `check` warns when git state hides a change
 - [[2026-12-17-blind-spot-sweep]]: going through every blind spot and trade-off again
 - [[2026-12-17-quiet-return-warning]]: M3, a warning for an `if` that returns without asserting
