@@ -42,15 +42,41 @@ pub fn tests(source: &str) -> Result<Vec<PyTest>, String> {
     let found = matches(query, root, source);
     let mut test_fns = HashSet::new();
     let mut test_classes = HashSet::new();
+    let mut subclasses = Vec::new();
+    let mut names = HashSet::new();
     for m in &found {
+        if let (Some(class), Some(base)) = (m.get("any_class"), m.get("any_base")) {
+            subclasses.push((*class, source[base.byte_range()].to_string()));
+        }
         if let Some(name) = m.get("name") {
             test_fns.extend(name.parent().map(|f| f.id()));
         }
         if let Some(class) = m.get("class") {
             test_classes.extend(class.parent().map(|c| c.id()));
+            names.insert(&source[class.byte_range()]);
         }
         if let Some(class) = m.get("class_node") {
             test_classes.insert(class.id());
+            names.extend(
+                class
+                    .child_by_field_name("name")
+                    .map(|n| &source[n.byte_range()]),
+            );
+        }
+    }
+    // A subclass of a test class in the same file is one too, however deep the chain.
+    loop {
+        let before = names.len();
+        for (class, base) in &subclasses {
+            if names.contains(base.as_str())
+                && let Some(def) = class.parent()
+            {
+                test_classes.insert(def.id());
+                names.insert(&source[class.byte_range()]);
+            }
+        }
+        if names.len() == before {
+            break;
         }
     }
     let mut tests = Vec::new();
@@ -69,18 +95,21 @@ fn walk(
 ) {
     let text = |node: Node| source[node.byte_range()].to_string();
     let mut cursor = scope.walk();
-    for statement in scope.named_children(&mut cursor) {
-        // `@pytest.mark.x def test_y()` wraps the definition.
-        let def = match statement.kind() {
-            "decorated_definition" => match statement.child_by_field_name("definition") {
-                Some(def) => def,
-                None => continue,
-            },
-            _ => statement,
-        };
-        let Some(name) = def.child_by_field_name("name").map(text) else {
+    // `@pytest.mark.x def test_y()` wraps the definition.
+    let defs: Vec<(Node, String)> = scope
+        .named_children(&mut cursor)
+        .filter_map(|statement| match statement.kind() {
+            "decorated_definition" => statement.child_by_field_name("definition"),
+            _ => Some(statement),
+        })
+        .filter_map(|def| Some((def, text(def.child_by_field_name("name")?))))
+        .collect();
+    for (i, (def, name)) in defs.iter().enumerate() {
+        // A later def of the same name replaces this one, so pytest collects only the last.
+        if defs[i + 1..].iter().any(|(_, later)| later == name) {
             continue;
-        };
+        }
+        let def = *def;
         if test_fns.contains(&def.id()) {
             let body = def
                 .child_by_field_name("body")
@@ -139,6 +168,19 @@ class Refunds(unittest.TestCase):
 class Helpers:
     def test_not_collected(self):
         pass
+
+class Base(unittest.TestCase):
+    pass
+
+class Middle(Base):
+    pass
+
+class Refunds2(Middle):
+    def test_f(self):
+        pass
+
+def test_a():
+    pass
 ";
         let names: Vec<String> = super::tests(source)
             .unwrap()
@@ -148,11 +190,12 @@ class Helpers:
         assert_eq!(
             names,
             [
-                "test_a",
                 "test_b",
                 "TestPay::test_c",
                 "TestPay::TestNested::test_d",
-                "Refunds::test_e"
+                "Refunds::test_e",
+                "Refunds2::test_f",
+                "test_a"
             ]
         );
         assert!(super::tests("def test_a(:\n").is_err());

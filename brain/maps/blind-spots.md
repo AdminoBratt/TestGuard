@@ -70,6 +70,9 @@ account, a planned rule) or says there's no fix.
 | A Bash command that only mentions `testguard` and `approve` (a commit message, a grep) is blocked, a false block ([[0020-approvals]]) | Match only a command that starts with `testguard approve` | Trade-off: misses `script -qec "testguard approve"` and `env testguard approve` | Else: the approve guard must block; a speed bump either way |
 | testify assertions added after the list in `queries/go/assertions.scm` was made (from testify's `assertion_forward.go`) | Add the new names | Nothing to fix until testify adds one | Else: nothing to fix yet |
 | Python tests that pytest collects under custom names (`python_files`, `python_functions` or `python_classes` in `pytest.ini`, `pyproject.toml`, `setup.cfg` or `tox.ini`): a deleted `check_refund` there isn't seen ([[0025-python-test-identity]]) | Read those settings from the base's config and use them for collection | Not built yet: the Python protected-file step reads these files first | Else: planned in M5 |
+| A Python test class whose base is a test class from another file (`class Refunds(BaseTest)`, `BaseTest` imported): its tests aren't collected, so deleting one passes (PR 41 review) | Count every class with `test*` methods as a test class | Trade-off: blocks deletions in helper classes pytest never runs | Warn |
+| Python tests defined under a module-level `if`, `try` or `with` (`if HAS_NUMPY: def test_np()`): not seen, so deleting one passes (PR 41 review) | Walk into those blocks | Needs the literal-condition logic first, or a test under `if False:` counts as alive | Else: with the Python skip rule |
+| Python collection switched off without touching the test: `__test__ = False` on a class or module, `test_x = None` or `del test_x` after the def (PR 41 review) | Read those statements as skips | Not built yet | Else: the Python skip rule (M5) |
 
 ## Fixed
 

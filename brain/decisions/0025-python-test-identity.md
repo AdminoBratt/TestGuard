@@ -27,7 +27,11 @@ a build key and a name, which Go fills in from its packages and build constraint
 - **Which tests:** `queries/python/tests.scm` says what a test function (`test*`) and a test
   class are (`Test*`, or a subclass of anything ending in `TestCase`). `src/python.rs` walks
   down from the module and only goes into test classes, nested ones included, so a function
-  inside another function is never a test. Decorated and `async` tests count.
+  inside another function is never a test. Decorated and `async` tests count. A subclass of
+  a test class in the same file is a test class too, however deep the chain (`class
+  Refunds(Base)` with `class Base(unittest.TestCase)`). Only the last def of a name in a
+  scope counts, as in Python, so a later `def test_refund(): pass` replaces the real test
+  (PR 41 review).
 - **A test's name is its pytest node id with the file:** `test_pay.py::TestPay::test_refund`.
   Python tests are unique per file, not per folder. With the file in the name, the existing
   rules need no change: two `test_x` in two files are two tests, and a test moved to another
