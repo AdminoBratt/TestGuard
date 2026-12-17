@@ -20,4 +20,4 @@ jobs:
           persist-credentials: false
       # A merged commit of this repo, never ./ (the PR's own copy could switch the check off).
       # Bumping it is an edit to this protected file, so a human approves each bump.
-      - uses: AdminoBratt/TestGuard@41c5cd1a8e793d5fe218eefa2483ead377482731 # main on 2026-12-17
+      - uses: AdminoBratt/TestGuard@8cc143645d60c2396971d9959b9adf3ecacde66c # main on 2026-12-17, with this workflow
