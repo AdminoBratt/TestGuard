@@ -136,15 +136,26 @@ fn filtered_files(root: &Path) -> Result<Vec<String>, String> {
 /// `.git/config`) would never show. A copy of the index dated 1970 makes every entry "racily
 /// clean" to git, which then reads the file instead of trusting its stat.
 fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String, String> {
-    let copy = std::env::temp_dir().join(format!("testguard-index-{}", std::process::id()));
+    // Beside the real index, not in a shared temp folder. create_new never follows a symlink
+    // planted at the name; a leftover from a killed run is removed first.
+    let mut name = index.as_os_str().to_owned();
+    name.push(format!(".testguard-{}", std::process::id()));
+    let copy = std::path::PathBuf::from(name);
     // No index yet (nothing ever staged) is an empty one.
     if index.exists() {
-        std::fs::copy(index, &copy).map_err(|e| format!("could not copy the git index: {e}"))?;
-        std::fs::File::options()
+        let _ = std::fs::remove_file(&copy);
+        let copied = std::fs::File::options()
             .write(true)
+            .create_new(true)
             .open(&copy)
-            .and_then(|f| f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1)))
-            .map_err(|e| format!("could not date the git index copy: {e}"))?;
+            .and_then(|mut to| {
+                std::io::copy(&mut std::fs::File::open(index)?, &mut to)?;
+                to.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
+            });
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&copy);
+            return Err(format!("could not copy the git index: {e}"));
+        }
     }
     let out = Command::new("git")
         .current_dir(root)
@@ -403,6 +414,15 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
             {
                 let note = format!("\n[file mode {} -> {new}]", old.trim_start_matches(':'));
                 file.after = file.after.map(|text| text + &note);
+            } else if file.after.is_some() {
+                // Or only line ends changed, which `lf` hides: a hook script with CRLF breaks
+                // under bash.
+                let base = git(root, &["show", &format!("{merge_base}:{path}")])?;
+                let disk = std::fs::read(root.join(path))
+                    .map_err(|e| format!("could not read {path}: {e}"))?;
+                if base.as_bytes() != disk {
+                    file.after = file.after.map(|text| text + "\n[line endings changed]");
+                }
             }
         }
         files.push(file);

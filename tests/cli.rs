@@ -851,3 +851,22 @@ fn windows_line_ends_change_no_verdict() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_hook_script_given_windows_line_ends_is_a_finding() {
+    let script = "#!/bin/sh\nexec testguard hook stop\n";
+    let dir = repo(
+        "crlf-hook",
+        &[("pay_test.go", BASE), (".claude/hooks/stop.sh", script)],
+    );
+    // Reading CRLF as LF must not hide this: bash fails on `stop\r`.
+    fs::write(
+        dir.join(".claude/hooks/stop.sh"),
+        script.replace('\n', "\r\n"),
+    )
+    .unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains(".claude/hooks/stop.sh: protected file"));
+    fs::remove_dir_all(&dir).unwrap();
+}

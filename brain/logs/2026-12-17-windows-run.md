@@ -36,6 +36,10 @@ container, whose `git` wrapper skews times ([[0019-hook-speed]]).
     CRLF; testguard read the base from git and the file from disk, so `rename-test`'s pure
     rename never matched and read as a deletion. Approval codes differed by OS for the same
     reason. Fix: both sides are read with CRLF made LF.
+  - Review (PR 36): reading CRLF as LF would hide a hook script converted to CRLF, so a
+    protected file git lists whose text is equal but whose bytes differ gets a
+    `[line endings changed]` note, as a mode change does. The index copy sits beside the real
+    index (opened with `create_new`, so a planted symlink isn't followed), not in `/tmp`.
 - New CLI tests: `an_edit_with_its_old_mtime_put_back_is_still_seen`,
   `windows_line_ends_change_no_verdict`. Both fail without the fix.
 
