@@ -103,7 +103,10 @@ fn pre_tool_use() -> ExitCode {
     let mut input = String::new();
     let read = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)
         .map_err(|e| e.to_string())
-        .and_then(|_| approvals::tries_to_approve(&input));
+        .and_then(|_| {
+            let store = approvals::store().ok();
+            approvals::tries_to_approve(&input, store.as_deref().and_then(|s| s.parent()))
+        });
     match read {
         Ok(false) => ExitCode::SUCCESS,
         Ok(true) => {

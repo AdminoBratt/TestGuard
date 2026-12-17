@@ -78,9 +78,11 @@ Rust choices:
 - The PreToolUse hook matches text, so `t=testguard; $t approve`, or a script file that runs
   it, gets past the hook. Past the hook, the terminal check still stops it unless the agent
   fakes a terminal some way the text doesn't show. Logged on [[blind-spots]].
-- The hook also runs on Claude Code's file tools (Edit, MultiEdit, Write, NotebookEdit) and
-  blocks a write whose path ends in `testguard/approvals.txt` (added after PR 20; at first it
-  watched Bash only).
+- The hook also runs on file tools (Edit, MultiEdit, Write, NotebookEdit, MCP write tools by
+  their `path`) and PowerShell, added in PR 21. A write is blocked when its path, normalized
+  (`.`, `//` and `..` resolved by text), ends in `testguard/approvals.txt`, or when its folder is
+  the store's folder on disk (`fs::canonicalize` of both, which sees through symlinks and
+  Windows' other names for a file). At first the hook watched Bash only.
 - A Bash command that only mentions both words, such as a commit message about
   `testguard approve`, is blocked. That's rare outside this repo.
 - `serde_json` is a new dependency, for reading the hook input; matching the raw text also

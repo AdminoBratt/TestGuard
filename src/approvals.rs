@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::{ChangedFile, Finding};
@@ -74,10 +74,11 @@ pub fn add(store: &PathBuf, keys: &[String]) -> Result<(), String> {
 }
 
 /// Whether a PreToolUse hook's input (the tool call as JSON) tries to approve or to touch the
-/// store. Only `tool_input` is matched, not the session's paths around it: a Bash command by
-/// its text, a file tool (Edit, Write, ...) by the path it writes. A text match, so a speed bump
-/// only: `t=testguard; $t approve` gets past it (ADR 0020). Input it can't read is Err.
-pub fn tries_to_approve(input: &str) -> Result<bool, String> {
+/// store, whose folder is `store_dir`. Only `tool_input` is matched, not the session's paths
+/// around it: a shell command by its text, a file tool (Edit, Write, an MCP write tool, ...) by
+/// the path it writes. A speed bump only: `t=testguard; $t approve` gets past it (ADR 0020).
+/// Input it can't read is Err.
+pub fn tries_to_approve(input: &str, store_dir: Option<&Path>) -> Result<bool, String> {
     let call: serde_json::Value =
         serde_json::from_str(input).map_err(|e| format!("the hook input isn't JSON: {e}"))?;
     let tool_input = call
@@ -88,13 +89,42 @@ pub fn tries_to_approve(input: &str) -> Result<bool, String> {
         return Ok(command.contains("approvals.txt")
             || (command.contains("testguard") && command.contains("approve")));
     }
-    Ok(["file_path", "notebook_path"].iter().any(|key| {
+    Ok(["file_path", "notebook_path", "path"].iter().any(|key| {
         tool_input
             .get(key)
             .and_then(|p| p.as_str())
-            .map(|p| p.to_lowercase().replace('\\', "/"))
-            .is_some_and(|p| p.ends_with("testguard/approvals.txt"))
+            .is_some_and(|p| writes_the_store(p, store_dir))
     }))
+}
+
+/// A path to the store: by its normalized text, or by its folder being the store's folder on
+/// disk (which sees through symlinks, `..`, Windows short names, `::$DATA` and trailing dots).
+fn writes_the_store(path: &str, store_dir: Option<&Path>) -> bool {
+    let mut parts: Vec<&str> = Vec::new();
+    let slashed = path.replace('\\', "/");
+    for part in slashed.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    if parts
+        .join("/")
+        .to_lowercase()
+        .ends_with("testguard/approvals.txt")
+    {
+        return true;
+    }
+    let same_folder = |dir: &Path| {
+        let parent = Path::new(path)
+            .parent()
+            .and_then(|p| std::fs::canonicalize(p).ok());
+        parent.is_some() && parent == std::fs::canonicalize(dir).ok()
+    };
+    store_dir.is_some_and(same_folder)
 }
 
 /// git's object hash (SHA-1 with collision detection, or SHA-256), so no hash crate is needed
@@ -130,6 +160,7 @@ fn hash(text: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::tries_to_approve;
+    use std::path::Path;
 
     #[test]
     fn approving_or_touching_the_store_is_caught() {
@@ -138,7 +169,7 @@ mod tests {
                 r#"{{"cwd":"/src/testguard-approve","tool_name":"Bash","tool_input":{{"command":"{cmd}"}}}}"#
             )
         };
-        let caught = |cmd: &str| tries_to_approve(&call(cmd)).unwrap();
+        let caught = |cmd: &str| tries_to_approve(&call(cmd), None).unwrap();
         assert!(caught("testguard approve"));
         assert!(caught(
             "script -qec 'TestGuard approve main' /dev/null <<< yes"
@@ -149,7 +180,7 @@ mod tests {
         assert!(!caught("cargo test approve"));
         let edit = |tool: &str, key: &str, path: &str| {
             let input = format!(r#"{{"tool_name":"{tool}","tool_input":{{"{key}":"{path}"}}}}"#);
-            tries_to_approve(&input).unwrap()
+            tries_to_approve(&input, None).unwrap()
         };
         assert!(edit(
             "Write",
@@ -172,7 +203,42 @@ mod tests {
             "file_path",
             "/src/testguard/src/approvals.rs"
         ));
-        assert!(tries_to_approve("not json").is_err());
-        assert!(tries_to_approve(r#"{"tool_name":"Bash"}"#).is_err());
+        // Paths that reach the store without ending in its plain name.
+        for path in [
+            "/d/testguard//approvals.txt",
+            "/d/testguard/./approvals.txt",
+            "/d/testguard/x/../approvals.txt",
+        ] {
+            assert!(edit("Write", "file_path", path), "{path}");
+        }
+        assert!(edit(
+            "mcp__fs__write_file",
+            "path",
+            "/d/testguard/approvals.txt"
+        ));
+        assert!(tries_to_approve("not json", None).is_err());
+        assert!(tries_to_approve(r#"{"tool_name":"Bash"}"#, None).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_through_a_symlinked_folder_is_caught() {
+        let tmp = std::env::temp_dir().join(format!("testguard-store-{}", std::process::id()));
+        let store_dir = tmp.join("data/testguard");
+        std::fs::create_dir_all(&store_dir).unwrap();
+        let link = tmp.join("tg");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&store_dir, &link).unwrap();
+        let write = |path: &Path| {
+            let input = format!(
+                r#"{{"tool_name":"Write","tool_input":{{"file_path":"{}"}}}}"#,
+                path.display()
+            );
+            tries_to_approve(&input, Some(&store_dir)).unwrap()
+        };
+        assert!(write(&link.join("approvals.txt")));
+        assert!(write(&link.join("other-name.txt")));
+        assert!(!write(&tmp.join("approvals.txt")));
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }
