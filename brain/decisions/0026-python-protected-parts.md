@@ -24,16 +24,20 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
 ## Decision
 
 - **Whole file protected**, like a Makefile: `pytest.ini`, `.pytest.ini`, `tox.ini`,
-  `noxfile.py`, and any `pytest.py`, which can stand in for pytest itself.
+  `noxfile.py`; and what can stand in for pytest or run before it: `pytest.py`, a `pytest/` or
+  `_pytest/` folder, `sitecustomize.py`, `usercustomize.py` and `.pth` files (PR 42 review).
 - **Only the part that picks the tests is protected** in three files:
-  - `conftest.py`: the module-level `pytest_*` hook functions and the `collect_ignore`,
-    `collect_ignore_glob`, `pytest_plugins` and `pytestmark` settings
+  - `conftest.py`: `pytest_*` hook functions and the `collect_ignore`,
+    `collect_ignore_glob`, `pytest_plugins` and `pytestmark` settings, at any depth (a hook
+    under an `if` counts), and a hook bound by assignment (`pytest_x = f`)
     (`queries/python/conftest.scm`). A change there blocks, naming the hook or setting. Any
     other change only warns ([[0023-block-and-warn]]): a fixture can weaken a test, but most
     fixture edits are honest.
-  - `pyproject.toml`: the `[tool.pytest]` table (with `ini_options`), compared as parsed TOML,
+  - `pyproject.toml`: the `[tool.pytest]` and `[tool.tox]` tables, compared as parsed TOML,
     so reordering keys isn't a change.
-  - `setup.cfg`: the `[tool:pytest]` section, line by line.
+  - `setup.cfg`: the `[tool:pytest]`, `[tox:tox]` and `[testenv...]` sections, line by line.
+    A section name ends at the first `]`, as in pytest's reader, so `[tool:pytest] # c`
+    counts.
 - A version that can't be read blocks (fail closed, [[0001-fail-closed]]).
 
 ## Why
@@ -44,8 +48,8 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
 
 ## Consequences
 
-- Hooks that live outside the conftest (a plugin module named in `pytest_plugins`, a hook
-  under an `if`) and other runners configured in `pyproject.toml` aren't covered; logged on
+- Hooks that live outside the conftest (a plugin module named in `pytest_plugins`, a
+  `pytest11` entry point) and other runners configured in `pyproject.toml` aren't covered; logged on
   [[blind-spots]].
 - An honest edit to `tox.ini` or `pytest.ini` blocks until a human approves, as for a
   Makefile.

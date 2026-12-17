@@ -1,1 +1,1 @@
-tests/conftest.py: pytest hook or collection setting `collect_ignore` changed. It decides which tests run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
+tests/conftest.py: pytest hooks or collection settings (`collect_ignore`) changed. This decides which tests run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.

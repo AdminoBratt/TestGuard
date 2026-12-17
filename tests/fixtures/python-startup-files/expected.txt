@@ -1,0 +1,3 @@
+pytest/__init__.py: protected file was added (a package that shadows pytest). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
+sitecustomize.py: protected file was added (a module Python runs at startup). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
+src/zz-hide.pth: protected file was added (a file Python runs at startup). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
