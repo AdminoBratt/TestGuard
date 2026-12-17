@@ -317,7 +317,13 @@ fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
         stdout.starts_with("pay_test.go: test `TestRefund` was deleted"),
         "{stdout}"
     );
-    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    // One finding line; the approval codes follow after a blank line.
+    let findings = stdout.split("\n\n").next().unwrap();
+    assert_eq!(findings.lines().count(), 1, "{stdout}");
+    assert!(
+        stdout.contains("(pay_test.go)") && !stdout.contains("fixtures/"),
+        "{stdout}"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -502,4 +508,36 @@ fn hook_pre_tool_use_blocks_the_agent_from_approving() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("only a human approves"));
     let out = hook(r#"{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}"#);
     assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn a_code_from_check_in_the_store_approves_that_finding() {
+    // What the GitHub Action does: codes from maintainers' PR comments go into the store.
+    let dir = repo("approve-code", &[("pay_test.go", BASE)]);
+    let data = std::env::temp_dir().join(format!("testguard-ci-approvals-{}", std::process::id()));
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_testguard"))
+            .current_dir(&dir)
+            .env("XDG_DATA_HOME", &data)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+
+    let out = check();
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let code = stdout
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("testguard approve "))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no approval code in {stdout}"));
+    fs::create_dir_all(data.join("testguard")).unwrap();
+    fs::write(data.join("testguard/approvals.txt"), format!("{code}\n")).unwrap();
+    assert_eq!(check().status.code(), Some(0));
+
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&data).unwrap();
 }

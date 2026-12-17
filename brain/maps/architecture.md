@@ -66,6 +66,7 @@ flowchart LR
 | Vendored Go grammar | `vendor/tree-sitter-go/` | tree-sitter-go 0.25.0 with a two-line Go 1.26 `new(value)` patch and the parser regenerated from it; a path dependency of the crate ([[0018-vendored-go-grammar]]) | parse |
 | Approvals | `src/approvals.rs` | Human approvals in `approvals.txt` in the user's data folder, outside the repo; each key is git's hash of a finding plus the whole diff, so any later edit blocks again ([[0020-approvals]]) | git (`hash-object`), the user's data dir |
 | JSON render (planned) | `src/render.rs` | `--json`. The hook's stderr + exit 2 lives in `main` today | stdout |
+| GitHub Action | `action.yml` | A composite action: builds testguard with `cargo install`, writes the codes from maintainers' `testguard approve <code>` PR comments into a store in the runner's temp folder, then runs `testguard check origin/<base>` ([[0021-github-action]]). The network call is the Action's, not testguard's | GitHub API (`gh`), the CLI |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
 | Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
 | CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans` | GitHub |
@@ -86,6 +87,8 @@ flowchart LR
 - **Only `diff` and `approve` touch the disk; only `main` and `render` touch the terminal.**
   The core is pure and tested through fixtures.
 - **CI is the backstop the agent can't touch.** It runs from the PR, not from the agent's session.
+  Approvals there are maintainers' PR comments, read by the Action, so testguard stays offline
+  ([[0021-github-action]]).
 
 ## How one run flows
 
@@ -126,6 +129,17 @@ unapproved findings, asks for `yes`, and appends their keys to the store.
 `testguard hook pre-tool-use` reads the Bash call's JSON from stdin and exits 2 if its
 `tool_input` names
 `testguard` and `approve`, or `approvals.txt`.
+
+The GitHub Action (`action.yml`, [[0021-github-action]]) on a pull request, from a
+`pull_request_target` workflow (the base branch's copy) that checks out the PR head as data:
+
+1. It builds testguard in the action's own folder, so a `rust-toolchain.toml` in the PR can't
+   choose the `cargo` that runs.
+2. It lists the PR's comments with `gh api`, keeps `testguard approve <code>` lines from
+   people whose repo permission is admin, maintain or write (no bots), and writes the codes to
+   `$RUNNER_TEMP/testguard-data/testguard/approvals.txt`.
+3. It runs `testguard check origin/<base>` with `XDG_DATA_HOME` pointing there: the same run as
+   above, so the job fails on any unapproved finding and its log prints each finding's code.
 
 `testguard eval <dir>`, the scoring run ([[0016-eval-command]]):
 

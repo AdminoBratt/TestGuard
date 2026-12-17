@@ -31,7 +31,8 @@ Go first.
 - Assertions are fuzzier than C#'s `Assert.*`: Go checks are often `if got != want {
   t.Errorf(...) }`. The MVP counts `t.Error*`, `t.Fatal*`, `t.Fail*` and testify
   `assert.*`/`require.*` calls, and the M2 dataset will show the misses.
-- C# stays a candidate for the second language in M5.
+- The second language in M5 is Python, chosen 2026-12-17 ([[0022-python-second-language]]); C#
+  and TypeScript are out of the plan.
 
 ## In an interview
 

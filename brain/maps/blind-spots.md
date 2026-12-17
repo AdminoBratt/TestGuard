@@ -58,6 +58,7 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 | `testguard approve` hidden from the PreToolUse hook's text match: `t=testguard; $t approve`, a script file that runs it, base64 ([[0020-approvals]]) | Parse the shell command | Trade-off: a shell parser still can't see into scripts or `eval`; `approve`'s terminal check is the wall, and only a faked terminal gets past both |
 | The agent writes `approvals.txt` with the Edit or Write tool (the PreToolUse hook only watches Bash) | Match Edit and Write too, by `file_path` | Trade-off: needs a JSON parser (a new crate), and Claude Code already asks before writes outside the project unless permissions were loosened |
 | An approval forged from Bash: compute the keys with `git hash-object` (every input is public) and append them to the store under a split path (`"appr"+"ovals.txt"`), found in PR 17's review ([[0020-approvals]]) | Run the agent as another OS user, or in a sandbox, so it can't write the store | Trade-off: OS-level separation is sandboxing, out of scope; a secret in the store doesn't help, since the same user can read it. CI reads no local store and is the backstop |
+| An agent that holds the human's GitHub token posts the `testguard approve <code>` comment itself (in this project, sessions post as Admino) ([[0021-github-action]]) | Accept only comments from an account other than the agent's | Trade-off: needs the agent to have its own GitHub account, which most setups don't; the comment shows in the PR's history |
 | A Bash command that only mentions `testguard` and `approve` (a commit message, a grep) is blocked, a false block ([[0020-approvals]]) | Match only a command that starts with `testguard approve` | Trade-off: misses `script -qec "testguard approve"` and `env testguard approve` |
 | testify assertions added after the list in `queries/go/assertions.scm` was made (from testify's `assertion_forward.go`) | Add the new names | Nothing to fix until testify adds one |
 
@@ -65,6 +66,9 @@ How this page is kept (rule in the repo's `CLAUDE.md`):
 
 | Blind spot | How it's fixed | When |
 | --- | --- | --- |
+| The Action's README workflow ran on `pull_request`, so a PR could edit the workflow to drop the testguard step and the check went green | The workflow runs on `pull_request_target` (the base branch's copy) and checks out the PR head as data ([[0021-github-action]]) | PR 18 review |
+| The Action's `cargo install` ran in the PR checkout, where a `rust-toolchain.toml` with `path =` makes rustup run the PR's own `cargo` | The install step runs in the action's own folder | PR 18 review |
+| Approval comments counted from org members and collaborators with read-only access | Each commenter's repo permission must be admin, maintain or write | PR 18 review |
 | The PreToolUse hook matched the whole hook input, so a repo path holding `testguard` and `approve` blocked every command (`cargo test approve`) | Only `tool_input` is matched, parsed with `serde_json` | PR 17 review |
 | Same-named tests in different builds (`_linux` and `_windows` files) | A test is package + build constraints + name ([[0010-tests-per-build]]) | PR 5 |
 | A skip through a helper, in the same folder or named like a skip from anywhere | Same-package funcs and suite methods that skip are followed, helper chains included ([[0011-new-skip-rule]]) | PR 6 |
