@@ -37,6 +37,10 @@ label (every finding at once) or no approvals in CI.
   permissions. On `pull_request` the PR's own copy runs, so a PR could drop the testguard step
   and the check would still go green (PR 18 review). That trigger is only safe because nothing
   from the PR runs: testguard reads its files as text.
+  Since 2 December 2026 GitHub blocks this trigger in public repos unless an Actions policy
+  allows it. Admino chose (2026-12-17, decision card) a policy that allows it for
+  `.github/workflows/testguard.yml` only, over a rebuild on `pull_request` plus `workflow_run`,
+  which needs more code and a write token to report on the PR; the README tells users the same.
 - **The install step runs in the action's own folder.** rustup obeys the working folder's
   `rust-toolchain.toml`, and its `path =` key could point at a `cargo` the PR ships (reproduced
   in PR 18's review). From the action's folder, its own pinned toolchain is used.
