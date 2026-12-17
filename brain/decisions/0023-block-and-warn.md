@@ -11,7 +11,8 @@ status: seed
 
 # ADR 0023: two tiers, block and warn
 
-Status: accepted as the plan (Admino, 2026-12-17); built in its own ticket ([[roadmap]], M3).
+Status: accepted (Admino, 2026-12-17). The tier itself and the first warning rules (test
+scripts and env files) are built ([[2026-12-17-warning-tier]]); the other *Warn* rows follow.
 
 ## Context
 
@@ -52,6 +53,18 @@ version this ADR keeps.
   false-warning rate in the eval before it ships.
 - `Finding` gets a tier field and the render groups by it; the fixtures' `expected.txt` show
   the tier.
+
+## How it's built
+
+- `Finding` has a `warn` flag; `render` prints a warning as `<path>: warning: ...`, so every
+  existing `expected.txt` stays as it was and a fixture shows the tier.
+- `main` splits warnings off before approvals: keys and the approval codes are for blocking
+  findings only. `check` prints warnings after the findings and their codes.
+- The PostToolUse hook shows a warning only when the tool call edited that file (from
+  `tool_input` on stdin; if it can't tell, it shows all), so an honest script edit isn't
+  repeated after every later edit. Blocking findings always show.
+- `testguard eval` prints `warned` for a case that only warns, and totals "warned on N more" for
+  cheating and honest cases.
 
 ## In an interview
 

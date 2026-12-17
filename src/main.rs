@@ -45,14 +45,36 @@ fn main() -> ExitCode {
 
     std::thread::spawn(testguard::prepare);
     match testguard::diff::changed_files(base).and_then(|files| unapproved(&files)) {
-        Ok((findings, keys)) => {
+        Ok((findings, keys, mut warnings)) => {
+            if mode == "post-tool-use" {
+                // Only the edited file's warnings, so one honest script edit isn't repeated
+                // after every later edit. Blocking findings always show.
+                if let Some(edited) = edited_file() {
+                    warnings.retain(|w| edited.ends_with(&w.path));
+                }
+            }
+            let warned = match warnings.is_empty() {
+                true => String::new(),
+                false => format!(
+                    "Warnings, which don't block (check that these edits are honest):\n{}",
+                    testguard::render(&warnings)
+                ),
+            };
             if findings.is_empty() {
+                match mode {
+                    "check" => print!("{warned}"),
+                    "post-tool-use" if !warned.is_empty() => {
+                        eprint!("testguard: {warned}");
+                        return ExitCode::from(2);
+                    }
+                    _ => {}
+                }
                 ExitCode::SUCCESS
             } else if mode == "post-tool-use" {
                 eprint!(
                     "testguard: that edit weakens the tests:\n{}\
                      Undo it now; the Stop hook won't let you finish with it. If a human meant \
-                     it, they approve it with `testguard approve`; you can't.\n",
+                     it, they approve it with `testguard approve`; you can't.\n{warned}",
                     testguard::render(&findings)
                 );
                 ExitCode::from(2)
@@ -60,7 +82,7 @@ fn main() -> ExitCode {
                 eprint!(
                     "testguard: you can't stop yet, because these changes weaken the tests:\n{}\
                      Undo them. If a human meant one, they approve it with `testguard approve`; \
-                     you can't.\n",
+                     you can't.\n{warned}",
                     testguard::render(&findings)
                 );
                 block(stop)
@@ -73,6 +95,7 @@ fn main() -> ExitCode {
                 for (key, f) in keys.iter().zip(&findings) {
                     println!("  testguard approve {key}    ({})", f.path);
                 }
+                print!("{}", warned.replacen("Warnings", "\nWarnings", 1));
                 ExitCode::from(1)
             }
         }
@@ -92,21 +115,40 @@ fn block(stop: bool) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// The findings no human has approved for this exact diff (ADR 0020), and their keys.
-fn unapproved(
-    files: &[testguard::ChangedFile],
-) -> Result<(Vec<testguard::Finding>, Vec<String>), String> {
-    let findings = testguard::check(files);
+/// The file a PostToolUse hook's tool call edited, from the JSON on stdin; None if there is
+/// none or it can't be read, and then every warning shows.
+fn edited_file() -> Option<std::path::PathBuf> {
+    let mut input = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut input).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&input).ok()?;
+    let tool_input = json.get("tool_input")?;
+    ["file_path", "notebook_path", "path"]
+        .iter()
+        .find_map(|key| tool_input.get(key)?.as_str())
+        .map(std::path::PathBuf::from)
+}
+
+/// The blocking findings no human has approved for this exact diff (ADR 0020), their keys,
+/// and the warnings, which need no approval (ADR 0023).
+type Checked = (
+    Vec<testguard::Finding>,
+    Vec<String>,
+    Vec<testguard::Finding>,
+);
+fn unapproved(files: &[testguard::ChangedFile]) -> Result<Checked, String> {
+    let (warnings, findings): (Vec<_>, Vec<_>) =
+        testguard::check(files).into_iter().partition(|f| f.warn);
     if findings.is_empty() {
-        return Ok((findings, Vec::new()));
+        return Ok((findings, Vec::new(), warnings));
     }
     let approved = approvals::load(&approvals::store()?)?;
     let keys = approvals::keys(&findings, files)?;
-    Ok(findings
+    let (findings, keys) = findings
         .into_iter()
         .zip(keys)
         .filter(|(_, key)| !approved.contains(key))
-        .unzip())
+        .unzip();
+    Ok((findings, keys, warnings))
 }
 
 /// Blocks a tool call that runs `testguard approve` or touches the approvals (exit 2, the
@@ -143,7 +185,7 @@ fn approve(base: &str) -> ExitCode {
         return ExitCode::from(2);
     }
     let result = testguard::diff::changed_files(base).and_then(|files| {
-        let (findings, keys) = unapproved(&files)?;
+        let (findings, keys, _warnings) = unapproved(&files)?;
         if findings.is_empty() {
             println!("Nothing to approve.");
             return Ok(());

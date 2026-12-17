@@ -3,7 +3,7 @@
 //! Every failure is an `Err`, never a silently skipped file (ADR 0001).
 
 use crate::rules::package;
-use crate::rules::protected;
+use crate::rules::{protected, watched};
 use crate::{ChangedFile, is_go_file, is_test_file, parse};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -133,6 +133,32 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         .filter(|p| protected(p).is_some() && !is_test_file(p))
     {
         files.push(load(path)?);
+    }
+    // Watched files only warn (ADR 0023), so reading one must never block: any encoding reads.
+    for (path, kind) in changed
+        .iter()
+        .filter(|(p, _)| watched(p).is_some() && protected(p).is_none())
+    {
+        let lossy = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+        let show = || {
+            Command::new("git")
+                .current_dir(root)
+                .args(NO_FSMONITOR)
+                .args(["show", &format!("{merge_base}:{path}")])
+                .output()
+                .map(|out| lossy(out.stdout))
+                .map_err(|e| format!("could not run git: {e}"))
+        };
+        let disk = || {
+            std::fs::read(root.join(path))
+                .map(lossy)
+                .map_err(|e| format!("could not read {path}: {e}"))
+        };
+        files.push(ChangedFile {
+            path: path.clone(),
+            before: if kind == "A" { None } else { Some(show()?) },
+            after: if kind == "D" { None } else { Some(disk()?) },
+        });
     }
     let mut modules = Vec::new();
     let mut todo = Vec::new();

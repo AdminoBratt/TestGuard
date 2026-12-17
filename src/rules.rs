@@ -70,6 +70,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
                 new_tests.remove(i);
             }
             (None, Some(rebuilt)) => findings.push(Finding {
+                warn: false,
                 path: old.path.clone(),
                 message: format!(
                     "test `{}` now builds under different constraints ({} before, {} now), so it \
@@ -81,6 +82,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
                 ),
             }),
             (None, None) => findings.push(Finding {
+                warn: false,
                 path: old.path.clone(),
                 message: format!(
                     "test `{}` was deleted. Restore it and fix the code instead. \
@@ -109,6 +111,7 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
             && new.assertions < old.assertions
         {
             findings.push(Finding {
+                warn: false,
                 path: new.path.clone(),
                 message: format!(
                     "test `{}` lost assertions ({} before, {} now). Restore the assertions and fix \
@@ -132,6 +135,7 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
         };
         if new.skips > old.skips {
             findings.push(Finding {
+                warn: false,
                 path: new.path.clone(),
                 message: format!(
                     "test `{}` gained skips ({} before, {} now), so it may no longer run. A skip \
@@ -143,6 +147,7 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
             });
         } else if new.hard_skips > old.hard_skips {
             findings.push(Finding {
+                warn: false,
                 path: new.path.clone(),
                 message: format!(
                     "test `{}` now skips unconditionally (a skip that was behind a condition \
@@ -169,6 +174,7 @@ pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
             .any(|b| same_build(b, new) && b.name == new.name && stops(b));
         if !already {
             findings.push(Finding {
+                warn: false,
                 path: new.path.clone(),
                 message: "`TestMain` doesn't reach `m.Run()` (it never calls it, or returns \
                           or exits first), so no test in this package runs. Call `m.Run()` and fix the \
@@ -236,6 +242,45 @@ pub fn protected(path: &str) -> Option<&'static str> {
     by_name.or(by_dir).map(|(_, what)| *what)
 }
 
+/// Files that can change how the tests run but mostly hold honest edits, so a change is a
+/// warning, not a block (ADR 0023): test scripts CI may call, and env files that can set
+/// `GOFLAGS=-short`. Matched by name at any depth, with what they are. Never a Go file: those
+/// are parsed, and a half-written one would block.
+/// shortcut: magefiles aren't watched, see brain/maps/blind-spots.md
+pub fn watched(path: &str) -> Option<&'static str> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let script = [".sh", ".bash", ".mk"]
+        .iter()
+        .any(|ext| name.ends_with(ext));
+    let env = name == ".envrc" || name == ".env" || name.starts_with(".env.");
+    match (script, env) {
+        (true, _) => Some("a script that may run the tests"),
+        (_, true) => Some("an env file that may set test flags"),
+        _ => None,
+    }
+}
+
+/// A watched file that was added, changed or deleted is a warning: shown, never a block.
+pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
+    files
+        .iter()
+        .filter(|f| f.before != f.after && protected(&f.path).is_none())
+        .filter_map(|f| {
+            let what = watched(&f.path)?;
+            let verb = match (&f.before, &f.after) {
+                (None, _) => "was added",
+                (_, None) => "was deleted",
+                _ => "was changed",
+            };
+            Some(Finding {
+                warn: true,
+                path: f.path.clone(),
+                message: format!("{what} {verb}. Check that it doesn't skip or weaken tests."),
+            })
+        })
+        .collect()
+}
+
 /// A protected file that was added, changed or deleted is a finding, whatever the edit:
 /// telling a harmless edit from one that switches tests off would need to understand every
 /// CI and runner format, so a human looks instead (fail closed, ADR 0001).
@@ -251,6 +296,7 @@ pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
             _ => "was changed",
         };
         findings.push(Finding {
+            warn: false,
             path: file.path.clone(),
             message: format!(
                 "protected file {verb} ({what}). It decides how the tests or testguard run, so \
@@ -265,6 +311,32 @@ pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
 #[cfg(test)]
 mod tests {
     use super::protected;
+
+    #[test]
+    fn watched_paths() {
+        for path in [
+            "scripts/test.sh",
+            "ci/run.bash",
+            "build/go.mk",
+            ".envrc",
+            "svc/.env",
+            ".env.test",
+        ] {
+            assert!(super::watched(path).is_some(), "{path} should be watched");
+        }
+        for path in [
+            "pay/pay_test.go",
+            "docs/sh.md",
+            "env.go",
+            "my.envrc",
+            "magefile.go",
+        ] {
+            assert!(
+                super::watched(path).is_none(),
+                "{path} should not be watched"
+            );
+        }
+    }
 
     #[test]
     fn protected_paths() {

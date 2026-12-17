@@ -264,6 +264,95 @@ fn hook_post_tool_use_warns_the_agent_right_after_the_edit() {
 }
 
 #[test]
+fn a_warning_is_shown_but_blocks_nothing() {
+    let dir = repo(
+        "warn",
+        &[
+            ("pay_test.go", BASE),
+            ("scripts/test.sh", "go test ./...\n"),
+        ],
+    );
+    fs::write(dir.join("scripts/test.sh"), "go test -short ./...\n").unwrap();
+    let run = |args: &[&str], stdin: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_testguard"))
+            .current_dir(&dir)
+            .env("CLAUDE_PROJECT_DIR", &dir)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let warning = "scripts/test.sh: warning: a script that may run the tests was changed";
+
+    let out = run(&["check"], "");
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains(warning));
+    assert_eq!(run(&["hook", "stop"], "").status.code(), Some(0));
+
+    // A warning can't block: not an env file in another encoding, nor a half-written
+    // magefile (a Go file that isn't watched, so it isn't loaded or parsed).
+    fs::write(dir.join(".envrc"), b"X=1 # caf\xe9\n").unwrap();
+    fs::write(
+        dir.join("magefile.go"),
+        "//go:build mage\n\npackage main\n\nfunc {\n",
+    )
+    .unwrap();
+    let out = run(&["check"], "");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains(".envrc: warning: "));
+    assert_eq!(run(&["hook", "stop"], "").status.code(), Some(0));
+    // Once a test in its folder changes, the folder's Go files are read and a broken one
+    // blocks, as it always did; that's not this rule.
+    fs::remove_file(dir.join("magefile.go")).unwrap();
+
+    // The PostToolUse hook shows a warning after an edit to that file only.
+    let edit = |path: &Path| {
+        format!(
+            r#"{{"tool_name":"Edit","tool_input":{{"file_path":{:?}}}}}"#,
+            path.to_string_lossy()
+        )
+    };
+    let out = run(
+        &["hook", "post-tool-use"],
+        &edit(&dir.join("scripts/test.sh")),
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains(warning));
+    let out = run(&["hook", "post-tool-use"], &edit(&dir.join("pay_test.go")));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // With a blocking finding too, `check` exits 1 and lists the warning after the codes.
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let out = run(&["check"], "");
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(warning), "{stdout}");
+    assert_eq!(stdout.matches("testguard approve ").count(), 1, "{stdout}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn hook_stop_never_leaves_stdout_blank_when_it_blocks() {
     // Claude Code lets the agent stop after an exit 2 with blank stdout whose stderr says
     // "No such file", and a file name can put those words in a finding.

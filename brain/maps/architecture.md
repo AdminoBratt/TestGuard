@@ -59,7 +59,7 @@ flowchart LR
 | Diff | `src/diff.rs` | Runs `git` (with `core.fsmonitor` off) for the merge base, changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git |
 | Parse | `src/parse.rs` | Parses a Go file with tree-sitter (the vendored grammar) (queries compiled once per run) and lists its tests with their assertion and skip counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`) | parse |
-| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]) | lib, diff |
+| Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]); warnings for changed test scripts and env files (`watched`, [[0023-block-and-warn]]) | lib, diff |
 | Eval | `src/eval.rs`, `tests/dataset/{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; its score is pinned in `tests/dataset/expected.txt` ([[0017-real-commits-in-the-dataset]]) | git, `diff`, lib |
 | Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
 | Dataset cutter | `scripts/dataset_case.py` | Cuts a commit of a cloned Go repo into a case: its changed files and trimmed `go.mod` files. Run by hand, never by testguard ([[0017-real-commits-in-the-dataset]]) | git, `tests/dataset/` |
@@ -110,7 +110,8 @@ Today, `testguard check [<base>]` (default `main`):
    ([[0013-protected-file-rule]]).
 4. `check` drops findings under a path the base's `testguard.toml` ignores; a list it can't
    read ignores nothing and is a finding itself ([[0015-ignore-list]]).
-5. `render` prints one line per finding; exit 1 if any, 0 if none, 2 on any error.
+5. `render` prints one line per finding, a warning marked `warning:` ([[0023-block-and-warn]]);
+   exit 1 if any finding blocks, 0 if none or only warnings, 2 on any error.
 
 `testguard hook stop [<base>]`, run by Claude Code's Stop hook when the agent says it's done
 ([[0014-stop-hook]]):

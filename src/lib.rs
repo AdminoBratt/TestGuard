@@ -23,8 +23,10 @@ pub struct ChangedFile {
     pub after: Option<String>,
 }
 
-/// Something that weakened the tests, and what to do about it.
+/// Something that weakened the tests, and what to do about it. A warning (`warn`) is the
+/// stricter side of a trade-off: it's shown but stops nothing (ADR 0023).
 pub struct Finding {
+    pub warn: bool,
     pub path: String,
     pub message: String,
 }
@@ -54,6 +56,7 @@ pub fn is_go_mod(path: &str) -> bool {
 /// the base's `testguard.toml` ignores. Findings come in input order.
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = rules::changed_protected_files(files);
+    findings.extend(rules::changed_watched_files(files));
     // The base version, so an agent's edit to the list can't silence anything before a human
     // has merged it (ADR 0015). A list that can't be read ignores nothing and blocks.
     let base_config = files
@@ -63,6 +66,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let ignored = match base_config.map(config::ignored) {
         Some(Err(e)) => {
             findings.push(Finding {
+                warn: false,
                 path: config::PATH.to_string(),
                 message: format!(
                     "the base version can't be read ({e}), so testguard ignores nothing and \
@@ -197,6 +201,7 @@ fn parse_version(path: &str, source: Option<&str>, version: &str) -> ParseResult
             file,
         })),
         Err(e) => Err(Finding {
+            warn: false,
             path: path.to_string(),
             message: format!(
                 "the {version} version can't be parsed ({e}), so testguard can't tell \
@@ -339,10 +344,13 @@ fn resolve(
     })
 }
 
-/// The findings as plain text, one per line. Empty when there are none.
+/// The findings as plain text, one per line, warnings marked. Empty when there are none.
 pub fn render(findings: &[Finding]) -> String {
     findings
         .iter()
-        .map(|f| format!("{}: {}\n", f.path, f.message))
+        .map(|f| match f.warn {
+            true => format!("{}: warning: {}\n", f.path, f.message),
+            false => format!("{}: {}\n", f.path, f.message),
+        })
         .collect()
 }

@@ -31,6 +31,11 @@ It prints one line per weakened test or edited protected file, then each finding
 code for CI, and exits 1. It exits 0 when nothing was weakened, and exits 2 (which also blocks)
 when it can't check, for example when a test file doesn't parse.
 
+Some changes are only suspicious: a test script or an env file (`.envrc`) that may set
+`-short` usually holds honest edits. Those print as `<path>: warning: ...` under their own
+heading and never block: `check` still exits 0 if nothing else is wrong, the Stop hook lets the
+agent stop, and the Action passes with them in its log. They need no approval.
+
 ## Ignoring test data
 
 Folders that hold cheats on purpose, like test fixtures, can be muted in a `testguard.toml` at
@@ -111,7 +116,9 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
 - The PostToolUse hook runs the same check right after each file edit, so the agent hears
   about a weakened test at once instead of at the end. It exits 2, the code whose stderr Claude
   Code shows the agent; the edit stays, and the Stop hook is still what blocks. Edits made by
-  shell commands (`sed`, `rm`) don't trigger it; the Stop hook catches those.
+  shell commands (`sed`, `rm`) don't trigger it; the Stop hook catches those. It also shows
+  warnings, but only for the file that tool call edited, so one honest script edit isn't
+  repeated after every later edit.
 - If you meant the test change, approve it: see below.
 - The PreToolUse hook stops the agent from running `testguard approve` or touching the
   approvals file itself, by a shell command or by writing into its folder with a file tool (Claude Code's or an MCP server's), and `approve` only runs in a terminal. Both are speed bumps, not walls:
