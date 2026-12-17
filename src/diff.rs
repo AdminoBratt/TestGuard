@@ -39,6 +39,7 @@ fn read(root: &Path, path: &str) -> Result<String, String> {
         .map_err(|e| format!("could not read {path}: {e}"))
 }
 
+<<<<<<< HEAD
 /// Text with Windows line ends made Unix ones. With `core.autocrlf` git stores LF and the
 /// checkout has CRLF, so the two sides of a file must be compared, and approval keys hashed,
 /// the same way on every OS: same diff in, same verdict out.
@@ -49,6 +50,8 @@ fn lf(text: String) -> String {
     }
 }
 
+=======
+>>>>>>> 8f62cf0345fc548d67cda2c2ce0ee6d8aa6628b7
 /// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
 /// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`):
 /// Go files are compared byte for byte instead, and a protected or watched one warns. A
@@ -130,6 +133,7 @@ fn filtered_files(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+<<<<<<< HEAD
 /// `git diff --name-status` from the merge base to the working tree, with every file's content
 /// compared. Git skips a file whose size and modification time match its index entry, so an
 /// edit of the same size with the old time put back (or `core.checkStat=minimal` in
@@ -164,6 +168,8 @@ fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String
         .map_err(|_| "`git diff` printed text that isn't UTF-8".to_string())
 }
 
+=======
+>>>>>>> 8f62cf0345fc548d67cda2c2ce0ee6d8aa6628b7
 /// Warnings that only `testguard check` shows (ADR 0023), since they hold for every edit in a
 /// session: the base branch checked out, so its commits are part of the base, and protected
 /// files git ignores, which never show in a diff (a `.claude/settings.local.json` turning off
@@ -229,6 +235,7 @@ pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
 /// Also returns warnings about git state that hides changes from the diff (ADR 0023): a
 /// sparse checkout missing a file it should have, and a filter on a protected or watched file.
 pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), String> {
+<<<<<<< HEAD
     let paths = git(
         Path::new("."),
         &["rev-parse", "--show-toplevel", "--git-path", "index"],
@@ -237,6 +244,10 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     let root = Path::new(paths.next().unwrap_or_default());
     // Relative to the current folder, like every path rev-parse prints but the top level.
     let index = Path::new(paths.next().unwrap_or_default());
+=======
+    let root = git(Path::new("."), &["rev-parse", "--show-toplevel"])?;
+    let root = Path::new(root.trim());
+>>>>>>> 8f62cf0345fc548d67cda2c2ce0ee6d8aa6628b7
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
     let merge_base = merge_base.trim();
     let mut warnings = Vec::new();
