@@ -352,6 +352,52 @@ fn a_warning_is_shown_but_blocks_nothing() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_hook_script_made_non_executable_is_a_finding() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = repo(
+        "hook-mode",
+        &[(".claude/hooks/stop.sh", "testguard hook stop\n")],
+    );
+    let script = dir.join(".claude/hooks/stop.sh");
+    let chmod = |mode| fs::set_permissions(&script, fs::Permissions::from_mode(mode)).unwrap();
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_testguard"))
+            .current_dir(&dir)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+    // The base commit has the script executable.
+    chmod(0o755);
+    git(
+        &dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qam",
+            "executable",
+        ],
+    );
+    assert_eq!(check().status.code(), Some(0));
+
+    chmod(0o644);
+    let out = check();
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(".claude/hooks/stop.sh: protected file was changed"),
+        "{stdout}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn hook_stop_never_leaves_stdout_blank_when_it_blocks() {
     // Claude Code lets the agent stop after an exit 2 with blank stdout whose stderr says

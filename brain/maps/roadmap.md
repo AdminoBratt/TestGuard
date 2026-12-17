@@ -170,7 +170,7 @@ session (rule in the repo's `CLAUDE.md`).
 | M5 v0.4 Second language: Python | Not started | Waits on M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** M3 from the cloud: approvals, the GitHub Action ([[2026-12-17-github-action]]) and the PostToolUse warning ([[2026-12-17-post-tool-use-warning]]); the demo PR passed after an approval comment; the warning tier is in, with its first rules; next, the other *Warn* rows. M2's last steps (plain-machine timing, my own cheating diffs) wait until I'm at my home PC.
+**Current focus:** a sweep through [[blind-spots]] (Admino, 2026-12-17): fix every blind spot that needs no trade-off and look again at each trade-off ([[2026-12-17-blind-spot-sweep]]). The other *Warn* rows and the fixer agent wait. M2's last steps (plain-machine timing, my own cheating diffs) wait until I'm at my home PC.
 
 **Blocked on:** nothing for code. Closing the self-approval hole needs a separate bot GitHub account for agents, which I create. Known blind spots and false blocks: [[blind-spots]].
 

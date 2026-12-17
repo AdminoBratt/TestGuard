@@ -1,0 +1,36 @@
+---
+title: 2026-12-17 blind-spot sweep
+type: log
+tags: [note, agent-safety, testing]
+date: 2026-12-17
+created: 2026-12-17
+updated: 2026-12-17
+status: seed
+---
+
+# 2026-12-17 blind-spot sweep
+
+## Goal
+
+Admino's ask: go through [[blind-spots]] one row at a time, fix every blind spot that needs no
+trade-off, and take a fresh look at each trade-off for a fix without one. Small PRs.
+
+## What was done
+
+- PR 27: a hook script made non-executable. The trade-off was only that fixtures can't store
+  a file mode; a Unix-only CLI test can, so the fix went in. `diff` asks git for the modes of a
+  protected file whose text is unchanged and notes the mode change in its text.
+
+## Decisions (and why)
+
+- The mode note goes into the file's "after" text instead of a new field: only the
+  protected-file rule and the approval key read a protected file's text, and both should see
+  the change.
+
+## Open questions / next steps
+
+- The rest of the rows, one PR each or a few related ones together.
+
+## Connections
+
+- [[blind-spots]]: the page this sweep works through

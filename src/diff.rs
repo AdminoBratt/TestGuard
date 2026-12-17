@@ -132,7 +132,31 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         .keys()
         .filter(|p| protected(p).is_some() && !is_test_file(p))
     {
-        files.push(load(path)?);
+        let mut file = load(path)?;
+        // Same text but listed as changed: git saw a mode change, such as a hook script made
+        // non-executable. Note it in the text so the protected-file rule sees a change.
+        if file.before.is_some() && file.before == file.after {
+            let raw = git(
+                root,
+                &[
+                    "diff",
+                    "--raw",
+                    "--no-renames",
+                    "-z",
+                    merge_base,
+                    "--",
+                    path,
+                ],
+            )?;
+            let modes: Vec<&str> = raw.split_whitespace().take(2).collect();
+            if let [old, new] = modes[..]
+                && old.trim_start_matches(':') != new
+            {
+                let note = format!("\n[file mode {} -> {new}]", old.trim_start_matches(':'));
+                file.after = file.after.map(|text| text + &note);
+            }
+        }
+        files.push(file);
     }
     // Watched files only warn (ADR 0023), so reading one must never block: any encoding reads.
     for (path, kind) in changed
