@@ -47,6 +47,8 @@ to approve one finding there.
   [[blind-spots]] sorted into *Warn* (18) or *Else* (15); a block-and-warn ticket on the roadmap.
 - After the pause lifted: the PreToolUse hook also guards the approvals file against Claude
   Code's file tools (Edit, Write, ...), a plain fix once `serde_json` was in.
+- Later still: `.github/workflows/testguard.yml` runs the Action on this repo's own PRs. It
+  starts on the PR after the one that adds it, which becomes the demo Admino approves by comment.
 
 ## Connections
 

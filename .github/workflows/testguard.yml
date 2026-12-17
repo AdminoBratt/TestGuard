@@ -1,0 +1,18 @@
+# testguard on its own pull requests (ADR 0021): the README's workflow, run from main's copy.
+name: testguard
+on: pull_request_target
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  testguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # main's action, never ./ (the PR's own copy could switch the check off).
+      - uses: AdminoBratt/TestGuard@main
