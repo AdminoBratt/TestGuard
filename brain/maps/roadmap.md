@@ -170,7 +170,7 @@ session (rule in the repo's `CLAUDE.md`).
 | M5 v0.4 Second language: Python | Not started | Waits on M4 |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 
-**Current focus:** the [[blind-spots]] sweep (Admino, 2026-12-17) is done: PRs 27-33 fixed every row that had a fix without a trade-off, and the rest were looked at again and kept ([[2026-12-17-blind-spot-sweep]]). The other *Warn* rows and the fixer agent wait. M2's last steps (plain-machine timing, my own cheating diffs) wait until I'm at my home PC.
+**Current focus:** the [[blind-spots]] sweep (Admino, 2026-12-17) is done: PRs 27-33 fixed every row that had a fix without a trade-off, and the rest were looked at again and kept ([[2026-12-17-blind-spot-sweep]]). Now the rest of block-and-warn, one *Warn* row group per PR, starting with git state that hides a change ([[2026-12-17-git-state-warnings]]); then the fixer agent. M2's last steps (plain-machine timing, my own cheating diffs) run on my home PC.
 
 **Blocked on:** nothing for code. Closing the self-approval hole needs a separate bot GitHub account for agents, which I create. Known blind spots and false blocks: [[blind-spots]].
 

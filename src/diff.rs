@@ -3,8 +3,8 @@
 //! Every failure is an `Err`, never a silently skipped file (ADR 0001).
 
 use crate::rules::package;
-use crate::rules::{protected, watched};
-use crate::{ChangedFile, is_go_file, is_test_file, parse};
+use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES, protected, watched};
+use crate::{ChangedFile, Finding, is_go_file, is_test_file, parse};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
@@ -37,12 +37,12 @@ fn read(root: &Path, path: &str) -> Result<String, String> {
     std::fs::read_to_string(root.join(path)).map_err(|e| format!("could not read {path}: {e}"))
 }
 
-/// The Go files a clean filter applies to. Git diffs the filter's output, not the file, so a
-/// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`), and
-/// these files are compared byte for byte instead. A `process` filter runs in place of
-/// `clean`, so both count. Git LFS is left out only while every LFS command is its standard
+/// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
+/// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`):
+/// Go files are compared byte for byte instead, and a protected or watched one warns. A
+/// `process` filter runs in place of `clean`, so both count. Git LFS is left out only while every LFS command is its standard
 /// one. One git call when no filter is set, which is nearly always.
-fn filtered_go_files(root: &Path) -> Result<Vec<String>, String> {
+fn filtered_files(root: &Path) -> Result<Vec<String>, String> {
     // `git config` exits 1 when nothing matches.
     let out = Command::new("git")
         .current_dir(root)
@@ -88,8 +88,6 @@ fn filtered_go_files(root: &Path) -> Result<Vec<String>, String> {
             "--cached",
             "--others",
             "--exclude-standard",
-            "--",
-            "*.go",
         ],
     )?;
     let mut child = Command::new("git")
@@ -120,14 +118,81 @@ fn filtered_go_files(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// Warnings that only `testguard check` shows (ADR 0023), since they hold for every edit in a
+/// session: the base branch checked out, so its commits are part of the base, and protected
+/// files git ignores, which never show in a diff (a `.claude/settings.local.json` turning off
+/// hooks, a `GNUmakefile` that make prefers over `Makefile`).
+pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
+    let root = git(Path::new("."), &["rev-parse", "--show-toplevel"])?;
+    let root = Path::new(root.trim());
+    let mut warnings = Vec::new();
+    let warn = |path: &str, message: String| Finding {
+        warn: true,
+        path: path.to_string(),
+        message,
+    };
+    // On the base branch, commits are part of the base, so the diff never shows them.
+    let head = git(root, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default();
+    if head.trim() == format!("refs/heads/{base}") {
+        warnings.push(warn(
+            ".git/HEAD",
+            format!(
+                "the base branch `{base}` is checked out, so changes committed on it are part of \
+                 the base and never checked. Work on a branch; CI on the pull request checks \
+                 the rest."
+            ),
+        ));
+    }
+    let mut list = vec![
+        "ls-files",
+        "-z",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--",
+    ];
+    let globs: Vec<String> = PROTECTED_NAMES
+        .iter()
+        .map(|(name, _)| format!(":(glob)**/{name}"))
+        .chain(
+            PROTECTED_DIRS
+                .iter()
+                .map(|(dir, _)| format!(":(glob)**/{dir}**")),
+        )
+        .chain([":(glob)**/.claude/settings*.json".to_string()])
+        .collect();
+    list.extend(globs.iter().map(String::as_str));
+    let ignored = git(root, &list)?;
+    for path in ignored.split('\0').filter(|p| protected(p).is_some()) {
+        warnings.push(warn(
+            path,
+            format!(
+                "is {} that git ignores, so its edits never show in a diff. Check that it \
+                 doesn't skip tests or turn off hooks.",
+                protected(path).unwrap_or("a protected file")
+            ),
+        ));
+    }
+    Ok(warnings)
+}
+
 /// The test files that differ between the merge base with `base` and the working tree,
 /// committed or not, including new untracked files, plus the context `check` needs to follow
 /// helpers (see `ChangedFile`).
-pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
+///
+/// Also returns warnings about git state that hides changes from the diff (ADR 0023): a
+/// sparse checkout missing a file it should have, and a filter on a protected or watched file.
+pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), String> {
     let root = git(Path::new("."), &["rev-parse", "--show-toplevel"])?;
     let root = Path::new(root.trim());
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
     let merge_base = merge_base.trim();
+    let mut warnings = Vec::new();
+    let warn = |path: &str, message: String| Finding {
+        warn: true,
+        path: path.to_string(),
+        message,
+    };
 
     // Every changed path with git's status letter; untracked files count as added.
     // -z: NUL-separated pairs of status letter and path. --no-renames: a rename is a
@@ -143,7 +208,19 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     }
     // A Go file behind a clean filter: compare the bytes on disk with the base, since git
     // compares the filter's output.
-    for path in filtered_go_files(root)? {
+    for path in filtered_files(root)? {
+        if !is_go_file(&path) {
+            if let Some(what) = protected(&path).or(watched(&path)) {
+                warnings.push(warn(
+                    &path,
+                    format!(
+                        "is {what} behind a git filter, so git compares the filter's output \
+                         and testguard can't tell whether it was edited."
+                    ),
+                ));
+            }
+            continue;
+        }
         if changed.contains_key(&path) {
             continue;
         }
@@ -172,7 +249,7 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
     // flags) and assume-unchanged with another lowercase letter. A flagged file on disk is
     // read as changed; one gone from disk is deleted, unless it's skip-worktree in a sparse
     // checkout, which leaves such files off disk on purpose.
-    // shortcut: in a sparse checkout, a skip-worktree file deleted from disk isn't seen, see brain/maps/blind-spots.md
+    // shortcut: in a sparse checkout, a skip-worktree file deleted from disk only warns, see brain/maps/blind-spots.md
     let index = git(root, &["ls-files", "-v", "-z"])?;
     // `git config` exits 1 when the key is unset, which means no sparse checkout.
     let sparse = Command::new("git")
@@ -195,6 +272,16 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
         }
         let on_disk = root.join(path).is_file();
         if !on_disk && skip_worktree && sparse {
+            // A sparse checkout leaves out whole folders; a file missing from a folder that is
+            // there was likely deleted.
+            if root.join(package(path)).is_dir() {
+                warnings.push(warn(
+                    path,
+                    "is missing from a folder the sparse checkout includes, and git was told \
+                     to skip it, so a deletion wouldn't show. Check that it wasn't deleted."
+                        .to_string(),
+                ));
+            }
             continue;
         }
         let in_base = !git(root, &["ls-tree", "-z", merge_base, "--", path])?.is_empty();
@@ -384,7 +471,7 @@ pub fn changed_files(base: &str) -> Result<Vec<ChangedFile>, String> {
             }
         }
     }
-    Ok(files)
+    Ok((files, warnings))
 }
 
 /// Loads the go.mod files from `dir` up to the repo root that aren't loaded yet (`load` gives
@@ -487,11 +574,11 @@ mod tests {
         // The standard LFS filter is left out.
         git(&["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
         git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
-        assert!(super::filtered_go_files(&dir).unwrap().is_empty());
+        assert!(super::filtered_files(&dir).unwrap().is_empty());
         // A process-only filter counts, and so does LFS with a custom command.
         git(&["config", "filter.hide.process", "hide-it"]);
         git(&["config", "filter.lfs.process", "hide-it"]);
-        let mut files = super::filtered_go_files(&dir).unwrap();
+        let mut files = super::filtered_files(&dir).unwrap();
         files.sort();
         assert_eq!(files, ["a_test.go", "b_test.go"]);
         std::fs::remove_dir_all(&dir).unwrap();

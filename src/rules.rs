@@ -218,7 +218,7 @@ pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
 
 /// Files that decide how the tests or testguard itself run, matched at any depth, with what
 /// they are. An agent editing one can switch the tests or the guard off without touching a test.
-const PROTECTED_NAMES: &[(&str, &str)] = &[
+pub const PROTECTED_NAMES: &[(&str, &str)] = &[
     ("testguard.toml", "testguard's config"),
     ("Makefile", "test runner config"),
     ("makefile", "test runner config"),
@@ -246,7 +246,7 @@ const PROTECTED_NAMES: &[(&str, &str)] = &[
 ];
 
 /// Folders whose every file is protected, matched at any depth.
-const PROTECTED_DIRS: &[(&str, &str)] = &[
+pub const PROTECTED_DIRS: &[(&str, &str)] = &[
     (".claude/hooks/", "a Claude Code hook script"),
     (".github/workflows/", "CI config"),
     (".github/actions/", "CI config"),

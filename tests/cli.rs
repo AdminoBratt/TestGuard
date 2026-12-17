@@ -747,3 +747,59 @@ fn a_code_from_check_in_the_store_approves_that_finding() {
     fs::remove_dir_all(&dir).unwrap();
     fs::remove_dir_all(&data).unwrap();
 }
+
+#[test]
+fn git_state_that_hides_changes_warns_in_check_only() {
+    let dir = repo(
+        "git-state",
+        &[("pay_test.go", BASE), ("run.sh", "go test ./...\n")],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let check = || {
+        let out = run(&dir, testguard, &["check"]);
+        assert_eq!(out.status.code(), Some(0), "warnings never block");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    // On the base branch, commits are never checked.
+    assert!(check().contains(".git/HEAD: warning: the base branch `main` is checked out"));
+    git(&dir, &["checkout", "-q", "-b", "work"]);
+    assert_eq!(check(), "");
+
+    // A protected file git ignores.
+    fs::write(dir.join(".git/info/exclude"), "GNUmakefile\n").unwrap();
+    fs::write(
+        dir.join("GNUmakefile"),
+        "test:\n\tgo test -run TestCharge\n",
+    )
+    .unwrap();
+    assert!(check().contains("GNUmakefile: warning: is test runner config that git ignores"));
+    fs::remove_file(dir.join("GNUmakefile")).unwrap();
+
+    // A watched file behind a filter.
+    git(&dir, &["config", "filter.x.clean", "cat"]);
+    fs::write(dir.join(".git/info/attributes"), "run.sh filter=x\n").unwrap();
+    assert!(
+        check().contains("run.sh: warning: is a script that may run the tests behind a git filter")
+    );
+    fs::remove_file(dir.join(".git/info/attributes")).unwrap();
+
+    // A file missing from a folder a sparse checkout includes.
+    git(&dir, &["config", "core.sparseCheckout", "true"]);
+    git(&dir, &["update-index", "--skip-worktree", "pay_test.go"]);
+    fs::remove_file(dir.join("pay_test.go")).unwrap();
+    assert!(
+        check().contains(
+            "pay_test.go: warning: is missing from a folder the sparse checkout includes"
+        )
+    );
+
+    // The hooks don't show git-state warnings: they'd repeat after every edit.
+    let out = Command::new(testguard)
+        .current_dir(&dir)
+        .env("CLAUDE_PROJECT_DIR", &dir)
+        .args(["hook", "post-tool-use"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    fs::remove_dir_all(&dir).unwrap();
+}
