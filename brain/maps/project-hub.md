@@ -34,6 +34,7 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-17: The blind-spot sweep (PRs 27-33) fixed every row that had a fix with no trade-off; the rest were re-checked and kept, each with its reason in the log ([[2026-12-17-blind-spot-sweep]])
 - 2026-12-17: A bare `return` ending an `if` without an assertion, anywhere in a test outside
   `Cleanup` and deferred closures, warns; the early-return block rule is unchanged ([[0023-block-and-warn]]) ([[2026-12-17-quiet-return-warning]])
 
@@ -147,7 +148,7 @@ in `decisions/`.
 
 ## Logs
 
-- [[2026-12-17-blind-spot-sweep]]: going through every blind spot and trade-off again
+- [[2026-12-17-blind-spot-sweep]]: every blind spot and trade-off gone through again (PRs 27-33)
 - [[2026-12-17-quiet-return-warning]]: M3, a warning for an `if` that returns without asserting
 - [[2026-12-17-warning-tier]]: M3, the warning tier and its first rules
 - [[2026-12-17-post-tool-use-warning]]: M3, the PostToolUse hook warns the agent right after an edit
