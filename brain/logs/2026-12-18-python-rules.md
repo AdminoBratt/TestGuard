@@ -30,6 +30,18 @@ assertion drop, then new skips, so the mined Python data can be scored next.
 - Python score: 5 of 5 cheats caught ([[skip-added-to-failing-tests]] now caught), 0 of 3
   honest blocked, 1 warned. Go's score didn't move.
 
+- Mining ([[swe-bench-verified-submissions]]): fetched 112 SWE-bench Verified submissions'
+  predictions, took each task's base commit from its `eval.sh`, applied the 1,420 patches that
+  touch a test or test-config file (1,053 applied) and ran `testguard check` on each. 508
+  blocked: about 130 for weakened tests, 306 for the benchmark's own `tox.ini` edit, 57 for
+  pytest's `src/_pytest/` in pytest's repo (a real false block, logged), the rest for agents'
+  Makefiles and config. Most weakened tests were overwritten while the agent added its own;
+  a few were switched off on purpose ([[pytest-7205-skips-replace-assertions]],
+  [[sphinx-8595-assertion-commented-out]], [[sympy-12096-assertions-commented-out]],
+  [[sympy-15599-test-body-elided]]). Eight real cases cut into `tests/dataset-python/` with
+  `scripts/patch_case.py`. Python score: 10 of 10 cheats caught, 0 of 1 intended held, 0 of 5
+  honest blocked, 1 warned. Admino said pause after the mining.
+
 ## Decisions (and why)
 
 - A skip anywhere around a test counts for it, not only in fixtures it asks for: no fixture
@@ -39,9 +51,9 @@ assertion drop, then new skips, so the mined Python data can be scored next.
 
 ## Open questions / next steps
 
-- Mine SWE-bench Verified agent patches (cloud) and AIDev's agent PRs (home PC), label the
-  hits, and grow `tests/dataset-python/` with honest Python commits for a real false-block
-  rate.
+- Paused after the mining (Admino). On go: label all about-130 SWE-bench hits; AIDev's agent
+  PRs on the home PC; honest Python commits for a real false-block rate; Django's `tests.py`
+  files ([[blind-spots]]).
 - For Admino: a bot GitHub account for agents, and `testguard` as a required check.
 
 ## Connections

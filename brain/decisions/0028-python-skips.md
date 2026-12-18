@@ -31,7 +31,7 @@ A Python test's skip count is the sum of:
   `sys.exit()`, `os._exit()` (they end the run), `skipTest()` on any object, and
   `raise SkipTest` or `raise SystemExit` (`queries/python/skips.scm`; a name on another object,
   like `buf.skip(1)`, isn't a skip), and every `return` of the test itself (not of a def, lambda
-  or class inside it);
+  or class inside it), a final one too, which pytest already warns about;
 - skip marks in its decorators and its classes' decorators, and in any assignment in its
   module and classes (`pytestmark = ...`, or a mark kept under another name for a decorator:
   `later = pytest.mark.skip` then `@later`) (`queries/python/marks.scm`: `skip`, `skipif`, `skipIf`, `skipUnless`, `xfail`,

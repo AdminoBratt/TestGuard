@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [dataset catalog, training data, eval data]
 created: 2026-12-14
-updated: 2026-12-17
+updated: 2026-12-18
 status: seed
 ---
 
@@ -39,6 +39,7 @@ Each row links to a card in `sources/datasets/`.
 
 | Dataset | What it is | Licence | Verdict | Use |
 | --- | --- | --- | --- | --- |
+| [[swe-bench-verified-submissions]] | Coding agents' patches for SWE-bench Verified, mined for test weakening | Unknown for patches; files under each project's licence | eval | M5 Python cases |
 | [[testguard-eval-set]] | Labelled cheating, intended and honest Go diffs for `testguard eval`, 48 of them real commits | Ours, plus each project's own (MIT, BSD-3-Clause, Apache-2.0) | eval | M2 baseline |
 
 ## Where the raw data goes
