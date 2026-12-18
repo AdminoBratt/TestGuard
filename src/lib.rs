@@ -17,7 +17,8 @@ mod rules;
 /// `None` means the file did not exist on that side. Besides changed test files and changed
 /// protected files (`rules::protected`) this holds context, changed or not: the other Go files
 /// of their packages, the packages they import from the same module, and the `go.mod` files
-/// that say where those packages are, and the root `testguard.toml` if there is one.
+/// that say where those packages are, the root `testguard.toml` if there is one, and the
+/// pytest configs above each changed Python file, which say which files hold tests.
 pub struct ChangedFile {
     pub path: String,
     pub before: Option<String>,
@@ -38,7 +39,7 @@ pub fn prepare() {
     parse::prepare();
 }
 
-/// A Go test file. Python's are `python::is_test_file`.
+/// A Go test file. Python's are `python_names(..).is_test_file`.
 pub fn is_test_file(path: &str) -> bool {
     path.ends_with("_test.go")
 }
@@ -108,10 +109,18 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     };
     let mut before = tests_in(&before, &modules(|f| f.before.as_ref()));
     let mut after = tests_in(&after, &modules(|f| f.after.as_ref()));
-    for f in files.iter().filter(|f| python::is_test_file(&f.path)) {
+    for f in files.iter().filter(|f| f.path.ends_with(".py")) {
+        let pytest = match python_names(&f.path, files) {
+            Ok(pytest) if pytest.is_test_file(&f.path) => pytest,
+            Ok(_) => continue,
+            Err(finding) => {
+                findings.push(finding);
+                continue;
+            }
+        };
         match (
-            python_tests(f, &f.before, "base"),
-            python_tests(f, &f.after, "changed"),
+            python_tests(f, &f.before, "base", &pytest),
+            python_tests(f, &f.after, "changed", &pytest),
         ) {
             (Ok(old), Ok(new)) => {
                 before.extend(old);
@@ -131,6 +140,52 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings
 }
 
+/// What pytest collects in `path`'s folder: its defaults plus the settings in the base
+/// version of every pytest config there or above (`python::CONFIGS`), so an agent's edit to
+/// one can't hide a test. A config that can't be read blocks.
+pub fn python_names(path: &str, files: &[ChangedFile]) -> Result<python::Names, Finding> {
+    let mut names = python::Names::default();
+    for config in python_config_paths(path) {
+        let Some(text) = files
+            .iter()
+            .find(|f| f.path == config)
+            .and_then(|f| f.before.as_deref())
+        else {
+            continue;
+        };
+        names.add_config(&config, text).map_err(|e| Finding {
+            warn: false,
+            path: config.clone(),
+            message: format!(
+                "the base version can't be read ({e}), so testguard can't tell which Python \
+                 files hold tests and blocks. A human must fix it on the base branch."
+            ),
+        })?;
+    }
+    Ok(names)
+}
+
+/// Every place a pytest config for `path` can be: `python::CONFIGS` in its folder and each
+/// one above it, up to the repo root.
+pub fn python_config_paths(path: &str) -> Vec<String> {
+    let mut dirs = vec![String::new()];
+    let mut dir = String::new();
+    for part in path
+        .split('/')
+        .rev()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        dir = format!("{dir}{part}/");
+        dirs.push(dir.clone());
+    }
+    dirs.iter()
+        .flat_map(|d| python::CONFIGS.iter().map(move |c| format!("{d}{c}")))
+        .collect()
+}
+
 /// One version of a Python test file's tests. Each is named by its pytest node id with the
 /// file (`test_pay.py::TestPay::test_refund`): Python tests are unique per file, while the
 /// rules match tests by folder, as Go's packages are.
@@ -138,12 +193,13 @@ fn python_tests(
     f: &ChangedFile,
     source: &Option<String>,
     version: &str,
+    pytest: &python::Names,
 ) -> Result<Vec<rules::Test>, Finding> {
     let Some(source) = source else {
         return Ok(Vec::new());
     };
     let file = f.path.rsplit('/').next().unwrap_or(&f.path);
-    let tests = python::tests(source).map_err(|e| Finding {
+    let tests = python::tests(source, pytest).map_err(|e| Finding {
         warn: false,
         path: f.path.clone(),
         message: format!(

@@ -50,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+- [[2026-12-18-python-sweep]]: Python blind-spot sweep, row by row
 - [[2026-12-18-release-plan]]: the v0.1 release plan
 - [[2026-12-18-python-rules]]: Python assertion and skip rules
 - [[2026-12-17-python-focus]]: M2 closed, Python moved up, data from public agent work

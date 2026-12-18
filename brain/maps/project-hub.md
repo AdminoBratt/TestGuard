@@ -34,6 +34,7 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-18: pytest's own test-name settings are read from the base version of every pytest config above a changed file and added to the defaults, so they only add tests ([[0029-python-test-names]]) ([[2026-12-18-python-sweep]])
 - 2026-12-18: v0.1.0 is the first public release: Go and Python, after the honest Python commits and the Python blind-spot sweep, Windows hook speed and CI, and the fixer agent; binaries, crates.io and the Marketplace; Go-only warnings and M4 after it ([[roadmap]]) ([[2026-12-18-release-plan]])
 - 2026-12-18: Real Python cases come from SWE-bench Verified agent patches, cut to the touched test files with the project's licence; pylint (GPL) stays out ([[swe-bench-verified-submissions]]) ([[2026-12-18-python-rules]])
 - 2026-12-18: A Python skip is anything around a test that can stop it: decorators, class and module marks, setup code and fixtures, module-level skips, the `if` around its def; tests pytest won't collect count as deleted ([[0028-python-skips]]) ([[2026-12-18-python-rules]])
@@ -156,6 +157,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-18-python-sweep]]: Python blind-spot sweep
 - [[2026-12-18-release-plan]]: the v0.1 release plan
 - [[2026-12-18-python-rules]]: Python assertion and skip rules
 - [[2026-12-17-python-focus]]: M2 closed, Python moved up, data from public agent work

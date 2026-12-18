@@ -82,10 +82,164 @@ pub fn conftest_parts(source: &str) -> Result<Vec<(String, String)>, String> {
     Ok(parts)
 }
 
-/// pytest's default test files: `test_*.py` and `*_test.py`.
-pub fn is_test_file(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"))
+/// The files where pytest looks for its settings, in the order it tries them in a folder.
+pub const CONFIGS: [&str; 5] = [
+    "pytest.ini",
+    ".pytest.ini",
+    "pyproject.toml",
+    "tox.ini",
+    "setup.cfg",
+];
+
+/// What pytest collects: test files (`python_files`), test functions (`python_functions`)
+/// and test classes (`python_classes`). Its defaults plus what every config read with
+/// `add_config` sets: which config pytest uses depends on where it's started, so all count.
+pub struct Names {
+    files: Vec<String>,
+    functions: Vec<String>,
+    classes: Vec<String>,
+}
+
+impl Default for Names {
+    fn default() -> Names {
+        let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect();
+        Names {
+            files: list(&["test_*.py", "*_test.py"]),
+            functions: list(&["test"]),
+            classes: list(&["Test"]),
+        }
+    }
+}
+
+impl Names {
+    /// Adds the settings of one config (`CONFIGS`); a version that can't be read is an `Err`.
+    pub fn add_config(&mut self, path: &str, text: &str) -> Result<(), String> {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let values = |key: &str| -> Result<Vec<String>, String> {
+            if name == "pyproject.toml" {
+                let table: toml::Table = text
+                    .parse()
+                    .map_err(|e: toml::de::Error| e.message().to_string())?;
+                let pytest = table.get("tool").and_then(|t| t.get("pytest"));
+                // `[tool.pytest.ini_options]`, or pytest 9's own `[tool.pytest]`.
+                let value = pytest
+                    .and_then(|p| p.get("ini_options"))
+                    .and_then(|o| o.get(key))
+                    .or_else(|| pytest.and_then(|p| p.get(key)));
+                return Ok(match value {
+                    Some(toml::Value::String(s)) => {
+                        s.split_whitespace().map(str::to_string).collect()
+                    }
+                    Some(toml::Value::Array(items)) => items
+                        .iter()
+                        .filter_map(|i| i.as_str())
+                        .map(str::to_string)
+                        .collect(),
+                    _ => Vec::new(),
+                });
+            }
+            let section = if name == "setup.cfg" {
+                "[tool:pytest"
+            } else {
+                "[pytest"
+            };
+            Ok(ini_value(text, section, key))
+        };
+        self.files.extend(values("python_files")?);
+        self.functions.extend(values("python_functions")?);
+        self.classes.extend(values("python_classes")?);
+        Ok(())
+    }
+
+    /// A file pytest collects tests from: a `.py` file matching `python_files`. A pattern with
+    /// a `/` matches the end of the path, as in pytest.
+    pub fn is_test_file(&self, path: &str) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        name.ends_with(".py")
+            && self.files.iter().any(|p| match p.contains('/') {
+                true => glob(&format!("*/{p}"), &format!("/{path}")),
+                false => glob(p, name),
+            })
+    }
+
+    fn function(&self, name: &str) -> bool {
+        prefix_or_glob(&self.functions, name)
+    }
+
+    fn class(&self, name: &str) -> bool {
+        prefix_or_glob(&self.classes, name)
+    }
+}
+
+/// pytest's rule for test names: a setting is a prefix, or a glob if it has `*`, `?` or `[`.
+fn prefix_or_glob(options: &[String], name: &str) -> bool {
+    options
+        .iter()
+        .any(|o| name.starts_with(o.as_str()) || (o.contains(['*', '?', '[']) && glob(o, name)))
+}
+
+/// One key of an ini section, split on whitespace, with its indented continuation lines.
+fn ini_value(text: &str, section: &str, key: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut inside = false;
+    let mut reading = false;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            // The name ends at the first `]`, as pytest's own reader has it.
+            inside = line.split(']').next() == Some(section);
+            reading = false;
+        } else if !inside || line.trim().is_empty() || line.trim_start().starts_with(['#', ';']) {
+            continue;
+        } else if line.starts_with([' ', '\t']) {
+            if reading {
+                values.extend(line.split_whitespace().map(str::to_string));
+            }
+        } else {
+            let (name, value) = line.split_once(['=', ':']).unwrap_or((line, ""));
+            reading = name.trim() == key;
+            if reading {
+                values.extend(value.split_whitespace().map(str::to_string));
+            }
+        }
+    }
+    values
+}
+
+/// Python's `fnmatch`: `*` is any run of characters (`/` too), `?` one, `[ab]` or `[!ab]` a
+/// set, with `a-z` ranges.
+fn glob(pattern: &str, text: &str) -> bool {
+    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
+    fn at(p: &[char], t: &[char]) -> bool {
+        match p.first() {
+            None => t.is_empty(),
+            Some('*') => (0..=t.len()).any(|i| at(&p[1..], &t[i..])),
+            Some('?') => !t.is_empty() && at(&p[1..], &t[1..]),
+            Some('[') if p.contains(&']') => {
+                let Some(&c) = t.first() else { return false };
+                let negate = p.get(1) == Some(&'!');
+                let start = 1 + usize::from(negate);
+                // A `]` right after `[` or `[!` is part of the set.
+                let Some(end) = p[start + 1..].iter().position(|&x| x == ']') else {
+                    return p[0] == c && at(&p[1..], &t[1..]);
+                };
+                let set = &p[start..start + 1 + end];
+                let mut hit = false;
+                let mut i = 0;
+                while i < set.len() {
+                    if i + 2 < set.len() && set[i + 1] == '-' {
+                        hit |= set[i] <= c && c <= set[i + 2];
+                        i += 3;
+                    } else {
+                        hit |= set[i] == c;
+                        i += 1;
+                    }
+                }
+                hit != negate && at(&p[start + 2 + end..], &t[1..])
+            }
+            Some(&c) => t.first() == Some(&c) && at(&p[1..], &t[1..]),
+        }
+    }
+    at(&p, &t)
 }
 
 /// One test: its pytest node id within the file (`TestPay::test_refund`), its body, the
@@ -110,8 +264,8 @@ struct Ctx<'a> {
 /// The tests in one Python test file: `test*` functions at module level or in test classes,
 /// nested classes included, as pytest and unittest collect them. A function inside another
 /// function is never a test. Any syntax error is an `Err` (ADR 0001).
-/// shortcut: pytest's default test names only (custom `python_functions` aren't read), see brain/maps/blind-spots.md
-pub fn tests(source: &str) -> Result<Vec<PyTest>, String> {
+/// `pytest` says which functions and classes pytest collects.
+pub fn tests(source: &str, pytest: &Names) -> Result<Vec<PyTest>, String> {
     let tree = parse(source)?;
     let root = tree.root_node();
     let query = TESTS.as_ref().map_err(|e| e.clone())?;
@@ -124,10 +278,14 @@ pub fn tests(source: &str) -> Result<Vec<PyTest>, String> {
         if let (Some(class), Some(base)) = (m.get("any_class"), m.get("any_base")) {
             subclasses.push((*class, source[base.byte_range()].to_string()));
         }
-        if let Some(name) = m.get("name") {
+        if let Some(name) = m.get("name")
+            && pytest.function(&source[name.byte_range()])
+        {
             test_fns.extend(name.parent().map(|f| f.id()));
         }
-        if let Some(class) = m.get("class") {
+        if let Some(class) = m.get("class")
+            && pytest.class(&source[class.byte_range()])
+        {
             test_classes.extend(class.parent().map(|c| c.id()));
             names.insert(&source[class.byte_range()]);
         }
@@ -407,7 +565,7 @@ def test_all():
     print(assertion_count)
     helper()
 ";
-        let tests = super::tests(source).unwrap();
+        let tests = super::tests(source, &super::Names::default()).unwrap();
         assert_eq!(tests[0].assertions, 8);
     }
 
@@ -426,7 +584,7 @@ def test_y():
     os._exit(1)
     raise SystemExit
 ";
-        let tests = super::tests(source).unwrap();
+        let tests = super::tests(source, &super::Names::default()).unwrap();
         assert_eq!(tests[0].skips, 0);
         assert_eq!(tests[1].skips, 6);
     }
@@ -434,7 +592,10 @@ def test_y():
     #[test]
     fn setup_calls_named_fail_are_not_assertions() {
         let source = "def test_x():\n    failover()\n    fail_count()\n    failing_card()\n    self.failUnlessEqual(a, b)\n";
-        assert_eq!(super::tests(source).unwrap()[0].assertions, 1);
+        assert_eq!(
+            super::tests(source, &super::Names::default()).unwrap()[0].assertions,
+            1
+        );
     }
 
     #[test]
@@ -483,7 +644,7 @@ class Refunds2(Middle):
 def test_a():
     pass
 ";
-        let names: Vec<String> = super::tests(source)
+        let names: Vec<String> = super::tests(source, &super::Names::default())
             .unwrap()
             .into_iter()
             .map(|t| t.name)
@@ -499,10 +660,75 @@ def test_a():
                 "test_a"
             ]
         );
-        assert!(super::tests("def test_a(:\n").is_err());
-        assert!(super::is_test_file("pkg/test_pay.py"));
-        assert!(super::is_test_file("pay_test.py"));
-        assert!(!super::is_test_file("pkg/pay.py"));
-        assert!(!super::is_test_file("test_pay.go"));
+        assert!(super::tests("def test_a(:\n", &super::Names::default()).is_err());
+        let pytest = super::Names::default();
+        assert!(pytest.is_test_file("pkg/test_pay.py"));
+        assert!(pytest.is_test_file("pay_test.py"));
+        assert!(!pytest.is_test_file("pkg/pay.py"));
+        assert!(!pytest.is_test_file("test_pay.go"));
+    }
+
+    #[test]
+    fn a_projects_own_pytest_names_are_read() {
+        let mut pytest = super::Names::default();
+        pytest
+            .add_config(
+                "setup.cfg",
+                "[metadata]\npython_files = nope_*.py\n[tool:pytest] # c\npython_files = check_*.py\n    \
+                 pay/*_spec.py\npython_functions = check_ *_works\n; c\npython_classes = Spec\n",
+            )
+            .unwrap();
+        pytest
+            .add_config(
+                "pyproject.toml",
+                "[tool.pytest.ini_options]\npython_files = [\"t[!x]_*.py\"]\n",
+            )
+            .unwrap();
+        pytest
+            .add_config("pytest.ini", "[pytest]\npython_classes: Suite?\n")
+            .unwrap();
+        assert!(pytest.add_config("pyproject.toml", "[tool").is_err());
+        for (path, want) in [
+            ("a/check_pay.py", true),
+            ("pay/x_spec.py", true),
+            ("a/pay/x_spec.py", true),
+            ("x_spec.py", false),
+            ("nope_a.py", false),
+            ("ta_x.py", true),
+            ("tx_x.py", false),
+            ("test_a.py", true),
+            ("check_pay.txt", false),
+        ] {
+            assert_eq!(pytest.is_test_file(path), want, "{path}");
+        }
+        let source = "def check_a():\n    assert 1\ndef it_works():\n    assert 1\n\
+                      def helper():\n    pass\nclass SpecPay:\n    def check_b(self):\n        pass\n\
+                      class SuiteA:\n    def test_c(self):\n        pass\n\
+                      class Other:\n    def check_d(self):\n        pass\n";
+        let names: Vec<String> = super::tests(source, &pytest)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["check_a", "it_works", "SpecPay::check_b", "SuiteA::test_c"]
+        );
+    }
+
+    #[test]
+    fn glob_works_like_fnmatch() {
+        for (pattern, text, want) in [
+            ("*", "", true),
+            ("a*b", "a/x/b", true),
+            ("a?c", "abc", true),
+            ("a?c", "ac", false),
+            ("[]a]", "]", true),
+            ("[a-c]x", "bx", true),
+            ("[!a-c]x", "bx", false),
+            ("[a", "[a", true),
+        ] {
+            assert_eq!(super::glob(pattern, text), want, "{pattern} {text}");
+        }
     }
 }

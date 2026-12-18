@@ -556,8 +556,26 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
         files.push(load(path)?);
         todo.push(package(path).to_string());
     }
-    for path in changed.keys().filter(|p| crate::python::is_test_file(p)) {
-        files.push(load(path)?);
+    // The pytest configs above each changed Python file, changed or not: their base
+    // versions say which files hold tests.
+    let configs: BTreeSet<String> = changed
+        .keys()
+        .filter(|p| p.ends_with(".py"))
+        .flat_map(|p| crate::python_config_paths(p))
+        .collect();
+    for config in configs {
+        if !files.iter().any(|f| f.path == config)
+            && let Some(file) = load_if_present(&config)
+        {
+            files.push(file?);
+        }
+    }
+    for path in changed.keys().filter(|p| p.ends_with(".py")) {
+        // A config that can't be read blocks in `check`; read the file in case it's a test.
+        let test = crate::python_names(path, &files).map_or(true, |n| n.is_test_file(path));
+        if test && !files.iter().any(|f| &f.path == path) {
+            files.push(load(path)?);
+        }
     }
     // A changed helper outside the test files (a Go file that imports "testing"): read its
     // folder, and every folder that reaches it through imports, whose tests it may now skip.

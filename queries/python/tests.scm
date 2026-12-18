@@ -1,15 +1,15 @@
-; A pytest or unittest test: a function or method named test*. python.rs keeps it only at
+; A pytest or unittest test: a function or method whose name pytest collects (`test*`, or
+; the project's `python_functions`; python.rs checks the name). python.rs keeps it only at
 ; module level or inside test classes (below), never nested in another function.
 (function_definition
   name: (identifier) @name
-  body: (block) @body
-  (#match? @name "^test"))
+  body: (block) @body)
 
-; A test class: pytest collects classes named Test*, unittest any subclass of a *TestCase
+; A test class: pytest collects classes named Test* (or the project's `python_classes`;
+; python.rs checks the name), unittest any subclass of a *TestCase
 ; (`unittest.TestCase`, `TestCase`, `IsolatedAsyncioTestCase`, a project's own `BaseTestCase`).
-((class_definition
+(class_definition
   name: (identifier) @class)
-  (#match? @class "^Test"))
 
 (class_definition
   superclasses: (argument_list
