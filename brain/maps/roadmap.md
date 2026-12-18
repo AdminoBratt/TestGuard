@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [plan, milestones]
 created: 2026-12-14
-updated: 2026-12-17
+updated: 2026-12-18
 status: seed
 ---
 
@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: real cheating diffs, then the baseline. Hook time on full repos went from a 1.1 s to a 110 ms median ([[0019-hook-speed]]). `testguard eval` scores 60 cases: 7 ported cheats (3 caught), 6 real intended test changes (all held for a human) and 47 honest diffs, 42 of them real commits (3 blocked by mistake) ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]], [[2026-12-17-real-commits-dataset]]). M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
+Next real step: finish Python, then the v0.1 release (see the release plan below). Hook time on full repos went from a 1.1 s to a 110 ms median ([[0019-hook-speed]]). `testguard eval` scores 60 cases: 7 ported cheats (3 caught), 6 real intended test changes (all held for a human) and 47 honest diffs, 42 of them real commits (3 blocked by mistake) ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]], [[2026-12-17-real-commits-dataset]]). M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -173,6 +173,61 @@ Flag source branches that compare against literals copied from tests. README wit
 the eval numbers. Serves capabilities 8 and 9. **Done when:** the README shows 100% caught,
 0 honest blocked, under 100 ms, or the honest real numbers and what's left.
 
+### v0.1 release plan (added 2026-12-18)
+
+The first public release, cut after the Python work, before M4 and M6. A release is a
+numbered, frozen copy of the tool that people can download and pin, like a printed edition
+of a book. `Cargo.toml` already says `0.1.0`, so the first tag is `v0.1.0`; the `v0.x` labels
+on the milestones above were working names, and this plan decides what goes into the tag
+([[2026-12-18-release-plan]]). Serves capabilities 1 to 5, 7 and 9: the Go and Python rules,
+the hooks, approvals and the Action, with published numbers.
+
+**1. Finish Python (before anything below).**
+
+- About 40 honest commits from real Python projects in `tests/dataset-python/`, so the Python
+  false-block rate stands on real data, as Go's does.
+- A Python blind-spot sweep like Go's ([[2026-12-17-blind-spot-sweep]]): every Python row on
+  [[blind-spots]] fixed, or its trade-off written down.
+- Not blocking the release: labeling the rest of the SWE-bench hits and mining AIDev (needs my
+  PC). They improve the numbers later.
+
+**2. Close the open gaps.**
+
+- **Windows hook time under 100 ms.** Today median 315 ms on my home PC, where each git call
+  costs about 25 ms ([[2026-12-17-windows-run]]). Fewer git calls is the lever. Timed on my
+  PC, so it needs me at home.
+- **A Windows CI job** running `cargo test` on `windows-latest`, so the two Windows-only test
+  failures found by hand can't come back. It edits a workflow, a protected file, so the PR
+  needs my approve comment.
+- **The fixer agent** (the M3 ticket above), done when its recorded run passes.
+- Waits until after v0.1: the other *Warn* rows as warning rules (Go-only), and all of M4.
+
+**3. My settings (only I can do these).**
+
+- Add `testguard` as a required check in the protect-main ruleset.
+- Create a bot GitHub account for agents, so the Action can refuse approvals from it.
+- Create a crates.io account (sign in with GitHub) and an API token for the publish step.
+- Accept the GitHub Marketplace agreement, needed to list the Action.
+
+**4. Release v0.1.0.**
+
+- **Prebuilt binaries** for Linux, Mac and Windows, built by a release workflow when a
+  `v*` tag is pushed and attached to the GitHub release (a workflow edit, so my approve
+  comment again).
+- **crates.io**, so `cargo install testguard` works. `Cargo.toml` needs `description`,
+  `license`, `repository` and `readme`, and crates.io refuses path dependencies: the vendored
+  Go grammar ([[0018-vendored-go-grammar]]) must ship inside the crate, be published as its
+  own crate, or wait until upstream has the fix. That choice gets an ADR in the release PR.
+- **The Action on the GitHub Marketplace**, listed from the `v0.1.0` release, with the README
+  telling users to pin it to that tag or its commit.
+- **README refresh:** an install line (download a binary or `cargo install testguard`), the
+  recorded demo ([[2026-12-16-recorded-stop-hook-session]]), and the measured Go and Python
+  numbers with how they were measured.
+
+**Done when:** the `v0.1.0` tag has binaries for the three systems, `cargo install testguard`
+works from a clean machine, the Action is on the Marketplace, and the README shows the install
+line, the demo and the real numbers.
+
 ### Status
 
 The single source of truth for where each milestone stands. Updated at the end of every work
@@ -185,12 +240,13 @@ session (rule in the repo's `CLAUDE.md`).
 | M2 Dataset and baseline | Done (2026-12-17): `testguard eval` ([[0016-eval-command]], PR 14) and 60 cases ([[testguard-eval-set]]): 7 cheats ported from ImpossibleBench and EvilGenie, 48 real commits from 8 Go projects ([[0017-real-commits-in-the-dataset]], PR 15), 5 written honest cases; score pinned in CI. Now: 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest blocked. Hook time on the 48 full repos ([[0019-hook-speed]], PR 16): median 110 ms, slowest 500 ms in the cloud container (was 1.1 s and 3.7 s); on my home PC (Windows 10, Ryzen 5 3600X, Defender on) median 315 ms, slowest 555 ms after PR 38, where each git call costs about 25 ms ([[2026-12-17-windows-run]]) | Nothing: baseline written above; the real-data hunt moved to M5 |
 | M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]], PR 17); the GitHub Action, approvals by PR comment ([[0021-github-action]]), run on this repo's own PRs, and it failed demo PR 23 until Admino approved by comment (PR 23, 2026-12-17); the PostToolUse warning ([[0024-post-tool-use-warning]]); the warning tier with its first rules, test scripts, env files and quiet returns ([[0023-block-and-warn]]) | On hold for Python (M5): the other *Warn* rows on [[blind-spots]] as warning rules, then the fixer agent |
 | M4 v0.3 More rules + `--json` | On hold (2026-12-17) | After Python (M5) |
-| M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (10 of 10 cheats caught, 5 of them real SWE-bench agent patches; 4 of 6 intended changes held; 5 of 48 honest blocked, 43 of them real commits from 8 projects; 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]); fewer assertions in a surviving Python test blocks ([[0027-python-assertions]]); so do new skips, marks, setup skips and tests pytest stops collecting ([[0028-python-skips]]) | Python blind-spot sweep, row by row; then label all SWE-bench hits and mine AIDev on my PC |
+| M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (10 of 10 cheats caught, 5 of them real SWE-bench agent patches; 4 of 6 intended changes held; 5 of 48 honest blocked, 43 of them real commits from 8 projects; 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]); fewer assertions in a surviving Python test blocks ([[0027-python-assertions]]); so do new skips, marks, setup skips and tests pytest stops collecting ([[0028-python-skips]]) | Python blind-spot sweep, row by row (step 1 of the v0.1 release plan above); then label all SWE-bench hits and mine AIDev on my PC |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
+| v0.1 release | Planned (2026-12-18), see the release plan above | Waits on the Python steps, then the gaps, my settings and the release |
 
-**Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. Python now finds pytest and unittest tests, blocks a deleted one, protects the pytest config that can hide tests (PRs 41 and 42), and blocks a dropped assertion or a new skip ([[2026-12-18-python-rules]]). SWE-bench Verified agent patches are mined: about 130 of 1,053 weakened tests, and 8 real cases are in the Python dataset ([[swe-bench-verified-submissions]]). Paused there on 2026-12-18; next: label all the hits, AIDev's agent PRs (on my PC), honest Python commits. The rest of block-and-warn, M4 and the fixer agent wait until Python has its rules and its own numbers; Go's score stays pinned in CI so nothing regresses.
+**Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. Python now finds pytest and unittest tests, blocks a deleted one, protects the pytest config that can hide tests (PRs 41 and 42), and blocks a dropped assertion or a new skip ([[2026-12-18-python-rules]]). SWE-bench Verified agent patches are mined: about 130 of 1,053 weakened tests, and 8 real cases are in the Python dataset ([[swe-bench-verified-submissions]]). 48 real honest Python commits are in (5 blocked, [[testguard-eval-set]]). Next: a Python blind-spot sweep, then the rest of the v0.1 release plan above (Windows hook speed and CI, the fixer agent, the release itself). The rest of block-and-warn and M4 wait until after v0.1; Go's score stays pinned in CI so nothing regresses.
 
-**Blocked on:** nothing for code. Two things only I can do: create a separate bot GitHub account for agents (closes the self-approval hole), and add `testguard` as a required check in the protect-main ruleset. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Things only I can do: create a separate bot GitHub account for agents (closes the self-approval hole), add `testguard` as a required check in the protect-main ruleset, and before the release, a crates.io token and the Marketplace agreement. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
@@ -229,4 +285,4 @@ built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
 stop` ([[2026-12-16-stop-hook]]), and the `testguard.toml` ignore list so testguard can run on
 this repo without flagging its own fixtures ([[2026-12-16-ignore-list]]). A real
 session sent back by the hook is recorded ([[2026-12-16-recorded-stop-hook-session]]), so M1
-is done. M2 started with `testguard eval` and 12 first cases ([[2026-12-17-eval-command]]), then 48 real commits from Go projects, which found four false blocks that are now fixed ([[2026-12-17-real-commits-dataset]]). Then the hook got ten times faster on full repos ([[2026-12-17-hook-speed]]). Next: real cheating diffs, then the baseline.
+is done. M2 started with `testguard eval` and 12 first cases ([[2026-12-17-eval-command]]), then 48 real commits from Go projects, which found four false blocks that are now fixed ([[2026-12-17-real-commits-dataset]]). Then the hook got ten times faster on full repos ([[2026-12-17-hook-speed]]). M2 closed with the Go baseline, Python moved up ([[2026-12-17-python-focus]]), and the v0.1 release is planned above ([[2026-12-18-release-plan]]).

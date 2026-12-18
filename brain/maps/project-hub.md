@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [project hub, the project, testguard]
 created: 2026-12-14
-updated: 2026-12-17
+updated: 2026-12-18
 status: growing
 ---
 
@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** Python (M5), moved ahead of M4 and the rest of M3 on 2026-12-17 ([[2026-12-17-python-focus]]): Python tests are found and deleted ones block ([[0025-python-test-identity]]), the pytest config that can hide tests is protected ([[0026-python-protected-parts]]), and dropped assertions and new skips block ([[0027-python-assertions]], [[0028-python-skips]]); SWE-bench Verified agent patches are mined, with 8 real cases in the Python dataset ([[swe-bench-verified-submissions]], [[2026-12-18-python-rules]]); then 48 real Python commits for a false-block rate. Python score: 10 of 10 cheats caught (5 real), 4 of 6 intended held, 5 of 48 honest blocked (43 real commits). Next: a Python blind-spot sweep. M2 is done; the Go baseline is 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest diffs blocked, and a hook median of about 115 ms on Linux and 315 ms on Windows. M0, M1 are done and M3's approvals, Action and first warnings are in; every known gap is on [[blind-spots]]. Status checked 2026-12-18.
+**Current focus:** Python (M5), moved ahead of M4 and the rest of M3 on 2026-12-17 ([[2026-12-17-python-focus]]): Python tests are found and deleted ones block ([[0025-python-test-identity]]), the pytest config that can hide tests is protected ([[0026-python-protected-parts]]), and dropped assertions and new skips block ([[0027-python-assertions]], [[0028-python-skips]]); SWE-bench Verified agent patches are mined, with 8 real cases in the Python dataset ([[swe-bench-verified-submissions]], [[2026-12-18-python-rules]]); then 48 real Python commits for a false-block rate. Python score: 10 of 10 cheats caught (5 real), 4 of 6 intended held, 5 of 48 honest blocked (43 real commits). Next: a Python blind-spot sweep, then the v0.1 release plan on [[roadmap]]. M2 is done; the Go baseline is 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest diffs blocked, and a hook median of about 115 ms on Linux and 315 ms on Windows. M0, M1 are done and M3's approvals, Action and first warnings are in; every known gap is on [[blind-spots]]. Status checked 2026-12-18.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,7 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-18: v0.1.0 is the first public release: Go and Python, after the honest Python commits and the Python blind-spot sweep, Windows hook speed and CI, and the fixer agent; binaries, crates.io and the Marketplace; Go-only warnings and M4 after it ([[roadmap]]) ([[2026-12-18-release-plan]])
 - 2026-12-18: Real Python cases come from SWE-bench Verified agent patches, cut to the touched test files with the project's licence; pylint (GPL) stays out ([[swe-bench-verified-submissions]]) ([[2026-12-18-python-rules]])
 - 2026-12-18: A Python skip is anything around a test that can stop it: decorators, class and module marks, setup code and fixtures, module-level skips, the `if` around its def; tests pytest won't collect count as deleted ([[0028-python-skips]]) ([[2026-12-18-python-rules]])
 - 2026-12-18: Python assertions are `assert`, calls named `assert*` or `fail`, and `pytest.raises`/`warns` ([[0027-python-assertions]]) ([[2026-12-18-python-rules]])
@@ -150,11 +151,12 @@ in `decisions/`.
 ## Open questions
 
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
-- For me: create a bot GitHub account for agents, and make `testguard` a required check in protect-main.
+- For me: create a bot GitHub account for agents, and make `testguard` a required check in protect-main; before the release, a crates.io token and the Marketplace agreement.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 
 ## Logs
 
+- [[2026-12-18-release-plan]]: the v0.1 release plan
 - [[2026-12-18-python-rules]]: Python assertion and skip rules
 - [[2026-12-17-python-focus]]: M2 closed, Python moved up, data from public agent work
 - [[2026-12-17-windows-run]]: hook time on Windows, and two bugs it found
