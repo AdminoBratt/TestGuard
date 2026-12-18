@@ -42,6 +42,14 @@ assertion drop, then new skips, so the mined Python data can be scored next.
   `scripts/patch_case.py`. Python score: 10 of 10 cheats caught, 0 of 1 intended held, 0 of 5
   honest blocked, 1 warned. Admino said pause after the mining.
 
+- After the pause, Admino said go: 48 real Python commits first, then a Python blind-spot
+  sweep. The commits are picked as for Go (the 6 newest per project that change a test file),
+  from django, sympy, pytest, flask, requests, sphinx, xarray and astropy. Python's first real
+  false-block rate: 5 of 48 honest blocked (10%): three are pytest's `src/_pytest/`, one tests
+  `pytest.xfail()` inside `pytest.raises`, one folds a check into a narrower
+  `pytest.raises`. Intended: 4 of 6 held; missed a project skip mark (`@requires_cftime`) and a
+  changed expected value.
+
 ## Decisions (and why)
 
 - A skip anywhere around a test counts for it, not only in fixtures it asks for: no fixture
@@ -51,9 +59,8 @@ assertion drop, then new skips, so the mined Python data can be scored next.
 
 ## Open questions / next steps
 
-- Paused after the mining (Admino). On go: label all about-130 SWE-bench hits; AIDev's agent
-  PRs on the home PC; honest Python commits for a real false-block rate; Django's `tests.py`
-  files ([[blind-spots]]).
+- Next: the Python blind-spot sweep, row by row, one PR each ([[blind-spots]]). Then label all
+  about-130 SWE-bench hits, and AIDev's agent PRs on the home PC.
 - For Admino: a bot GitHub account for agents, and `testguard` as a required check.
 
 ## Connections
