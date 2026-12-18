@@ -27,9 +27,10 @@ an `if`). An agent that put `@unittest.skip` on failing tests is a reported case
 
 A Python test's skip count is the sum of:
 
-- in its body: calls named `skip`, `skipTest`, `xfail`, `importorskip`, `exit` or `_exit`
-  (`pytest.exit()` and `sys.exit()` end the run), `raise SkipTest`
-  (`queries/python/skips.scm`), and every `return` of the test itself (not of a def, lambda
+- in its body: `skip`, `xfail`, `importorskip` and `exit` called bare or on `pytest`,
+  `sys.exit()`, `os._exit()` (they end the run), `skipTest()` on any object, and
+  `raise SkipTest` or `raise SystemExit` (`queries/python/skips.scm`; a name on another object,
+  like `buf.skip(1)`, isn't a skip), and every `return` of the test itself (not of a def, lambda
   or class inside it);
 - skip marks in its decorators and its classes' decorators, and in any assignment in its
   module and classes (`pytestmark = ...`, or a mark kept under another name for a decorator:
@@ -38,7 +39,8 @@ A Python test's skip count is the sum of:
 - skip calls in any other function of its module or class (`setUp`, `setup_method`, an
   autouse fixture, a helper), and module- or class-level statements that skip;
 - one for each `if`, `elif`, `else` or `except` its def sits under: the walk now looks through
-  module- and class-level `if`, `try` and `with` blocks.
+  module- and class-level `if`, `try` and `with` blocks, but not the body of
+  `if __name__ == "__main__":`, which runs only when the file is run as a script.
 
 Tests pytest won't collect are dropped, so the deleted-test rule fires: a scope with
 `__test__` set to anything but `True`, and a test whose name is bound again later (another
@@ -56,8 +58,6 @@ In a conftest.py, a function that calls a skip joins the protected parts
   needs no fixture resolution and errs toward blocking ([[0001-fail-closed]]).
 - Counting an `if` around a def needs no reading of the condition: a test moved under any
   `if` may not exist at run time. Tests already under one keep their count.
-- `pytestmark = pytest.mark.skip(...)` matches both queries and counts twice. Only the change
-  in the count matters, so that's harmless and keeps the code simple.
 
 ## Consequences
 

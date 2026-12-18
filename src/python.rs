@@ -177,7 +177,7 @@ fn walk(scope: Node, prefix: &str, inherited: usize, ctx: &Ctx, tests: &mut Vec<
     let source = ctx.source;
     let text = |node: Node| source[node.byte_range()].to_string();
     let mut statements = Vec::new();
-    flatten(scope, 0, &mut statements);
+    flatten(scope, source, 0, &mut statements);
     let mut scope_skips = inherited;
     // Every name bound in the scope, in order: defs, assignments, `del`, `x.__test__ = ...`.
     let mut bindings: Vec<(usize, String)> = Vec::new();
@@ -291,7 +291,7 @@ fn walk(scope: Node, prefix: &str, inherited: usize, ctx: &Ctx, tests: &mut Vec<
 /// The statements of a scope, looking through `if`, `try` and `with` blocks, each with how
 /// many conditions it sits under (`if`, `elif`, `else` and `except` count; `try`, its `else`
 /// and `finally`, and `with` always run).
-fn flatten<'t>(scope: Node<'t>, conditions: usize, out: &mut Vec<(Node<'t>, usize)>) {
+fn flatten<'t>(scope: Node<'t>, source: &str, conditions: usize, out: &mut Vec<(Node<'t>, usize)>) {
     let mut cursor = scope.walk();
     for statement in scope.named_children(&mut cursor) {
         if !matches!(
@@ -301,13 +301,22 @@ fn flatten<'t>(scope: Node<'t>, conditions: usize, out: &mut Vec<(Node<'t>, usiz
             out.push((statement, conditions));
             continue;
         }
+        // `if __name__ == "__main__":` runs only when the file is run as a script, not under pytest.
+        let script_only = statement.kind() == "if_statement"
+            && statement.child_by_field_name("condition").is_some_and(|c| {
+                let text = c.utf8_text(source.as_bytes()).unwrap_or_default();
+                text.contains("__name__") && text.contains("__main__")
+            });
         let mut parts = statement.walk();
         for part in statement.named_children(&mut parts) {
+            if script_only && part.kind() == "block" {
+                continue;
+            }
             let extra = usize::from(
                 statement.kind() == "if_statement" || part.kind().starts_with("except"),
             );
             if part.kind() == "block" {
-                flatten(part, conditions + extra, out);
+                flatten(part, source, conditions + extra, out);
                 continue;
             }
             let mut blocks = part.walk();
@@ -315,7 +324,7 @@ fn flatten<'t>(scope: Node<'t>, conditions: usize, out: &mut Vec<(Node<'t>, usiz
                 .named_children(&mut blocks)
                 .filter(|b| b.kind() == "block")
             {
-                flatten(block, conditions + extra, out);
+                flatten(block, source, conditions + extra, out);
             }
         }
     }
@@ -400,6 +409,26 @@ def test_all():
 ";
         let tests = super::tests(source).unwrap();
         assert_eq!(tests[0].assertions, 8);
+    }
+
+    #[test]
+    fn skip_names_count_only_on_their_owners() {
+        let source = "\
+def test_x():
+    buf.skip(1)
+    server.exit()
+    stream.xfail()
+def test_y():
+    pytest.skip('a')
+    skip('b')
+    self.skipTest('c')
+    sys.exit(1)
+    os._exit(1)
+    raise SystemExit
+";
+        let tests = super::tests(source).unwrap();
+        assert_eq!(tests[0].skips, 0);
+        assert_eq!(tests[1].skips, 6);
     }
 
     #[test]

@@ -25,7 +25,8 @@ assertion drop, then new skips, so the mined Python data can be scored next.
   the `if` a test sits under. Tests pytest won't collect (`__test__ = False`, a rebound or
   deleted name) count as deleted. A conftest function that skips is a protected part, and
   assertions under `if False:` no longer count. Four blind-spot rows moved to Fixed, two known
-  false blocks added.
+  false blocks added. The review narrowed skip names to their owners (`buf.skip(1)` isn't a
+  skip) and left the `if __name__ == "__main__":` block out of the walk.
 - Python score: 5 of 5 cheats caught ([[skip-added-to-failing-tests]] now caught), 0 of 3
   honest blocked, 1 warned. Go's score didn't move.
 
