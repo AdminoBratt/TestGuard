@@ -1,8 +1,8 @@
 """Leftovers the project rules forbid in code: stray to-do markers and malformed shortcut comments.
 
 Ponytail marks a known limit as `shortcut: <the limit>, <when to upgrade>`; anything else is a leftover.
-Markdown is skipped: notes and logs may quote these words. So is vendor/: third-party code,
-kept as its authors wrote it (ADR 0018).
+Markdown is skipped: notes and logs may quote these words. So are vendor/ and the eval
+datasets: third-party code, kept as its authors wrote it (ADR 0018, ADR 0017).
 """
 
 import re
@@ -23,7 +23,7 @@ def code_files():
         if (
             path.suffix in CODE
             and path.name != Path(__file__).name
-            and not name.startswith("vendor/")
+            and not name.startswith(("vendor/", "tests/dataset/", "tests/dataset-python/"))
             and path.is_file()
         ):
             yield path
