@@ -160,7 +160,7 @@ fn python_tests(
             name: format!("{file}::{}", t.name),
             body: t.body,
             assertions: t.assertions,
-            skips: 0,
+            skips: t.skips,
             quiet_returns: 0,
             hard_skips: 0,
             reaches_run: true,

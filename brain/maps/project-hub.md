@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Current focus:** Python (M5), moved ahead of M4 and the rest of M3 on 2026-12-17 ([[2026-12-17-python-focus]]): Python tests are found and deleted ones block ([[0025-python-test-identity]]), and the pytest config that can hide tests is protected ([[0026-python-protected-parts]]); next the Python assertion-drop and skip rules, then a Python dataset mined from SWE-bench Verified agent patches and AIDev's agent PRs. Python score so far: 3 of 4 cheats caught, 0 of 3 honest blocked. M2 is done; the Go baseline is 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest diffs blocked, and a hook median of about 115 ms on Linux and 315 ms on Windows. M0, M1 are done and M3's approvals, Action and first warnings are in; every known gap is on [[blind-spots]]. Status checked 2026-12-17.
+**Current focus:** Python (M5), moved ahead of M4 and the rest of M3 on 2026-12-17 ([[2026-12-17-python-focus]]): Python tests are found and deleted ones block ([[0025-python-test-identity]]), the pytest config that can hide tests is protected ([[0026-python-protected-parts]]), and dropped assertions and new skips block ([[0027-python-assertions]], [[0028-python-skips]]); next a Python dataset mined from SWE-bench Verified agent patches and AIDev's agent PRs ([[2026-12-18-python-rules]]). Python score so far: 5 of 5 written cheats caught, 0 of 3 honest blocked. M2 is done; the Go baseline is 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest diffs blocked, and a hook median of about 115 ms on Linux and 315 ms on Windows. M0, M1 are done and M3's approvals, Action and first warnings are in; every known gap is on [[blind-spots]]. Status checked 2026-12-18.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -34,6 +34,8 @@ This page doesn't repeat them.
 Newest first. Each links to the log where it was made; architecture choices also have an ADR
 in `decisions/`.
 
+- 2026-12-18: A Python skip is anything around a test that can stop it: decorators, class and module marks, setup code and fixtures, module-level skips, the `if` around its def; tests pytest won't collect count as deleted ([[0028-python-skips]]) ([[2026-12-18-python-rules]])
+- 2026-12-18: Python assertions are `assert`, calls named `assert*` or `fail`, and `pytest.raises`/`warns` ([[0027-python-assertions]]) ([[2026-12-18-python-rules]])
 - 2026-12-17: Python config is protected by the part that picks the tests: conftest hooks and collection settings, the pytest/tox/plugin settings in pyproject.toml and setup.cfg, and runner and startup files whole ([[0026-python-protected-parts]]) ([[2026-12-17-python-focus]])
 - 2026-12-17: Python tests are named by pytest node id with the file, and the existing rules run on them unchanged ([[0025-python-test-identity]]) ([[2026-12-17-python-focus]])
 - 2026-12-17: Python is the main focus now, ahead of M4; real cheating data comes from mining public agent PRs and benchmark patches, not my own sessions; M2 closed with the Go baseline ([[2026-12-17-python-focus]])
@@ -152,6 +154,7 @@ in `decisions/`.
 
 ## Logs
 
+- [[2026-12-18-python-rules]]: Python assertion and skip rules
 - [[2026-12-17-python-focus]]: M2 closed, Python moved up, data from public agent work
 - [[2026-12-17-windows-run]]: hook time on Windows, and two bugs it found
 - [[2026-12-17-git-state-warnings]]: `check` warns when git state hides a change

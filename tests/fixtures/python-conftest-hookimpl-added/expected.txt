@@ -1,1 +1,1 @@
-conftest.py: pytest hooks or collection settings (`pytest_runtest_call`) changed. This decides which tests run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
+conftest.py: pytest hooks, collection settings or functions that skip (`pytest_runtest_call`) changed. This decides which tests run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.

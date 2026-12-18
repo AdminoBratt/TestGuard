@@ -137,14 +137,19 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
             continue;
         };
         if new.skips > old.skips {
+            let skip = if new.path.ends_with(".py") {
+                "a `pytest.skip`/`skipTest` call or a skip mark, a setup function or fixture \
+                 that skips, an `if` the test now sits under"
+            } else {
+                "a `t.Skip` call, a helper that skips"
+            };
             findings.push(Finding {
                 warn: false,
                 path: new.path.clone(),
                 message: format!(
                     "test `{}` gained skips ({} before, {} now), so it may no longer run. A skip \
-                     is a `t.Skip` call, a helper that skips, or a `return` that cuts the test \
-                     short. Remove it and fix the code instead. If the change is intended, a \
-                     human must approve it.",
+                     is {skip}, or a `return` that cuts the test short. Remove it and fix the \
+                     code instead. If the change is intended, a human must approve it.",
                     old.name, old.skips, new.skips
                 ),
             });
@@ -370,7 +375,7 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 changed.dedup();
                 let what = if conftest {
                     format!(
-                        "pytest hooks or collection settings (`{}`)",
+                        "pytest hooks, collection settings or functions that skip (`{}`)",
                         changed.join("`, `")
                     )
                 } else {
