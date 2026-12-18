@@ -159,7 +159,7 @@ fn python_tests(
             build_key: String::new(),
             name: format!("{file}::{}", t.name),
             body: t.body,
-            assertions: 0,
+            assertions: t.assertions,
             skips: 0,
             quiet_returns: 0,
             hard_skips: 0,
