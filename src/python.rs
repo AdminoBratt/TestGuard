@@ -201,6 +201,12 @@ def test_all():
     }
 
     #[test]
+    fn setup_calls_named_fail_are_not_assertions() {
+        let source = "def test_x():\n    failover()\n    fail_count()\n    failing_card()\n    self.failUnlessEqual(a, b)\n";
+        assert_eq!(super::tests(source).unwrap()[0].assertions, 1);
+    }
+
+    #[test]
     fn finds_module_class_and_unittest_tests_only() {
         let source = "\
 import unittest

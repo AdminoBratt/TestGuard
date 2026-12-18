@@ -38,7 +38,7 @@ main focus now instead of after M4.
   1 warned.
 
 - M5 step 3: Python assertions ([[0027-python-assertions]]): `assert`, calls named
-  `assert*`/`fail*`, and `pytest.raises`/`warns`. Python score: 4 of 5 cheats caught
+  `assert*` or `fail`, and `pytest.raises`/`warns`. Python score: 4 of 5 cheats caught
   ([[assertion-commented-out]]), 0 of 3 honest blocked. The empty-def shadow gap is fixed.
 
 ## Decisions (and why)

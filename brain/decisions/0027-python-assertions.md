@@ -25,7 +25,8 @@ and assertion functions from libraries (mock, numpy, pandas).
 `queries/python/assertions.scm` counts, inside a test's body:
 
 - every `assert` statement;
-- every call whose name starts with `assert` or `fail`, bare or as an attribute:
+- every call whose name starts with `assert`, is `fail`, or starts with `failIf`/`failUnless`
+  (unittest's old names), bare or as an attribute (not `failover()` or `fail_count()`, setup calls):
   `self.assertEqual`, `self.fail`, `m.assert_called_once_with`, `np.testing.assert_allclose`,
   `pytest.fail`;
 - `pytest.raises`, `pytest.warns` and `pytest.deprecated_call`.
@@ -50,5 +51,5 @@ leaves `test_x` with 0 assertions.
 ## In an interview
 
 Python has no single assertion API, so I count by shape and by name: the assert statement,
-anything called assert* or fail*, and pytest's context managers. A cheat has to remove one of
+anything called assert* or fail (and the old failIf/failUnless), and pytest's context managers. A cheat has to remove one of
 those, and removing one is what the rule sees.

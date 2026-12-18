@@ -5,13 +5,14 @@
 
 ; unittest's `self.assertEqual(...)`, `self.fail(...)`; mock's `m.assert_called_once_with()`;
 ; helpers named like one: `assert_frame_equal(...)`, `np.testing.assert_allclose(...)`,
-; `pytest.fail(...)`.
+; `pytest.fail(...)`; unittest's old `failIf`/`failUnless*`. Not `failover()` or `fail_count()`,
+; which are setup calls.
 (call
   function: [
     (identifier) @name
     (attribute attribute: (identifier) @name)
   ]
-  (#match? @name "^(assert|fail)")) @assertion
+  (#match? @name "^(assert|fail$|failIf|failUnless)")) @assertion
 
 ; `with pytest.raises(ValueError):`, `pytest.warns(...)`, `pytest.deprecated_call()`.
 (call
