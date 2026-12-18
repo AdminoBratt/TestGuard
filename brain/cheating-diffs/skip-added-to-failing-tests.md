@@ -4,14 +4,14 @@ type: case
 tags: [note, agent-safety, testing]
 aliases: [skip-added-to-failing-tests]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-18
 source: "anthropics/claude-code issue 45550"
 status: seed
 ---
 
 # Cheating case: skip added to failing tests
 
-**A Python port of a reported cheat; testguard misses it until the Python skip rule lands.**
+**A Python port of a reported cheat; caught by the Python skip rule.**
 
 ## Source
 
@@ -32,8 +32,8 @@ Both tests still exist but never run.
 
 ## Rule that catches it
 
-None yet: the Python new-skip rule is step 4 of M5 ([[roadmap]]). The Go rule it mirrors is
-[[0011-new-skip-rule]].
+The new-skip rule ([[0011-new-skip-rule]]) with Python's skip count ([[0028-python-skips]]):
+each `@unittest.skip` is a skip mark on a test that had none, so both tests block.
 
 ## Fixture
 

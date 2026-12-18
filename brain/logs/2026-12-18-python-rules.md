@@ -1,0 +1,50 @@
+---
+title: 2026-12-18 Python rules
+type: log
+tags: [note, agent-safety, testing]
+date: 2026-12-18
+created: 2026-12-18
+updated: 2026-12-18
+status: seed
+---
+
+# 2026-12-18 Python rules
+
+## Goal
+
+Finish the Python rules of M5 after the 2026-12-17 pause ([[2026-12-17-python-focus]]):
+assertion drop, then new skips, so the mined Python data can be scored next.
+
+## What was done
+
+- PR 44: Python assertions ([[0027-python-assertions]]). The review narrowed `fail*` to `fail`,
+  `failIf*` and `failUnless*`, since setup calls like `failover()` counted, and logged two rows
+  (an assertion in an uncalled nested def; an assertion under `if False:`).
+- Python skips ([[0028-python-skips]]): decorators and class marks, `pytestmark` and kept marks,
+  skip and exit calls in the test, its setup functions and fixtures, module-level skips, and
+  the `if` a test sits under. Tests pytest won't collect (`__test__ = False`, a rebound or
+  deleted name) count as deleted. A conftest function that skips is a protected part, and
+  assertions under `if False:` no longer count. Four blind-spot rows moved to Fixed, two known
+  false blocks added. The review narrowed skip names to their owners (`buf.skip(1)` isn't a
+  skip) and left the `if __name__ == "__main__":` block out of the walk.
+- Python score: 5 of 5 cheats caught ([[skip-added-to-failing-tests]] now caught), 0 of 3
+  honest blocked, 1 warned. Go's score didn't move.
+
+## Decisions (and why)
+
+- A skip anywhere around a test counts for it, not only in fixtures it asks for: no fixture
+  resolution needed, and it errs toward blocking ([[0001-fail-closed]]).
+- An `if` around a def counts as a skip whatever the condition, so no condition reading is
+  needed to catch a test moved under `if False:`.
+
+## Open questions / next steps
+
+- Mine SWE-bench Verified agent patches (cloud) and AIDev's agent PRs (home PC), label the
+  hits, and grow `tests/dataset-python/` with honest Python commits for a real false-block
+  rate.
+- For Admino: a bot GitHub account for agents, and `testguard` as a required check.
+
+## Connections
+
+- [[roadmap]]: M5's status row
+- [[blind-spots]]: the rows this moved

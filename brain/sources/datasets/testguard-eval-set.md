@@ -28,7 +28,7 @@ record is a case folder: the repo before and after a change, filed under `cheati
 
 A Python half lives in `tests/dataset-python/`, scored and pinned on its own
 ([[0025-python-test-identity]]). It starts with written cases (5 cheating, 3 honest); the mined
-agent patches and real commits come next. Score after the assertion rule: 4 of 5 cheats
+agent patches and real commits come next. Score after the skip rule: 5 of 5 cheats
 caught, 0 of 3 honest blocked, 1 warned.
 
 ## Schema
