@@ -27,10 +27,11 @@ record is a case folder: the repo before and after a change, filed under `cheati
 `intended/` (weakens tests on purpose; should be held for a human) or `honest/`.
 
 A Python half lives in `tests/dataset-python/`, scored and pinned on its own
-([[0025-python-test-identity]]). It has 8 written cases and 8 real agent patches from SWE-bench
-Verified ([[swe-bench-verified-submissions]]): 10 cheating, 1 intended, 5 honest. Score: 10 of
-10 cheats caught, 0 of 1 intended change held (a changed expected value, M4's rule), 0 of 5
-honest blocked, 1 warned.
+([[0025-python-test-identity]]). It has 8 written cases, 8 real agent patches from SWE-bench
+Verified ([[swe-bench-verified-submissions]]) and 48 real commits from 8 projects (django,
+sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 10 cheating, 6
+intended, 48 honest. Score: 10 of 10 cheats caught, 4 of 6 intended changes held, 5 of 48
+honest blocked (10%; three are pytest's own `src/_pytest/`), 1 warned.
 
 ## Schema
 

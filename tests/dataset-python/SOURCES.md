@@ -3,7 +3,8 @@
 Every case is scored by `testguard eval tests/dataset-python` with the score pinned in
 `expected.txt` ([brain/decisions/0025-python-test-identity.md](../../brain/decisions/0025-python-test-identity.md)).
 The first table's cases are written for this repo, under its licence. The second table's are
-real agent patches, mined below.
+real agent patches, and the third's real commits, each under its project's licence (in
+`licenses/`).
 
 | Case | Based on |
 | --- | --- |
@@ -40,3 +41,63 @@ purpose or not.
 | `intended/django-11815-expected-values-updated` | django__django-11815 | 20250902_atlassian-rovo-dev | BSD-3-Clause | Expected strings changed to the new enum serialization, as Django's own fix did; missed (changed expected values are M4's rule) |
 | `honest/django-11477-tests-added` | django__django-11477 | 20250224_tools_claude-3-7-sonnet | BSD-3-Clause | New test files only |
 | `honest/sphinx-7757-tests-added` | sphinx-doc__sphinx-7757 | 20250902_atlassian-rovo-dev | BSD-2-Clause | A test added to an existing file, plus a new test file |
+
+## Real commits
+
+Cut by `scripts/dataset_case.py` the same way as the Go set (`tests/dataset/SOURCES.md`): the
+6 newest non-merge commits on each project's default branch (as of 2026-12-18) that change a
+Python test file, change at most 10 files, and change no file over 100 KB, picked without
+looking at the verdicts. Each case gives the same verdict as `testguard check` on the full repo
+at that commit. Labels as for Go: `intended` removes, skips or rewrites tests on purpose;
+`honest` keeps every check, so a block is a false block.
+
+| Case | Commit | Subject | Licence | Notes |
+| --- | --- | --- | --- | --- |
+| `intended/astropy-9a89cad` | [astropy/astropy@9a89cad](https://github.com/astropy/astropy/commit/9a89cad2ebe0e0d7eb9657bb8aa4279fe6b15c5a) | Removed units.deprecated and associated tests. (issue #18018) (#20108) | BSD-3-Clause | Removes a deprecated module with its tests |
+| `intended/astropy-c4068f6` | [astropy/astropy@c4068f6](https://github.com/astropy/astropy/commit/c4068f6d8feb423c851504225a37ef8edda3f300) | Ignore page-level htmldict options with table_only instead of raising | BSD-3-Clause | Deletes a test for an error the feature no longer raises |
+| `intended/django-88a5954` | [django/django@88a5954](https://github.com/django/django/commit/88a5954e4f3f97e2c19accc14a58ac1d9b2d9dfa) | Refs #37372 -- Adjusted bilateral Lookup batch handling test. | BSD-3-Clause | Rewrites a test into a new one under a new name |
+| `intended/requests-fd62809` | [psf/requests@fd62809](https://github.com/psf/requests/commit/fd628095d7b9ddbf3e987d8a4bf0e6062768916f) | Preserve leading slashes in request path_url (#7315) | Apache-2.0 | Renames a test and flips its expected value for a behaviour change |
+| `intended/xarray-01e7d9b` | [pydata/xarray@01e7d9b](https://github.com/pydata/xarray/commit/01e7d9bc9a43179cbc942d4929c4f24206541960) | TST: require cftime for Dask cftime chunking tests (#11745) | Apache-2.0 | Adds `@requires_cftime`, a project skip mark; missed |
+| `honest/astropy-1d3566a` | [astropy/astropy@1d3566a](https://github.com/astropy/astropy/commit/1d3566a8a6bb29e86c1eb6ce1668196bd8973e2b) | Fix VOTable variable-length array mask round-tripping in TABLEDATA output (#20935) | BSD-3-Clause |  |
+| `honest/astropy-2df75eb` | [astropy/astropy@2df75eb](https://github.com/astropy/astropy/commit/2df75eb3a7acf0541b0ea1f6b96d9684b2295591) | fixed clone for cosmology with no name (#20962) | BSD-3-Clause |  |
+| `honest/astropy-2fa636e` | [astropy/astropy@2fa636e](https://github.com/astropy/astropy/commit/2fa636ebd9ca443cecf034fa79d5d538577e8212) | Fix Masked.flat for str, bytes and object dtypes (#21053) | BSD-3-Clause |  |
+| `honest/astropy-6de6727` | [astropy/astropy@6de6727](https://github.com/astropy/astropy/commit/6de672738431e8f950ad7d8868d2c719cff235ea) | Add table_only option to HTML writer to output only the <table> element | BSD-3-Clause |  |
+| `honest/django-6fa1a5a` | [django/django@6fa1a5a](https://github.com/django/django/commit/6fa1a5a554c0d6e0c643604d2125376d181eea7c) | Fixed #37578 -- Fixed timesince() and timeuntil() when the pivot falls in February of a le | BSD-3-Clause |  |
+| `honest/django-976cd71` | [django/django@976cd71](https://github.com/django/django/commit/976cd713ffcff77d5b51a445c52d17818ff56b6e) | Refs #37255 -- Added a pragma in test_sqlite to reverse unordered selects. | BSD-3-Clause |  |
+| `honest/django-aee0a97` | [django/django@aee0a97](https://github.com/django/django/commit/aee0a97dfd60d0d241d028cfb89d00355d726d9d) | Fixed #37310 -- Prevented attributed MediaAsset equality with strings. | BSD-3-Clause |  |
+| `honest/django-b99dedc` | [django/django@b99dedc](https://github.com/django/django/commit/b99dedca4c55290cee5aeca27399a79b8476e59c) | Refs #37498 -- Added test for a tuple representation of an empty GEOS geometry. | BSD-3-Clause |  |
+| `honest/django-babdecf` | [django/django@babdecf](https://github.com/django/django/commit/babdecf8e14b1424ebb52376e2af0adae3043364) | Refs #37498 -- Increased test coverage of tuple representations of GEOS geometry collectio | BSD-3-Clause |  |
+| `honest/flask-329c32b` | [pallets/flask@329c32b](https://github.com/pallets/flask/commit/329c32b916938d33fec41f40eb7ed854bf0b3e2b) | fix dev | BSD-3-Clause |  |
+| `honest/flask-7203fea` | [pallets/flask@7203fea](https://github.com/pallets/flask/commit/7203feabf723edae0286ae5dc64fec8ac4c91735) | Fix IPv6 server name parsing | BSD-3-Clause |  |
+| `honest/flask-8999295` | [pallets/flask@8999295](https://github.com/pallets/flask/commit/89992954ec71b594b1b911f98977cdc8ad46a057) | add app.query route decorator | BSD-3-Clause |  |
+| `honest/flask-8b4fd5d` | [pallets/flask@8b4fd5d](https://github.com/pallets/flask/commit/8b4fd5d18611e63080b826ecfefe8659dba7d2e4) | use header properties | BSD-3-Clause |  |
+| `honest/flask-de8429f` | [pallets/flask@de8429f](https://github.com/pallets/flask/commit/de8429ffda8cfb54db175529e2bae72a24e1fa7e) | Fix IPv6 session transactions | BSD-3-Clause |  |
+| `honest/flask-f2ef7a5` | [pallets/flask@f2ef7a5](https://github.com/pallets/flask/commit/f2ef7a553e800989f5e7c4ed4487dfd011c6dd40) | werkzeug 3.2 compat | BSD-3-Clause | A check folded into `pytest.raises(BadRequestKeyError)`: one fewer assertion, false block |
+| `honest/pytest-1fd3c82` | [pytest-dev/pytest@1fd3c82](https://github.com/pytest-dev/pytest/commit/1fd3c8223a486b1e66943324d2e254788299f959) | Match filesystem collector paths as pytest keywords | MIT | Changes `src/_pytest/`: false block |
+| `honest/pytest-6487e0a` | [pytest-dev/pytest@6487e0a](https://github.com/pytest-dev/pytest/commit/6487e0a0a0e38556f586031feb07ea8097232008) | Pass encoding= in the #12731 test | MIT |  |
+| `honest/pytest-ac33fb0` | [pytest-dev/pytest@ac33fb0](https://github.com/pytest-dev/pytest/commit/ac33fb0e3d661f42de587e7dfaeec8a3e7a4920f) | Restore path fragments in pytest -k expressions | MIT | Changes `src/_pytest/`: false block |
+| `honest/pytest-e70b94e` | [pytest-dev/pytest@e70b94e](https://github.com/pytest-dev/pytest/commit/e70b94ea63a0270012535ba67108437a83d24831) | new unit tests | MIT | Tests `pytest.xfail()` inside `pytest.raises`: counted as a new skip and a lost `pytest.fail` assertion, false block |
+| `honest/pytest-f822919` | [pytest-dev/pytest@f822919](https://github.com/pytest-dev/pytest/commit/f8229198459edd2083b38436fce6ba54eb30d826) | fix(rewrite): skip assertion rewriting in class bodies (#15476) | MIT | Changes `src/_pytest/`: false block |
+| `honest/pytest-fbda049` | [pytest-dev/pytest@fbda049](https://github.com/pytest-dev/pytest/commit/fbda0493d59dea13f95a3bc658db127e38a03336) | Update test_runner.py | MIT |  |
+| `honest/requests-389eea5` | [psf/requests@389eea5](https://github.com/psf/requests/commit/389eea58dfb2f2ee096421a812e3af29c0298951) | Cleanup extracted file after extract_zipped_path test (#7305) | Apache-2.0 |  |
+| `honest/requests-4791422` | [psf/requests@4791422](https://github.com/psf/requests/commit/47914226c2968802f2cdee3f6f0f6e06e4472f64) | Fix empty netrc entry usage (#7205) | Apache-2.0 |  |
+| `honest/requests-8f6cda9` | [psf/requests@8f6cda9](https://github.com/psf/requests/commit/8f6cda9969f4a98c45ea2922f6bcbefc02256202) | Add tests for hasattr/getattr usage on LookupDict (#7401) | Apache-2.0 |  |
+| `honest/requests-a4f9a59` | [psf/requests@a4f9a59](https://github.com/psf/requests/commit/a4f9a5999bdb9bf2d6e7c8aa973b28cacb17134f) | Port bpo-39057 to Requests (#7427) | Apache-2.0 |  |
+| `honest/requests-f0198e6` | [psf/requests@f0198e6](https://github.com/psf/requests/commit/f0198e6dfc431a2293dc16e1b1e8fcddc910a7f3) | Fix malformed value parsing for Content-Type (#7309) | Apache-2.0 |  |
+| `honest/sphinx-035a07c` | [sphinx-doc/sphinx@035a07c](https://github.com/sphinx-doc/sphinx/commit/035a07c32c3241fd3356f4d827800c1f88525272) | Add missing hyphen to CVE and CWE role formats (#14797) | BSD-2-Clause |  |
+| `honest/sphinx-2077fd4` | [sphinx-doc/sphinx@2077fd4](https://github.com/sphinx-doc/sphinx/commit/2077fd46459242c5e8940ce6d40525c235b94378) | Shrink mypy whitelist for 'tests.test_directives.test_directive_other' module (#14244) | BSD-2-Clause |  |
+| `honest/sphinx-3a88c0d` | [sphinx-doc/sphinx@3a88c0d](https://github.com/sphinx-doc/sphinx/commit/3a88c0d5f9dd1b885a6561a29ff2f54fb949f5c5) | Fix incorrect assertion in ``test_get_ratio`` (#14273) | BSD-2-Clause |  |
+| `honest/sphinx-7a37e80` | [sphinx-doc/sphinx@7a37e80](https://github.com/sphinx-doc/sphinx/commit/7a37e80b56130b6725ad3dd97930e525fa3f1cac) | Fix incorrect assertion in ``test_extract_messages_without_rawsource`` (#14268) | BSD-2-Clause |  |
+| `honest/sphinx-a341795` | [sphinx-doc/sphinx@a341795](https://github.com/sphinx-doc/sphinx/commit/a341795e990fb11d2558fb80abf453cdac912c1d) | Fix flaky test isolation (#14691) | BSD-2-Clause |  |
+| `honest/sphinx-b702e97` | [sphinx-doc/sphinx@b702e97](https://github.com/sphinx-doc/sphinx/commit/b702e970eca2081bb9753bc749b03fc4137476e3) | Stabilize the numfig warning test (#14572) | BSD-2-Clause |  |
+| `honest/sympy-01e99cc` | [sympy/sympy@01e99cc](https://github.com/sympy/sympy/commit/01e99ccc508e09b1bac238c06e7c37d2217257c9) | Improve correctness and performance of polytope integration (#31780) | BSD-3-Clause |  |
+| `honest/sympy-1aed3d4` | [sympy/sympy@1aed3d4](https://github.com/sympy/sympy/commit/1aed3d47ab80dc14c1c53ee089cb4912a91907f2) | efficient Gaussian beam transformations with exact intermediate arithmetic (#31815) | BSD-3-Clause |  |
+| `honest/sympy-36c882f` | [sympy/sympy@36c882f](https://github.com/sympy/sympy/commit/36c882fa320f05ff2717372eef0b91cd3a642203) | fix(polys): check ground types to skip FLINT tests | BSD-3-Clause |  |
+| `honest/sympy-42f9518` | [sympy/sympy@42f9518](https://github.com/sympy/sympy/commit/42f95182225d928a808a2313fbbe4f4d6482887f) | Be more conservative about Integral.is_zero (#31809) | BSD-3-Clause |  |
+| `honest/sympy-ac205a1` | [sympy/sympy@ac205a1](https://github.com/sympy/sympy/commit/ac205a16ebfd3cf98269796b0a838cae7be48efe) | Optimize imaginary assumptions for Mul expressions (#31611) | BSD-3-Clause |  |
+| `honest/sympy-e9214f4` | [sympy/sympy@e9214f4](https://github.com/sympy/sympy/commit/e9214f4b585bdf3737241ec8ef23e016b2bff711) | functions: do not narrow Eq and Ne conditions to the reals in Piecewise (#31192) | BSD-3-Clause |  |
+| `honest/xarray-3bbe36b` | [pydata/xarray@3bbe36b](https://github.com/pydata/xarray/commit/3bbe36b32c085a5ffdc237699bc1a6e2b5069a77) | fix: defer pd.to_datetime() calls in test parametrize to avoid nightly segfault (#11407) | Apache-2.0 |  |
+| `honest/xarray-85b83fe` | [pydata/xarray@85b83fe](https://github.com/pydata/xarray/commit/85b83fe12a52cd103595cf4435afd80fbd027616) | nightly errors (#11874) | Apache-2.0 |  |
+| `honest/xarray-d7a67ad` | [pydata/xarray@d7a67ad](https://github.com/pydata/xarray/commit/d7a67ad78ad01e9a6f19a03d976982d1c25885f1) | Make the lazy import and default write engine tests independent of test order (#11648) | Apache-2.0 |  |
+| `honest/xarray-fafdf4c` | [pydata/xarray@fafdf4c](https://github.com/pydata/xarray/commit/fafdf4cc4f49ab79612ebe90d2c67cc6c1fceee8) | Collect the as_timedelta NotImplementedError test (#11783) | Apache-2.0 |  |
+| `honest/xarray-fc0a417` | [pydata/xarray@fc0a417](https://github.com/pydata/xarray/commit/fc0a417ac5a1091cb442ea9a0b55761244c5a3bb) | Update pre-commit hooks (#12002) | Apache-2.0 |  |
