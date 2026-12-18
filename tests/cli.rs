@@ -89,6 +89,32 @@ fn check_blocks_a_deleted_test_and_passes_when_it_is_back() {
 }
 
 #[test]
+fn check_reads_pytest_names_from_an_unchanged_config() {
+    let checks = "def check_full():\n    assert 1\n\ndef check_partial():\n    assert 1\n";
+    let dir = repo(
+        "pytest-names",
+        &[
+            (
+                "pytest.ini",
+                "[pytest]\npython_files = check_*.py\npython_functions = check_\n",
+            ),
+            ("pay/check_pay.py", checks),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    let without_partial = checks.split("\ndef check_partial").next().unwrap();
+    fs::write(dir.join("pay/check_pay.py"), without_partial).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("test `check_pay.py::check_partial` was deleted")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_reads_helpers_from_unchanged_files_in_the_folder() {
     let helpers =
         "package pay\n\nimport \"testing\"\n\nfunc needsDB(t *testing.T) { t.Skip(\"no db\") }\n";

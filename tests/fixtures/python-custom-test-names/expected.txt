@@ -1,0 +1,1 @@
+checks/check_pay.py: test `check_pay.py::SpecRefund::check_partial` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
