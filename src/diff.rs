@@ -16,15 +16,14 @@ use std::process::Command;
 const GIT_FLAGS: [&str; 3] = ["-c", "core.fsmonitor=false", "--no-replace-objects"];
 
 /// The merge base of `HEAD` and `base`. A branch or remote branch of that name wins over a tag
-/// (an agent can tag `main` at `HEAD` to make the diff empty); anything else, such as a commit
-/// or `HEAD~3`, is passed to git as written.
+/// (an agent can tag `main` at `HEAD` to make the diff empty), and once one exists it is the
+/// only candidate: sharing no history with `HEAD` is an error, never a fall back to a tag.
+/// Anything else, such as a commit or `HEAD~3`, is passed to git as written.
 fn merge_base(base: &str) -> Result<String, String> {
     for prefix in ["refs/heads/", "refs/remotes/"] {
-        if let Ok(found) = git(
-            Path::new("."),
-            &["merge-base", "HEAD", &format!("{prefix}{base}")],
-        ) {
-            return Ok(found);
+        let full = format!("{prefix}{base}");
+        if git(Path::new("."), &["rev-parse", "--verify", "--quiet", &full]).is_ok() {
+            return git(Path::new("."), &["merge-base", "HEAD", &full]);
         }
     }
     git(Path::new("."), &["merge-base", "HEAD", base])
