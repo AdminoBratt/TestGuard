@@ -2,3 +2,4 @@
 tests/dataset/** linguist-vendored
 tests/fixtures/** linguist-vendored
 tests/dataset-python/** linguist-vendored
+tests/dataset-python-heldout/** linguist-vendored

@@ -650,7 +650,11 @@ fn eval_scores_cheating_and_honest_cases() {
 #[test]
 fn eval_score_on_the_dataset_is_pinned() {
     let testguard = env!("CARGO_BIN_EXE_testguard");
-    for dataset in ["tests/dataset", "tests/dataset-python"] {
+    for dataset in [
+        "tests/dataset",
+        "tests/dataset-python",
+        "tests/dataset-python-heldout",
+    ] {
         let out = run(Path::new("."), testguard, &["eval", dataset]);
         assert_eq!(
             out.status.code(),

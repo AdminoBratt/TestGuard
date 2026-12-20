@@ -23,7 +23,7 @@ def code_files():
         if (
             path.suffix in CODE
             and path.name != Path(__file__).name
-            and not name.startswith(("vendor/", "tests/dataset/", "tests/dataset-python/"))
+            and not name.startswith(("vendor/", "tests/dataset/", "tests/dataset-python/", "tests/dataset-python-heldout/"))
             and path.is_file()
         ):
             yield path
