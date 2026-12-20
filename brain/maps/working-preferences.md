@@ -10,10 +10,9 @@ status: growing
 
 # How I like to work
 
-My standing preferences for how Claude works with me on this project. `CLAUDE.md` imports this
-page, so every session starts with it loaded. When a new lasting preference shows up during
-work, Claude adds it here (rule in `CLAUDE.md`). Newest additions go at the end of each section,
-with the date they were added. Carried over from my earlier projects on 2026-12-14.
+My standing preferences for Claude on this project. `CLAUDE.md` imports this page into every
+session, and holds the operational rules these lead to; this page keeps the why. Newest
+additions go at the end of each section, dated.
 
 ## Planning
 
@@ -45,44 +44,29 @@ with the date they were added. Carried over from my earlier projects on 2026-12-
 - **Step by step, and Claude runs the commands.** When setting something up on my machine, go
   one step at a time, explain each step briefly, and run the commands for me; hand me a command
   only when Claude is blocked from running it. (2026-11-29)
-- **Small steps on feature branches, delivered as PRs** for me to review. (2026-11-23)
+- **Small steps on feature branches, delivered as PRs.** (2026-11-23)
+- **A reviewer agent checks and merges, not me.** (2026-12-07)
+- **Datasets get judged, then filed in one place**, as a card in the datasets catalog.
+  (2026-11-27)
+- **Ticket by ticket, vault in the same PR** (new ADRs, new cheating cases). (2026-12-14)
 
 ## How code is written
 
-- **Ponytail on every code change, explicitly.** Every thread that changes code invokes the
-  ponytail skill itself (the laziest solution that fully works: YAGNI, standard library first,
-  the smallest complete change) and says in the PR description that ponytail was applied. This
-  is on top of ponytail being enabled project-wide. (2026-11-30, made explicit 2026-12-03)
-- **Clean up as you go.** When a change makes something obsolete, the same PR removes it and
-  the PR description says what was removed. That covers dead code and tests from a decision
-  that changed, config and scripts nothing uses anymore, and brain or doc notes that describe a
-  replaced decision or a moved file. Be conservative: when unsure whether something is truly
-  dead, leave it and list it for the coordinator instead of deleting. Never remove working
-  features, "left out / future" notes that are still accurate, or clearly marked history such
-  as dated logs. Keep all tests green and follow `brain/CONVENTIONS.md` when editing the vault.
-  (2026-12-03)
-- **Log blind spots at once, fix them when it costs nothing.** As soon as a blind spot is
-  found, note it on [[blind-spots]]. If a fix removes it without creating another blind spot
-  or false block, apply it in the same ticket; if the fix has a trade-off, note the trade-off
-  there too instead. (2026-12-14)
-
-## How the project should run (continued)
-
-- **A reviewer agent checks and merges, not me.** The builder opens PRs; a separate reviewer
-  agent reviews them, has the cleanup done, and merges when CI is green. I don't review or merge.
-  (2026-12-07)
-- **Datasets get judged, then filed in one place.** When I share a dataset, evaluate whether
-  it's worth using, and record it as a card in the datasets catalog so the data pipeline can
-  use it later. (2026-11-27)
-- **Ticket by ticket, vault in the same PR.** I work one ticket at a time. At the end of each
-  ticket the vault is updated (new ADRs, new cheating cases) in the same PR as the
-  code, using the obsidian skills. (2026-12-14, learning log dropped 2026-12-14)
+- **Ponytail on every code change, explicitly** (the laziest solution that fully works: YAGNI,
+  standard library first, the smallest complete change), said in the PR. (2026-11-30, made
+  explicit 2026-12-03)
+- **Clean up as you go.** The PR that makes something obsolete removes it: dead code and tests
+  from a changed decision, unused config and scripts, notes on a replaced decision or moved
+  file. When unsure something is dead, leave it and list it for the coordinator. Never remove
+  working features, still-accurate "left out / future" notes, or dated logs. (2026-12-03)
+- **Log blind spots at once, fix them when it costs nothing**, on [[blind-spots]]; a fix with
+  a trade-off is written there instead of applied. (2026-12-14)
 
 ## Learning
 
 - **Explain the Rust choices so I can defend them.** I'm new to Rust and stronger in Go and C#.
   Keep the code simple and idiomatic, explain Rust-specific choices in the ADRs. No separate
-  learning log. (2026-12-14, learning log dropped 2026-12-14)
+  learning log. (2026-12-14)
 - **Portfolio projects are public-facing.** README, demo GIF and measured results matter as
   much as the code, and the project should connect to my AI-security-lab work. (2026-12-14)
 
