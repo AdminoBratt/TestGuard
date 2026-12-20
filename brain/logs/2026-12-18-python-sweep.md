@@ -52,6 +52,8 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   with fewer literal `parametrize` cases gets a warning (`rules::fewer_cases`), skipped when the
   same change already blocks as a skip. Computed values stay a trade-off. Both eval scores
   unchanged.
+  The PR 58 review noted stacked `parametrize` decorators multiply, so moving values between
+  them could cut cases at the same sum; the count is now their product.
 
 ## Decisions and why
 

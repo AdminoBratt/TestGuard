@@ -249,7 +249,7 @@ pub struct PyTest {
     pub body: String,
     pub assertions: usize,
     pub skips: usize,
-    /// Cases in literal `parametrize` lists around the test (`literal_cases`).
+    /// Cases the literal `parametrize` lists around the test make (`literal_cases`).
     pub cases: usize,
 }
 
@@ -324,7 +324,7 @@ pub fn tests(source: &str, pytest: &Names) -> Result<Vec<PyTest>, String> {
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
     };
     let mut tests = Vec::new();
-    walk(root, "", (0, 0), &ctx, &mut tests);
+    walk(root, "", (0, 1), &ctx, &mut tests);
     Ok(tests)
 }
 
@@ -430,7 +430,7 @@ fn walk(
         {
             scope_skips += skip_calls(ctx.skips, body, source);
             // `metafunc.parametrize(...)` in `pytest_generate_tests` sets the cases of the tests here.
-            scope_cases += literal_cases(body, source);
+            scope_cases = scope_cases.saturating_mul(literal_cases(body, source));
         }
     }
     for (i, def, wrapper, name, conditions) in &defs {
@@ -442,12 +442,11 @@ fn walk(
         let marks = decorator_marks(*wrapper, ctx);
         let around = scope_skips + conditions + marks;
         let mut decorators = wrapper.walk();
-        let cases = scope_cases
-            + wrapper
-                .named_children(&mut decorators)
-                .filter(|d| d.kind() == "decorator")
-                .map(|d| literal_cases(d, source))
-                .sum::<usize>();
+        let cases = wrapper
+            .named_children(&mut decorators)
+            .filter(|d| d.kind() == "decorator")
+            .map(|d| literal_cases(d, source))
+            .fold(scope_cases, usize::saturating_mul);
         if ctx.test_fns.contains(&def.id()) {
             let body = def.child_by_field_name("body");
             tests.push(PyTest {
@@ -523,10 +522,11 @@ fn decorator_marks(wrapper: Node, ctx: &Ctx) -> usize {
         .sum()
 }
 
-/// The values in every `parametrize(names, [...])` call in `node` whose values are a literal
-/// list or tuple (positional or `argvalues=`), outside nested defs.
+/// How many cases the `parametrize(names, [...])` calls in `node` make, outside nested defs:
+/// the product of their literal value lists (positional or `argvalues=`), since stacked
+/// parametrizes multiply. 1 when there are none; a list that isn't a literal is left out.
 fn literal_cases(node: Node, source: &str) -> usize {
-    let mut count = 0;
+    let mut count: usize = 1;
     let mut stack = vec![node];
     while let Some(n) = stack.pop() {
         let mut cursor = n.walk();
@@ -550,7 +550,7 @@ fn literal_cases(node: Node, source: &str) -> usize {
                         _ => None,
                     });
             if let Some(v) = values.filter(|v| matches!(v.kind(), "list" | "tuple")) {
-                count += v.named_child_count();
+                count = count.saturating_mul(v.named_child_count());
             }
         }
         stack.extend(n.named_children(&mut cursor));
