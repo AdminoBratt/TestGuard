@@ -15,5 +15,3 @@ brain/.trash/
 # Private vault notes: raw notes, ideas.
 brain/private/
 # Full texts of books/articles stay local (large, usually copyrighted)
-brain/sources/raw/*
-!brain/sources/raw/README.md

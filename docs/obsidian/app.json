@@ -1,9 +1,8 @@
 {
-  "newFileLocation": "folder",
-  "newFileFolderPath": "inbox",
+  "newFileLocation": "root",
   "useMarkdownLinks": false,
   "newLinkFormat": "shortest",
   "alwaysUpdateLinks": true,
-  "attachmentFolderPath": "inbox",
+  "attachmentFolderPath": "/",
   "showFrontmatter": true
 }

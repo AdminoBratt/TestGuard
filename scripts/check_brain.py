@@ -13,15 +13,14 @@ from pathlib import Path
 import yaml
 
 CONTENT_TYPES = {"mental-model", "framework", "note", "guide"}
-PAGE_TYPES = {"wiki", "book", "article", "log", "map", "guide", "dataset", "decision", "case"}
+PAGE_TYPES = {"log", "map", "guide", "dataset", "decision", "case"}
 STATUSES = {"seed", "growing", "evergreen"}
 REQUIRED = ["title", "type", "tags", "created", "updated", "status"]
-WIKI_SECTIONS = ["Core idea", "Key principles", "Examples", "Connections", "Source"]
 DATASET_FIELDS = ["url", "publisher", "license", "verdict", "use", "local_path"]
 DATASET_VERDICTS = {"train", "eval", "reference", "reject", "undecided"}
 DATASET_SECTIONS = ["What it is", "Schema", "Size, format and licence", "Provenance and quality",
                     "Fit for this project", "Verdict", "How it enters the pipeline", "Connections"]
-SKIP_DIRS = {"inbox", "templates", "raw", "private"}  # private/ is gitignored free-form notes
+SKIP_DIRS = {"templates", "private"}  # private/ is gitignored free-form notes
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 
@@ -77,7 +76,6 @@ def check(brain: Path) -> list[str]:
 
     index = brain / "index.md"
     index_body = pages.get(index, "")
-    allowed_missing = set(LINK.findall(section(index_body, "Pages to write")))
     datasets_body = pages.get(brain / "maps" / "datasets.md", "")
     known_domains = set(re.findall(r"`([a-z0-9-]+)`", section(index_body, "Domain tags in use")))
 
@@ -118,11 +116,6 @@ def check(brain: Path) -> list[str]:
                 problems.append(f"{rel}: domain tag '{d}' is not listed in index.md")
 
         clean = strip_code(body)
-        if fm.get("type") == "wiki":
-            problems += check_sections(rel, clean, WIKI_SECTIONS, "wiki page")
-            n = len(set(LINK.findall(section(clean, "Connections"))))
-            if not 2 <= n <= 7:
-                problems.append(f"{rel}: Connections should link 2-7 pages, has {n}")
         if fm.get("type") == "dataset":
             for key in DATASET_FIELDS:
                 if not fm.get(key):
@@ -137,8 +130,8 @@ def check(brain: Path) -> list[str]:
             target = target.strip()
             if target in inbound and target != path.stem:
                 inbound[target] += 1
-            if target not in names and target not in allowed_missing:
-                problems.append(f"{rel}: link [[{target}]] has no page (add it to 'Pages to write' in index.md if planned)")
+            if target not in names:
+                problems.append(f"{rel}: link [[{target}]] has no page")
 
     for stem, count in inbound.items():
         if stem != "index" and count == 0:

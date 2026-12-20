@@ -4,7 +4,7 @@ type: map
 tags: [note, knowledge-management]
 aliases: [working preferences, preferences]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-20
 status: growing
 ---
 
@@ -61,17 +61,6 @@ with the date they were added. Carried over from my earlier projects on 2026-12-
   features, "left out / future" notes that are still accurate, or clearly marked history such
   as dated logs. Keep all tests green and follow `brain/CONVENTIONS.md` when editing the vault.
   (2026-12-03)
-- **UI is built with the design pipeline.** Interface code follows `docs/DESIGN_PIPELINE.md`:
-  21st.dev picks for the look, Astryx components, hairline icons, Hallmark and unslop checks,
-  plus ponytail. If the project has a layout mockup, copy its layout only, never its look.
-  (2026-12-03, pipeline 2026-12-05)
-  testguard has no GUI, so its repo leaves the pipeline docs and plugins out. (2026-12-14)
-- **The design input is a 21st.dev list.** I give you a 21st.dev bookmark list with the
-  components, theme and templates you need, and you build the screen start to finish from it.
-  Only stop to ask when the list is missing something. Don't pick the overall look for me.
-  (2026-12-05, simplified 2026-12-07)
-- **The screen does it, no commands.** Anything I'd do in the product should be a button on the
-  screen, not a command I type, as long as the same safety checks run behind it. (2026-12-07)
 - **Log blind spots at once, fix them when it costs nothing.** As soon as a blind spot is
   found, note it on [[blind-spots]]. If a fix removes it without creating another blind spot
   or false block, apply it in the same ticket; if the fix has a trade-off, note the trade-off

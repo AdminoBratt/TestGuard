@@ -40,7 +40,7 @@ Read this first in every session. It is the shortcut to the full picture.
 - **Blind spots are logged the moment they're found**, on
   [brain/maps/blind-spots.md](brain/maps/blind-spots.md), in the same PR as the work that
   found them. If a fix opens no new blind spot or false block, apply it in that PR (with a
-  fixture) and move the row to "Fixed". If every fix has a trade-off, don't apply it: write the
+  fixture) and delete the row. If every fix has a trade-off, don't apply it: write the
   fix and its trade-off on the same page. A `shortcut:` comment for a blind spot points there.
 - **Update the vault in the same PR as the code**, using the obsidian skills
   (`obsidian:obsidian-markdown` and friends, from obsidianmd/obsidian-skills) and the
@@ -57,27 +57,24 @@ Read this first in every session. It is the shortcut to the full picture.
 
 ## The second brain (`brain/`)
 
-`brain/` is the owner's knowledge base and the project's memory: notes on books and articles,
-wiki pages for ideas, maps by domain, and dated work logs. It is an Obsidian vault of plain Markdown.
+`brain/` is the project's memory: plan and status maps, ADRs, cheating cases, dataset cards
+and dated work logs. It is an Obsidian vault of plain Markdown.
 
 **Before creating or editing anything in `brain/`, read [brain/CONVENTIONS.md](brain/CONVENTIONS.md).**
 It is the single source of truth for the rules. In short:
 
-- **Folders:** `inbox/` quick captures, `sources/books/`, `sources/articles/`, `wiki/` one idea
-  per page, `maps/` hubs per domain, `logs/` dated session logs (`YYYY-MM-DD-topic.md`),
+- **Folders:** `maps/` hub pages, `decisions/` ADRs, `cheating-diffs/` cheating cases,
+  `sources/datasets/` dataset cards, `logs/` dated session logs (`YYYY-MM-DD-topic.md`),
   `templates/` to copy from. Start from [brain/index.md](brain/index.md).
 - **Tags:** lowercase kebab-case. Exactly one content-type tag (`mental-model`, `framework`,
   `note`, `guide`) plus 1–3 domain tags. New domain tags are fine, but list them in `brain/index.md`.
-- **Wiki page sections:** one-line definition (bold, under the title), Core idea, Key principles,
-  Examples, Connections, Source.
 - **Frontmatter:** YAML on every page: `title, type, tags, aliases, created, updated, source, status`.
-- **Links:** `[[file-name]]` wikilinks. 2–5 selective links per wiki page, each with a reason;
+- **Links:** `[[file-name]]` wikilinks, selective, each with a reason;
   link the first mention only; no orphan pages; link to pages that exist.
 
 After editing `brain/`, run `python scripts/check_brain.py` and fix what it reports.
 
-Slash commands for the brain live in `.claude/commands/`: `/brain-ingest`, `/brain-ask`,
-`/brain-lint`, `/brain-log`. Full source texts go in `brain/sources/raw/` (never pushed).
+Slash commands for the brain live in `.claude/commands/`: `/brain-lint`, `/brain-log`.
 The owner browses the brain in Obsidian with `brain/` as the vault; setup is in
 [docs/SECOND_BRAIN.md](docs/SECOND_BRAIN.md). `brain/.obsidian/` is local only (gitignored); the
 shared starter settings are in `docs/obsidian/`. Don't edit either unless asked.
@@ -94,29 +91,24 @@ should grow as a byproduct of the work, so the owner never has to maintain it by
    moves: its row in the Status table (status and next action), "Current focus" and "Blocked
    on", and any plan detail the work proved wrong. Don't copy milestone status anywhere else.
 3. **Update the project hub**, [brain/maps/project-hub.md](brain/maps/project-hub.md):
-   current focus, a line under "Key decisions" for each decision (linking the log), open
-   questions added or closed, and the log under "Logs".
+   current focus and open questions added or closed. Decisions live in ADRs and logs, not here.
 4. **Update the architecture page**, [brain/maps/architecture.md](brain/maps/architecture.md),
    in the same commit as any change that adds, removes, renames or rewires a component (a
    folder, service, data flow or safety boundary): the diagram, the parts table, the boundaries
    and the run flow. A test fails if a top-level folder is missing from it.
 5. **Update the product vision**, [brain/maps/product-vision.md](brain/maps/product-vision.md),
    when a capability's "Today" column changes or the owner changes what the end product is.
-6. **Update every wiki page a decision touched**: change what's now wrong, add new examples
-   from the work, bump `updated:`. If the work used an idea with no page yet, write one or add
-   it to "Pages to write" in `brain/index.md`.
-7. **Update the working preferences**, [brain/maps/working-preferences.md](brain/maps/working-preferences.md),
+6. **Update the working preferences**, [brain/maps/working-preferences.md](brain/maps/working-preferences.md),
    when the owner states or shows a new lasting preference: add it under the right heading with
    today's date, or change the old line if it was replaced. One-off requests don't count.
-8. Run `python scripts/check_brain.py` and fix what it reports. Commit the brain changes with
+7. Run `python scripts/check_brain.py` and fix what it reports. Commit the brain changes with
    the rest of the work.
 
 Dated logs are history and stay as written; pages about the present (hub, roadmap, vision,
 architecture) get corrected when a decision changes.
 
-Also: when the owner shares a book, article or idea, file it with `/brain-ingest`. When they
-share a **dataset**, evaluate it and write a dataset card in `brain/sources/datasets/` from
-`brain/templates/dataset.md`, add it to the catalog in `brain/maps/datasets.md` with its
+Also: when the owner shares a **dataset**, evaluate it and write a dataset card in
+`brain/sources/datasets/` from `brain/templates/dataset.md`, add it to the catalog in `brain/maps/datasets.md` with its
 verdict, and tell them the verdict and why (judge it by the questions at the top of that
 catalog). Raw data stays in the project's data folder, never in the brain or on GitHub. If you
 learn a lasting fact about the project, put it in the brain, not only in chat.
