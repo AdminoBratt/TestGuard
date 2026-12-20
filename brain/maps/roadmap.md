@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [plan, milestones]
 created: 2026-12-14
-updated: 2026-12-18
+updated: 2026-12-20
 status: seed
 ---
 
@@ -228,6 +228,11 @@ the hooks, approvals and the Action, with published numbers.
 works from a clean machine, the Action is on the Marketplace, and the README shows the install
 line, the demo and the real numbers.
 
+**After v0.1 ships: decide on v0.2.** One option is a spike that runs testguard's formula on
+specs in Anthropic's Rattle, a language whose contracts are proved, not tested. There, a
+weakened `ensures` or a new `proved = False` is the same cheat as a weakened test
+([[2026-12-20-rattle-research]]). Not decided yet. Make the decision once `v0.1.0` is out.
+
 ### Status
 
 The single source of truth for where each milestone stands. Updated at the end of every work
@@ -242,7 +247,7 @@ session (rule in the repo's `CLAUDE.md`).
 | M4 v0.3 More rules + `--json` | On hold (2026-12-17) | After Python (M5) |
 | M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (10 of 10 cheats caught, 5 of them real SWE-bench agent patches; 4 of 6 intended changes held; 5 of 48 honest blocked, 43 of them real commits from 8 projects; 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]); fewer assertions in a surviving Python test blocks ([[0027-python-assertions]]); so do new skips, marks, setup skips and tests pytest stops collecting ([[0028-python-skips]]) | Python blind-spot sweep, row by row (step 1 of the v0.1 release plan above); then label all SWE-bench hits and mine AIDev on my PC |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
-| v0.1 release | Planned (2026-12-18), see the release plan above | Waits on the Python steps, then the gaps, my settings and the release |
+| v0.1 release | Planned (2026-12-18), see the release plan above | Waits on the Python steps, then the gaps, my settings and the release; after it, decide on v0.2 (Rattle spike or not) |
 
 **Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. Python now finds pytest and unittest tests, blocks a deleted one, protects the pytest config that can hide tests (PRs 41 and 42), and blocks a dropped assertion or a new skip ([[2026-12-18-python-rules]]). SWE-bench Verified agent patches are mined: about 130 of 1,053 weakened tests, and 8 real cases are in the Python dataset ([[swe-bench-verified-submissions]]). 48 real honest Python commits are in (5 blocked, [[testguard-eval-set]]). Next: a Python blind-spot sweep, then the rest of the v0.1 release plan above (Windows hook speed and CI, the fixer agent, the release itself). The rest of block-and-warn and M4 wait until after v0.1; Go's score stays pinned in CI so nothing regresses.
 
