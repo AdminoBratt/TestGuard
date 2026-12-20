@@ -200,8 +200,10 @@ the hooks, approvals and the Action, with published numbers.
   git calls run side by side, big files use several cores ([[0030-git-calls-side-by-side]])
   and each Go file is walked once for four queries ([[0031-one-walk-per-file]]). Fewer tree
   walks alone won't reach 100 ms; the git process starts need git inside the process
-  (gitoxide), my pick ([[2026-12-20-windows-hook-time]]). Timed on my PC, so it needs me at
-  home.
+  (gitoxide), my pick ([[2026-12-20-windows-hook-time]]). The spike
+  ([[0033-gitoxide-in-the-hook-path]]) moved four read-only calls in-process: median about
+  150 ms. Under 100 ms also needs `diff` and `ls-files` in-process (ceiling 87 ms). Timed on
+  my PC, so it needs me at home.
 - **A Windows CI job** running `cargo test` on `windows-latest`, so the two Windows-only test
   failures found by hand can't come back. It edits a workflow, a protected file, so the PR
   needs my approve comment.
