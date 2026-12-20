@@ -58,9 +58,11 @@ language to support, or a reason to change the roadmap.
 - **Threat: low.** Verification moves cheating from the test to the spec; it doesn't remove
   it. Anthropic's own docs leave the spec to a human, and that human's referee is the job
   testguard does.
-- **After v0.1 ships, decide on a v0.2 with a Rattle spike** (Admino, 2026-12-20). This is a
-  decision still to be made, not a commitment. It is noted in the [[roadmap]] after the
-  release plan.
+- **After v0.1 ships, a time-boxed Rattle spike** (Admino, 2026-12-20, decided later the same
+  day). A few days for a `.rt` parser and one rule, a deleted `ensures`, run on Rattle's own
+  examples. Then go all in if Rattle has traction, or keep it as a demo and a blog post if it
+  has gone quiet. A spike fits better than a commitment because Rattle is an unmaintained
+  preview today. It is written in the [[roadmap]] after the release plan.
 
 ## Open questions / next steps
 
@@ -80,6 +82,6 @@ language to support, or a reason to change the roadmap.
 
 ## Connections
 
-- [[roadmap]]: the v0.2 decision that waits until v0.1 has shipped
+- [[roadmap]]: the Rattle spike after v0.1 and the all-in-or-demo call after it
 - [[product-vision]]: the "referee that can't be talked to" idea that Rattle's prompt rule leaves open
 - [[0001-fail-closed]]: why a Rattle rule would hold an unclear spec change, not guess
