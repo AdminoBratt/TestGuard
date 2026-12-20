@@ -1,5 +1,5 @@
 ---
-title: "ADR 0031: skips a Python test gets from an imported name"
+title: "ADR 0031: what a Python test file gets from imported names"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [imported skips, python imports]
@@ -9,7 +9,7 @@ source: "[[2026-12-18-python-sweep]]"
 status: seed
 ---
 
-# ADR 0031: skips a Python test gets from an imported name
+# ADR 0031: what a Python test file gets from imported names
 
 Status: accepted (M5, [[roadmap]]).
 
@@ -38,6 +38,11 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
   module mentions skip or xfail, the test files that mention its name (`git grep -w`), so a test
   file that didn't change is checked against a changed helper. Python tests that mention a
   helper by name only are found; the match is by file stem.
+
+- The same resolution finds base classes: `class Refunds(BaseTest)` with `BaseTest` imported
+  from a module where it is a test class (`Test*`, a `TestCase` subclass, or a subclass of
+  one there) is a test class here too, so deleting one of its tests blocks. It used to pass
+  (the row on [[blind-spots]]).
 
 ## Why
 

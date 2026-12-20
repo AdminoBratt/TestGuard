@@ -287,50 +287,38 @@ struct Ctx<'a> {
     unittest_only: bool,
 }
 
-/// The tests in one Python test file: `test*` functions at module level or in test classes,
-/// nested classes included, as pytest and unittest collect them. A function inside another
-/// function is never a test. Any syntax error is an `Err` (ADR 0001).
-/// `pytest` says which functions and classes pytest collects; `imported` maps each name the
-/// file imports to the skips it holds in its own module.
-pub fn tests(
+/// The test classes of a file, as the ids of their definitions and as names: pytest's
+/// `python_classes`, unittest `TestCase` subclasses, and a subclass of one in the same file
+/// or of a name in `base_classes`, however deep the chain.
+fn collect_classes(
+    found: &[HashMap<String, Node>],
     source: &str,
     pytest: &Names,
-    imported: &HashMap<String, usize>,
-) -> Result<Vec<PyTest>, String> {
-    let tree = parse(source)?;
-    let root = tree.root_node();
-    let query = TESTS.as_ref().map_err(|e| e.clone())?;
-    let found = matches(query, root, source);
-    let mut test_fns = HashSet::new();
+    base_classes: &HashSet<String>,
+) -> (HashSet<usize>, HashSet<String>) {
     let mut test_classes = HashSet::new();
     let mut subclasses = Vec::new();
-    let mut names = HashSet::new();
-    for m in &found {
+    let mut names: HashSet<String> = base_classes.clone();
+    for m in found {
         if let (Some(class), Some(base)) = (m.get("any_class"), m.get("any_base")) {
             subclasses.push((*class, source[base.byte_range()].to_string()));
-        }
-        if let Some(name) = m.get("name")
-            && pytest.function(&source[name.byte_range()])
-        {
-            test_fns.extend(name.parent().map(|f| f.id()));
         }
         if let Some(class) = m.get("class")
             && !pytest.unittest_only
             && pytest.class(&source[class.byte_range()])
         {
             test_classes.extend(class.parent().map(|c| c.id()));
-            names.insert(&source[class.byte_range()]);
+            names.insert(source[class.byte_range()].to_string());
         }
         if let Some(class) = m.get("class_node") {
             test_classes.insert(class.id());
             names.extend(
                 class
                     .child_by_field_name("name")
-                    .map(|n| &source[n.byte_range()]),
+                    .map(|n| source[n.byte_range()].to_string()),
             );
         }
     }
-    // A subclass of a test class in the same file is one too, however deep the chain.
     loop {
         let before = names.len();
         for (class, base) in &subclasses {
@@ -338,13 +326,50 @@ pub fn tests(
                 && let Some(def) = class.parent()
             {
                 test_classes.insert(def.id());
-                names.insert(&source[class.byte_range()]);
+                names.insert(source[class.byte_range()].to_string());
             }
         }
         if names.len() == before {
             break;
         }
     }
+    (test_classes, names)
+}
+
+/// The names of the test classes a module defines (`collect_classes`), for the files that
+/// import them as base classes.
+pub fn test_class_names(source: &str, pytest: &Names) -> Result<HashSet<String>, String> {
+    let tree = parse(source)?;
+    let query = TESTS.as_ref().map_err(|e| e.clone())?;
+    let found = matches(query, tree.root_node(), source);
+    Ok(collect_classes(&found, source, pytest, &HashSet::new()).1)
+}
+
+/// The tests in one Python test file: `test*` functions at module level or in test classes,
+/// nested classes included, as pytest and unittest collect them. A function inside another
+/// function is never a test. Any syntax error is an `Err` (ADR 0001).
+/// `pytest` says which functions and classes pytest collects; `imported` maps each name the
+/// file imports to the skips it holds in its own module, and `base_classes` holds the names it
+/// imports that are test classes there, so a subclass of one is a test class too.
+pub fn tests(
+    source: &str,
+    pytest: &Names,
+    imported: &HashMap<String, usize>,
+    base_classes: &HashSet<String>,
+) -> Result<Vec<PyTest>, String> {
+    let tree = parse(source)?;
+    let root = tree.root_node();
+    let query = TESTS.as_ref().map_err(|e| e.clone())?;
+    let found = matches(query, root, source);
+    let mut test_fns = HashSet::new();
+    for m in &found {
+        if let Some(name) = m.get("name")
+            && pytest.function(&source[name.byte_range()])
+        {
+            test_fns.extend(name.parent().map(|f| f.id()));
+        }
+    }
+    let (test_classes, _) = collect_classes(&found, source, pytest, base_classes);
     let ctx = Ctx {
         source,
         test_fns,
@@ -816,7 +841,13 @@ def test_all():
     print(assertion_count)
     helper()
 ";
-        let tests = super::tests(source, &super::Names::default(), &Default::default()).unwrap();
+        let tests = super::tests(
+            source,
+            &super::Names::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(tests[0].assertions, 8);
     }
 
@@ -835,7 +866,13 @@ def test_y():
     os._exit(1)
     raise SystemExit
 ";
-        let tests = super::tests(source, &super::Names::default(), &Default::default()).unwrap();
+        let tests = super::tests(
+            source,
+            &super::Names::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(tests[0].skips, 0);
         assert_eq!(tests[1].skips, 6);
     }
@@ -844,7 +881,13 @@ def test_y():
     fn setup_calls_named_fail_are_not_assertions() {
         let source = "def test_x():\n    failover()\n    fail_count()\n    failing_card()\n    self.failUnlessEqual(a, b)\n";
         assert_eq!(
-            super::tests(source, &super::Names::default(), &Default::default()).unwrap()[0]
+            super::tests(
+                source,
+                &super::Names::default(),
+                &Default::default(),
+                &Default::default()
+            )
+            .unwrap()[0]
                 .assertions,
             1
         );
@@ -896,12 +939,16 @@ class Refunds2(Middle):
 def test_a():
     pass
 ";
-        let names: Vec<String> =
-            super::tests(source, &super::Names::default(), &Default::default())
-                .unwrap()
-                .into_iter()
-                .map(|t| t.name)
-                .collect();
+        let names: Vec<String> = super::tests(
+            source,
+            &super::Names::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
         assert_eq!(
             names,
             [
@@ -917,6 +964,7 @@ def test_a():
             super::tests(
                 "def test_a(:\n",
                 &super::Names::default(),
+                &Default::default(),
                 &Default::default()
             )
             .is_err()
@@ -965,11 +1013,12 @@ def test_a():
                       def helper():\n    pass\nclass SpecPay:\n    def check_b(self):\n        pass\n\
                       class SuiteA:\n    def test_c(self):\n        pass\n\
                       class Other:\n    def check_d(self):\n        pass\n";
-        let names: Vec<String> = super::tests(source, &pytest, &Default::default())
-            .unwrap()
-            .into_iter()
-            .map(|t| t.name)
-            .collect();
+        let names: Vec<String> =
+            super::tests(source, &pytest, &Default::default(), &Default::default())
+                .unwrap()
+                .into_iter()
+                .map(|t| t.name)
+                .collect();
         assert_eq!(
             names,
             ["check_a", "it_works", "SpecPay::check_b", "SuiteA::test_c"]

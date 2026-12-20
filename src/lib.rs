@@ -2,7 +2,7 @@
 //!
 //! `check` and the modules it calls are pure (ADR 0004); `diff` and `main.rs` do the I/O.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub mod approvals;
@@ -234,6 +234,7 @@ fn python_tests(
     // The skips each imported name holds in the same version of its module. A file that won't
     // parse has no imports here; `python::tests` reports it.
     let mut imported = HashMap::new();
+    let mut base_classes = HashSet::new();
     for import in python::imports(source).unwrap_or_default() {
         for path in python_module_paths(&f.path, &import.module) {
             let Some(text) = files
@@ -244,6 +245,15 @@ fn python_tests(
                 continue;
             };
             // A module that won't parse fails the test run on import anyway.
+            for name in python::test_class_names(text, pytest).unwrap_or_default() {
+                if import.name == "*" || import.name == name {
+                    base_classes.insert(if import.name == "*" {
+                        name
+                    } else {
+                        import.local.clone()
+                    });
+                }
+            }
             for (name, skips) in python::exported_skips(text).unwrap_or_default() {
                 if import.name == "*" || import.name == name {
                     let local = if import.name == "*" {
@@ -257,7 +267,7 @@ fn python_tests(
             }
         }
     }
-    let tests = python::tests(source, pytest, &imported).map_err(|e| Finding {
+    let tests = python::tests(source, pytest, &imported, &base_classes).map_err(|e| Finding {
         warn: false,
         path: f.path.clone(),
         message: format!(

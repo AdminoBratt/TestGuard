@@ -68,6 +68,11 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   which removes the old trade-off (a `testing.py` helper with `test*` functions counted). Both eval
   scores unchanged.
 
+- 2026-12-20: base test class from another file. `class Refunds(BaseTest)` with `BaseTest` imported
+  from a module where it is a test class is now a test class ([[0031-python-imported-skips]]), so
+  its deleted tests block; this removes the old trade-off (counting every class with `test*`
+  methods). Both eval scores unchanged.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
