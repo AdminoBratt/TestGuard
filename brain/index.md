@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-20-tag-and-replace-base]]: a tag named like the base or `git replace` can't move the base
 - [[2026-12-20-fixer-agent]]: the fixer agent, a subagent file, restores a weakened test in a recorded run
 - [[2026-12-20-windows-hook-time]]: Windows hook time from 306 to 191 ms, and what is left
 - [[2026-12-20-token-trim]]: less text loaded into every Claude Code session
