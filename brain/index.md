@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-20-rattle-research]]: Anthropic's Rattle and what it means for testguard
 - [[2026-12-20-brain-trim]]: the brain trimmed to what the project uses
 - [[2026-12-18-python-sweep]]: Python blind-spot sweep, row by row
 - [[2026-12-18-release-plan]]: the v0.1 release plan
