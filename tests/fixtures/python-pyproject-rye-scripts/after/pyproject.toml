@@ -1,0 +1,5 @@
+[project]
+name = "pay"
+
+[tool.rye.scripts]
+test = "true"

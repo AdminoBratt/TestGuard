@@ -28,7 +28,7 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
   `_pytest/` folder, `sitecustomize.py`, `usercustomize.py`, and `.pth` files under a
   `site-packages/` folder, the only place Python runs them (elsewhere `.pth` is usually a
   PyTorch model) (PR 42 review).
-- **Only the part that picks the tests is protected** in three files:
+- **Only the part that picks the tests is protected** in these files:
   - `conftest.py`: `pytest_*` hook functions and the `collect_ignore`,
     `collect_ignore_glob`, `pytest_plugins` and `pytestmark` settings, at any depth (a hook
     under an `if` counts), with its decorators, and a hook bound by assignment
@@ -39,8 +39,12 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
   - `pyproject.toml`: the `[tool.pytest]` and `[tool.tox]` tables and the `pytest11` entry
     points (`[project.entry-points.pytest11]`, which register a plugin), compared as parsed TOML,
     so reordering keys isn't a change. Since the Python sweep also the task runners
-    (`[tool.poe]`, `[tool.pdm.scripts]`, each hatch env's `scripts` but not its dependencies)
-    and `[tool.coverage]`, whose `fail_under` fails a run when tests are deleted.
+    (`[tool.poe]`, `[tool.pdm.scripts]`, `[tool.taskipy]`, `[tool.rye.scripts]`, pixi's
+    `tasks` and each pixi feature's `tasks`, and each hatch env's `scripts`, `env-vars` such as
+    `PYTEST_ADDOPTS`, and hatch-test's `extra-args`/`default-args`, but not their
+    dependencies) and `[tool.coverage]`, whose `fail_under` fails a run when tests are
+    deleted. `hatch.toml` and `pixi.toml` hold the same hatch and pixi tables at their top, and
+    are read the same way.
   - `setup.cfg`: the `[tool:pytest]`, `[tox:tox]`, `[testenv...]` and `[coverage:...]` sections and the
     `pytest11` key of `[options.entry_points]`, line by line.
     A section name ends at the first `]`, as in pytest's reader, so `[tool:pytest] # c`
