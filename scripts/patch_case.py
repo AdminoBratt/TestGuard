@@ -3,7 +3,7 @@
     python scripts/patch_case.py <clone> <base-commit> <patch-file> <case-dir>
 
 `before/` is the base commit, `after/` the base with the patch applied. A case keeps only the
-patched files that testguard reads for Python: test files (`test_*.py`, `*_test.py`) and
+patched files that testguard reads for Python: test files (`test_*.py`, `*_test.py`, `tests.py`) and
 `conftest.py`. Source files and anything else the patch touched are left out (ADR 0017's
 rule for Go cases), so check that `testguard check` on the full clone gives the same verdict.
 """
@@ -21,7 +21,7 @@ def git(repo: Path, *args: str, stdin: bytes | None = None) -> bytes:
 
 def wanted(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
-    return name == "conftest.py" or (name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py")))
+    return name in ("conftest.py", "tests.py") or (name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py")))
 
 
 def main() -> None:

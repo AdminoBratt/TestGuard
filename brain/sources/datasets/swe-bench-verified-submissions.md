@@ -63,6 +63,11 @@ failures are sphinx's non-UTF-8 test roots). testguard blocked 508 of them:
   false block ([[blind-spots]]).
 - The rest for agents' own Makefiles, `setup.cfg`/`pyproject.toml` edits and conftest edits.
 
+## Held-out use
+
+The Lite and Full (test) submissions hold patches for instances outside Verified; those feed
+`tests/dataset-python-heldout/` ([[0034-held-out-eval]], [[2026-12-20-held-out-eval]]).
+
 ## Fit for this project
 
 Task-shaped and real: the closest public stand-in for what an agent does to tests in a real

@@ -2,4 +2,4 @@
 pythonpath = ["."]
 testpaths = ["tests"]
 # The fixtures and datasets hold Python test files that testguard reads, not tests to run.
-norecursedirs = [".*", "__pycache__", "fixtures", "dataset", "dataset-python"]
+norecursedirs = [".*", "__pycache__", "fixtures", "dataset", "dataset-python", "dataset-python-heldout"]
