@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [python tests, python slice]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-20
 source: "[[2026-12-17-python-focus]]"
 status: seed
 ---
@@ -24,6 +24,10 @@ a build key and a name, which Go fills in from its packages and build constraint
 
 - **Which files:** pytest's defaults, `test_*.py` and `*_test.py`. `diff` reads changed ones
   like changed Go test files.
+  Since the Python sweep ([[0029-python-test-names]]) a project's own `python_files` count too,
+  and so does every `test*.py` that unittest discovers (Django's `tests.py`), where only the
+  methods of `TestCase` classes are tests: module-level `test*` functions and `Test*` classes
+  there are what unittest never runs, so a `testing.py` helper module changes nothing.
 - **Which tests:** `queries/python/tests.scm` says what a test function (`test*`) and a test
   class are (`Test*`, or a subclass of anything ending in `TestCase`). `src/python.rs` walks
   down from the module and only goes into test classes, nested ones included, so a function

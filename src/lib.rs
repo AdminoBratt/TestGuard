@@ -163,7 +163,7 @@ pub fn python_names(path: &str, files: &[ChangedFile]) -> Result<python::Names, 
             ),
         })?;
     }
-    Ok(names)
+    Ok(names.for_path(path))
 }
 
 /// Every place a pytest config for `path` can be: `python::CONFIGS` in its folder and each

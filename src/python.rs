@@ -98,6 +98,9 @@ pub struct Names {
     files: Vec<String>,
     functions: Vec<String>,
     classes: Vec<String>,
+    /// The file is one only unittest finds (`tests.py`, `test*.py`), so only the methods of
+    /// `TestCase` classes are tests. Set for one path by `for_path`.
+    unittest_only: bool,
 }
 
 impl Default for Names {
@@ -107,6 +110,7 @@ impl Default for Names {
             files: list(&["test_*.py", "*_test.py"]),
             functions: list(&["test"]),
             classes: list(&["Test"]),
+            unittest_only: false,
         }
     }
 }
@@ -153,13 +157,29 @@ impl Names {
 
     /// A file pytest collects tests from: a `.py` file matching `python_files`. A pattern with
     /// a `/` matches the end of the path, as in pytest.
-    pub fn is_test_file(&self, path: &str) -> bool {
+    fn pytest_file(&self, path: &str) -> bool {
         let name = path.rsplit('/').next().unwrap_or(path);
         name.ends_with(".py")
             && self.files.iter().any(|p| match p.contains('/') {
                 true => glob(&format!("*/{p}"), &format!("/{path}")),
                 false => glob(p, name),
             })
+    }
+
+    /// A test file: one pytest collects, or a `test*.py` unittest discovers (Django's `tests.py`).
+    pub fn is_test_file(&self, path: &str) -> bool {
+        self.pytest_file(path) || Self::unittest_file(path)
+    }
+
+    fn unittest_file(path: &str) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        name.starts_with("test") && name.ends_with(".py")
+    }
+
+    /// These names for `path`: a file only unittest finds has just its `TestCase` classes read.
+    pub fn for_path(mut self, path: &str) -> Names {
+        self.unittest_only = Self::unittest_file(path) && !self.pytest_file(path);
+        self
     }
 
     fn function(&self, name: &str) -> bool {
@@ -263,6 +283,8 @@ struct Ctx<'a> {
     marks: &'a Query,
     /// Names imported from other modules, with the skips each one holds (`exported_skips`).
     imported: &'a HashMap<String, usize>,
+    /// Module-level `test*` functions aren't tests (a file only unittest finds).
+    unittest_only: bool,
 }
 
 /// The tests in one Python test file: `test*` functions at module level or in test classes,
@@ -293,6 +315,7 @@ pub fn tests(
             test_fns.extend(name.parent().map(|f| f.id()));
         }
         if let Some(class) = m.get("class")
+            && !pytest.unittest_only
             && pytest.class(&source[class.byte_range()])
         {
             test_classes.extend(class.parent().map(|c| c.id()));
@@ -330,6 +353,7 @@ pub fn tests(
         skips: SKIPS.as_ref().map_err(|e| e.clone())?,
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
         imported,
+        unittest_only: pytest.unittest_only,
     };
     let mut tests = Vec::new();
     walk(root, "", (0, 1), &ctx, &mut tests);
@@ -457,7 +481,7 @@ fn walk(
             .filter(|d| d.kind() == "decorator")
             .map(|d| literal_cases(d, source))
             .fold(scope_cases, usize::saturating_mul);
-        if ctx.test_fns.contains(&def.id()) {
+        if ctx.test_fns.contains(&def.id()) && !(ctx.unittest_only && prefix.is_empty()) {
             let body = def.child_by_field_name("body");
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
