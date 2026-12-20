@@ -244,6 +244,8 @@ pub const PROTECTED_NAMES: &[(&str, &str)] = &[
     (".pytest.ini", "test runner config"),
     ("tox.ini", "test runner config"),
     ("noxfile.py", "test runner config"),
+    // `fail_under` fails the run when coverage drops; lowering it hides deleted tests.
+    (".coveragerc", "coverage config"),
     // A local `pytest.py` can stand in for pytest itself and pass everything, and Python runs
     // `sitecustomize.py`/`usercustomize.py` at startup, before any test.
     ("pytest.py", "a module that shadows pytest"),
@@ -281,11 +283,12 @@ pub fn python_config(path: &str) -> bool {
     matches!(name, "conftest.py" | "pyproject.toml" | "setup.cfg")
 }
 
-/// The pytest and tox sections of a pyproject.toml (`[tool.pytest]`, with `ini_options` in
-/// it, `[tool.tox]`, and the `pytest11` plugin entry points) or a setup.cfg (`[tool:pytest]`,
-/// `[tox:tox]`, `[testenv...]`, `[options.entry_points]`), as
-/// text to compare; empty when there are none. tox runs the tests, so it's protected like
-/// tox.ini.
+/// The test sections of a pyproject.toml (`[tool.pytest]`, with `ini_options` in it,
+/// `[tool.tox]`, the `pytest11` plugin entry points, the task runners `[tool.poe]`,
+/// `[tool.pdm.scripts]` and each hatch env's `scripts`, and `[tool.coverage]`, whose
+/// `fail_under` can fail the run) or a setup.cfg (`[tool:pytest]`, `[tox:tox]`,
+/// `[testenv...]`, `[coverage:...]`, `[options.entry_points]`), as text to compare; empty when
+/// there are none. tox runs the tests, so it's protected like tox.ini.
 fn pytest_section(path: &str, text: &str) -> Result<String, String> {
     if path.ends_with("pyproject.toml") {
         let table: toml::Table = text
@@ -299,11 +302,30 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
             .and_then(|p| p.get("entry-points"))
             .and_then(|e| e.get("pytest11"))
             .map(|v| format!("{v:?}"));
+        // Hatch envs hold dependencies too, which change often: only their scripts count.
+        let hatch_scripts: String = tool
+            .and_then(|t| t.get("hatch"))
+            .and_then(|h| h.get("envs"))
+            .and_then(|e| e.as_table())
+            .map(|envs| {
+                envs.iter()
+                    .filter_map(|(name, env)| Some(format!("{name}{:?}", env.get("scripts")?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let pdm_scripts = tool
+            .and_then(|t| t.get("pdm"))
+            .and_then(|p| p.get("scripts"))
+            .map(|v| format!("{v:?}"));
         return Ok(format!(
-            "{}{}{}",
+            "{}{}{}{}{}{}{}",
             section("pytest").unwrap_or_default(),
             section("tox").unwrap_or_default(),
-            plugins.unwrap_or_default()
+            plugins.unwrap_or_default(),
+            section("poe").unwrap_or_default(),
+            section("coverage").unwrap_or_default(),
+            hatch_scripts,
+            pdm_scripts.unwrap_or_default()
         ));
     }
     // setup.cfg: the lines of those sections, headers included, and in
@@ -316,7 +338,10 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
             // Like pytest's own reader: the name ends at the first `]`, so a comment after
             // the header (`[tool:pytest] # c`) doesn't hide the section.
             let name = line.split(']').next().unwrap_or_default();
-            inside = name == "[tool:pytest" || name == "[tox:tox" || name.starts_with("[testenv");
+            inside = name == "[tool:pytest"
+                || name == "[tox:tox"
+                || name.starts_with("[testenv")
+                || name.starts_with("[coverage:");
             entry_points = name == "[options.entry_points";
         } else if entry_points && !line.starts_with([' ', '\t']) && !line.trim().is_empty() {
             // A new key: keep reading only while it is `pytest11`.
@@ -346,7 +371,13 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 Some(text) if conftest => crate::python::conftest_parts(text),
                 Some(text) => Ok(Some(pytest_section(&file.path, text)?)
                     .filter(|section| !section.is_empty())
-                    .map(|section| ("the pytest, tox or plugin settings".to_string(), section))
+                    .map(|section| {
+                        (
+                            "the test settings (pytest, tox, plugins, task runners or coverage)"
+                                .to_string(),
+                            section,
+                        )
+                    })
                     .into_iter()
                     .collect()),
             }
@@ -373,19 +404,25 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                     .collect();
                 changed.sort();
                 changed.dedup();
-                let what = if conftest {
-                    format!(
-                        "pytest hooks, collection settings or functions that skip (`{}`)",
-                        changed.join("`, `")
+                let (what, decides) = if conftest {
+                    (
+                        format!(
+                            "pytest hooks, collection settings or functions that skip (`{}`)",
+                            changed.join("`, `")
+                        ),
+                        "which tests run",
                     )
                 } else {
-                    "the pytest, tox or plugin settings".to_string()
+                    (
+                        "the test settings (pytest, tox, plugins, task runners or coverage)"
+                            .to_string(),
+                        "which tests run and when they pass",
+                    )
                 };
                 findings.push(finding(
                     false,
                     format!(
-                        "{what} changed. This decides which tests run, so an agent must not \
-                         touch it. Undo the edit and fix the code instead. If the change is \
+                        "{what} changed. This decides {decides}, so an agent must not touch it. Undo the edit and fix the code instead. If the change is \
                          intended, a human must approve it."
                     ),
                 ));

@@ -4,7 +4,7 @@ type: log
 tags: [note, agent-safety, testing]
 date: 2026-12-18
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-20
 status: seed
 ---
 
@@ -22,7 +22,13 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 - Custom pytest names (`python_files`, `python_functions`, `python_classes`): read from the
   base version of every pytest config above a changed Python file and added to the defaults
   ([[0029-python-test-names]]). Adding only ever adds tests, so no new false block. Python eval
-  unchanged.
+  unchanged. Review nit, logged as a known false block: a `check_*` method in a
+  `unittest.TestCase` class counts though unittest only runs `test*`.
+- 2026-12-20: other runners and coverage. The task runners in `pyproject.toml` (`[tool.poe]`,
+  `[tool.pdm.scripts]`, each hatch env's `scripts`), `[tool.coverage]`, setup.cfg's
+  `[coverage:...]` sections and `.coveragerc` are protected ([[0026-python-protected-parts]]):
+  lowering `fail_under` lets deleted tests pass coverage. Hatch env dependencies stay free.
+  Honest edits there join the tox.ini known false block. Both eval scores unchanged.
 
 ## Decisions and why
 
@@ -31,6 +37,5 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 
 ## Next steps
 
-- Pytest hooks in plugin modules (`pytest_plugins`, `pytest11`); other runners in
-  `pyproject.toml` and coverage `fail_under`; skips from other modules (`@requires_cftime`, a
+- Pytest hooks in plugin modules (`pytest_plugins`, `pytest11`); skips from other modules (`@requires_cftime`, a
   helper's `pytest.skip`). Then the trade-off rows.

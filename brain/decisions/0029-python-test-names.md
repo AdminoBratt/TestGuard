@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [pytest test names, python_files]
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-20
 source: "[[2026-12-18-python-sweep]]"
 status: seed
 ---
@@ -38,8 +38,9 @@ knew the defaults ([[0025-python-test-identity]]), so in a project that names it
 
 - **Defaults plus every config, not the one pytest picks.** Which config pytest uses depends
   on the folder it's started from, which testguard can't know. Adding them all only ever adds
-  tests, so it can't miss a test pytest runs. It also keeps every test testguard saw before,
-  so nothing that passed before blocks now.
+  tests, so it can't miss a test pytest runs. It also keeps every test testguard saw before.
+  One small new false block: a `check_*` method in a `unittest.TestCase` class counts though
+  unittest runs only `test*` ([[blind-spots]]).
 - **The base version**, so an agent can't hide a test by renaming the pattern in the same
   change; that change blocks anyway as a protected pytest setting ([[0026-python-protected-parts]]).
 - **Our own `glob`** (about 30 lines, Python's `fnmatch` rules) instead of a crate: the patterns
@@ -55,4 +56,4 @@ knew the defaults ([[0025-python-test-identity]]), so in a project that names it
 
 pytest lets a project say what a test looks like. testguard now reads those settings from the
 base branch's config and adds them to the defaults, so a renamed test convention can't hide a
-deleted test, and since it only adds, nothing that passed before blocks now.
+deleted test. It only adds, so it errs toward blocking.

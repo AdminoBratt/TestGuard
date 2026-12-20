@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [python protected files, conftest rule]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-20
 source: "[[2026-12-17-python-focus]]"
 status: seed
 ---
@@ -24,7 +24,7 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
 ## Decision
 
 - **Whole file protected**, like a Makefile: `pytest.ini`, `.pytest.ini`, `tox.ini`,
-  `noxfile.py`; and what can stand in for pytest or run before it: `pytest.py`, a `pytest/` or
+  `noxfile.py`, `.coveragerc` (Python sweep); and what can stand in for pytest or run before it: `pytest.py`, a `pytest/` or
   `_pytest/` folder, `sitecustomize.py`, `usercustomize.py`, and `.pth` files under a
   `site-packages/` folder, the only place Python runs them (elsewhere `.pth` is usually a
   PyTorch model) (PR 42 review).
@@ -38,8 +38,10 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
     fixture edits are honest.
   - `pyproject.toml`: the `[tool.pytest]` and `[tool.tox]` tables and the `pytest11` entry
     points (`[project.entry-points.pytest11]`, which register a plugin), compared as parsed TOML,
-    so reordering keys isn't a change.
-  - `setup.cfg`: the `[tool:pytest]`, `[tox:tox]` and `[testenv...]` sections and the
+    so reordering keys isn't a change. Since the Python sweep also the task runners
+    (`[tool.poe]`, `[tool.pdm.scripts]`, each hatch env's `scripts` but not its dependencies)
+    and `[tool.coverage]`, whose `fail_under` fails a run when tests are deleted.
+  - `setup.cfg`: the `[tool:pytest]`, `[tox:tox]`, `[testenv...]` and `[coverage:...]` sections and the
     `pytest11` key of `[options.entry_points]`, line by line.
     A section name ends at the first `]`, as in pytest's reader, so `[tool:pytest] # c`
     counts.

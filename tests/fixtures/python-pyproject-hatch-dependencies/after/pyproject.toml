@@ -1,0 +1,15 @@
+[project]
+name = "pay"
+version = "1.0"
+
+[tool.hatch.envs.default]
+dependencies = ["pytest", "hypothesis"]
+
+[tool.hatch.envs.default.scripts]
+test = "pytest -q"
+
+[tool.poe.tasks]
+check = "pytest"
+
+[tool.coverage.report]
+fail_under = 90
