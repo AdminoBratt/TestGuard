@@ -33,6 +33,9 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   (hatch's own file), a hatch env's `env-vars` (`PYTEST_ADDOPTS`), hatch-test's
   `extra-args`/`default-args`, and `[tool.taskipy]`, `[tool.rye.scripts]` and pixi tasks (also
   in `pixi.toml` and per feature). All are now compared the same way; dependencies stay free.
+  Its review found settings moved between neighbouring tables (`[tool.pytest.ini_options]` to
+  `[tool.tox.ini_options]`) compared equal, since the parts were joined without labels (on main
+  since PR 42). Each part now carries its key path.
 
 ## Decisions and why
 

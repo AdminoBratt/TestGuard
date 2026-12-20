@@ -303,7 +303,10 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
         fn get<'a>(from: Option<&'a toml::Value>, keys: &[&str]) -> Option<&'a toml::Value> {
             keys.iter().try_fold(from?, |v, k| v.get(k))
         }
-        let show = |v: Option<&toml::Value>| v.map(|v| format!("{v:?}")).unwrap_or_default();
+        // Each part carries where it came from, so settings moved to another table still differ.
+        let show = |at: &[&str], v: Option<&toml::Value>| {
+            v.map(|v| format!("{at:?}{v:?}")).unwrap_or_default()
+        };
         let name = path.rsplit('/').next().unwrap_or(path);
         // hatch.toml and pixi.toml hold at their top what pyproject.toml keeps under [tool.x].
         let hatch = match name {
@@ -326,26 +329,27 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
             &["tool", "rye", "scripts"],
         ]
         .iter()
-        .map(|keys| show(get(Some(&table), keys)))
+        .map(|keys| show(keys, get(Some(&table), keys)))
         .collect();
-        parts.push(show(get(pixi, &["tasks"])));
+        parts.push(show(&["pixi", "tasks"], get(pixi, &["tasks"])));
         // Hatch envs and pixi features hold dependencies too, which change often: only what
         // runs the tests counts (scripts, env vars like PYTEST_ADDOPTS, hatch-test's args).
-        let each = |tables: Option<&toml::Value>, keys: &[&str]| -> String {
+        let each = |from: &str, tables: Option<&toml::Value>, keys: &[&str]| -> String {
             let Some(tables) = tables.and_then(|t| t.as_table()) else {
                 return String::new();
             };
             tables
                 .iter()
                 .flat_map(|(env, v)| keys.iter().map(move |k| (env, k, v.get(k))))
-                .filter_map(|(env, k, v)| Some(format!("{env}.{k}{:?}", v?)))
+                .filter_map(|(env, k, v)| Some(format!("{from}.{env}.{k}{:?}", v?)))
                 .collect()
         };
         parts.push(each(
+            "hatch.envs",
             get(hatch, &["envs"]),
             &["scripts", "env-vars", "extra-args", "default-args"],
         ));
-        parts.push(each(get(pixi, &["feature"]), &["tasks"]));
+        parts.push(each("pixi.feature", get(pixi, &["feature"]), &["tasks"]));
         return Ok(parts.concat());
     }
     // setup.cfg: the lines of those sections, headers included, and in
