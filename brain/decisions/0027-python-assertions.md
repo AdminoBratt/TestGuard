@@ -32,7 +32,7 @@ and assertion functions from libraries (mock, numpy, pandas).
 - `pytest.raises`, `pytest.warns` and `pytest.deprecated_call`.
 
 Assertions inside a nested `def` count only when the def's name is used somewhere else in the
-test body (called, or passed on). An assertion moved into a def nobody uses is a dropped one.
+test body (called, or passed on). A bare `check` alone on a line is no use. An assertion moved into a def nobody uses is a dropped one.
 
 The rule itself is unchanged: fewer assertions in a surviving test is a finding. It also
 closes the shadowing gap from [[0025-python-test-identity]]: a later `def test_x(): pass`
