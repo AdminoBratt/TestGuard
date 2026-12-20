@@ -50,6 +50,7 @@ Every log, newest first.
 - [[2026-12-20-tag-and-replace-base]]: a tag named like the base or `git replace` can't move the base
 - [[2026-12-20-fixer-agent]]: the fixer agent, a subagent file, restores a weakened test in a recorded run
 - [[2026-12-20-windows-hook-time]]: Windows hook time from 306 to 191 ms, and what is left
+- [[2026-12-20-windows-ci]]: `cargo test` now also runs on windows-latest in CI
 - [[2026-12-20-token-trim]]: less text loaded into every Claude Code session
 - [[2026-12-20-rattle-research]]: Anthropic's Rattle and what it means for testguard
 - [[2026-12-20-brain-trim]]: the brain trimmed to what the project uses

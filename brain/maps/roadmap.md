@@ -202,8 +202,9 @@ the hooks, approvals and the Action, with published numbers.
   walks alone won't reach 100 ms; the git process starts need git inside the process
   (gitoxide), my pick ([[2026-12-20-windows-hook-time]]). Timed on my PC, so it needs me at
   home.
-- **A Windows CI job** running `cargo test` on `windows-latest`, so the two Windows-only test
-  failures found by hand can't come back. It edits a workflow, a protected file, so the PR
+- **A Windows CI job** running `cargo test` (fixtures and the pinned eval scores included) on
+  `windows-latest`, so the two Windows-only test failures found by hand can't come back: built
+  2026-12-20 ([[2026-12-20-windows-ci]]). It edits a workflow, a protected file, so the PR
   needs my approve comment.
 - **The fixer agent** (the M3 ticket above): done 2026-12-20 ([[0032-fixer-agent]]). Its demo
   GIF for the README waits for my PC.
