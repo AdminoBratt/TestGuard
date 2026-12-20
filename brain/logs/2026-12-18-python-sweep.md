@@ -37,6 +37,11 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   `[tool.tox.ini_options]`) compared equal, since the parts were joined without labels (on main
   since PR 42). Each part now carries its key path.
 
+- 2026-12-20: pytest hooks outside the conftest. Every changed non-test Python module's
+  `pytest_*` hooks are compared like a conftest's ([[0026-python-protected-parts]]), since any of
+  them can be a plugin. Files without `pytest_` aren't parsed. Honest hook edits join a known
+  false block row. Both eval scores unchanged.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
@@ -44,5 +49,5 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 
 ## Next steps
 
-- Pytest hooks in plugin modules (`pytest_plugins`, `pytest11`); skips from other modules (`@requires_cftime`, a
+- Skips from other modules (`@requires_cftime`, a
   helper's `pytest.skip`). Then the trade-off rows.

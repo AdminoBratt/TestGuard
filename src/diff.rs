@@ -571,9 +571,8 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
         }
     }
     for path in changed.keys().filter(|p| p.ends_with(".py")) {
-        // A config that can't be read blocks in `check`; read the file in case it's a test.
-        let test = crate::python_names(path, &files).map_or(true, |n| n.is_test_file(path));
-        if test && !files.iter().any(|f| &f.path == path) {
+        // Test files, and any other module, which may be a pytest plugin with hooks.
+        if !files.iter().any(|f| &f.path == path) {
             files.push(load(path)?);
         }
     }

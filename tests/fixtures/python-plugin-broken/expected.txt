@@ -1,0 +1,1 @@
+plugin.py: can't be read (it has a syntax error), so testguard can't tell whether its pytest settings changed and blocks. Fix the file so it parses.

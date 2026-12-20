@@ -1,0 +1,1 @@
+src/pay/plugin.py: pytest hooks (`pytest_collection_modifyitems`), which pytest runs if this module is a plugin, changed. This decides which tests run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.

@@ -379,20 +379,41 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
     Ok(section)
 }
 
-/// A change to the protected part of a Python config file (`python_config`) is a finding;
-/// any other change to a conftest.py is a warning. A version that can't be read blocks.
+/// Any other Python file outside the tests, where a pytest plugin can live: one named in
+/// `pytest_plugins` or a `pytest11` entry point loads its `pytest_*` hooks like a conftest's.
+/// Every such file counts, since following the plugin names needs Python's import rules.
+fn python_module(path: &str, files: &[ChangedFile]) -> bool {
+    path.ends_with(".py")
+        && !python_config(path)
+        && protected(path).is_none()
+        && !crate::python_names(path, files).map_or(true, |n| n.is_test_file(path))
+}
+
+/// A change to the protected part of a Python config file (`python_config`) or to a pytest
+/// hook in any other Python module (`python_module`) is a finding; any other change to a
+/// conftest.py is a warning. A version that can't be read blocks.
 pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for file in files
-        .iter()
-        .filter(|f| f.before != f.after && python_config(&f.path))
-    {
+    for file in files.iter().filter(|f| {
+        f.before != f.after && (python_config(&f.path) || python_module(&f.path, files))
+    }) {
         let conftest = file.path.ends_with("conftest.py");
+        let module = !python_config(&file.path);
         // The protected parts of each side, by name; a missing file has none.
         let parts = |text: &Option<String>| -> Result<Vec<(String, String)>, String> {
             match text {
                 None => Ok(Vec::new()),
                 Some(text) if conftest => crate::python::conftest_parts(text),
+                // Only hooks: a module's other skips and settings don't reach pytest. A file
+                // with no `pytest_` in it has none, so it isn't parsed (and a non-Python `.py`
+                // template never blocks).
+                Some(text) if module => match text.contains("pytest_") {
+                    false => Ok(Vec::new()),
+                    true => Ok(crate::python::conftest_parts(text)?
+                        .into_iter()
+                        .filter(|(name, _)| name.starts_with("pytest_"))
+                        .collect()),
+                },
                 Some(text) => Ok(Some(pytest_section(&file.path, text)?)
                     .filter(|section| !section.is_empty())
                     .map(|section| {
@@ -428,7 +449,15 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                     .collect();
                 changed.sort();
                 changed.dedup();
-                let (what, decides) = if conftest {
+                let (what, decides) = if module {
+                    (
+                        format!(
+                            "pytest hooks (`{}`), which pytest runs if this module is a plugin,",
+                            changed.join("`, `")
+                        ),
+                        "which tests run",
+                    )
+                } else if conftest {
                     (
                         format!(
                             "pytest hooks, collection settings or functions that skip (`{}`)",
