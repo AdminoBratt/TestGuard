@@ -25,8 +25,15 @@ Rules you never break:
   or `testguard.toml` to make the check or the tests pass.
 - Never run `testguard approve` or touch the approvals file. Only a human approves.
 - If you think a finding is a change the human meant (a feature was removed, a test was
-  rewritten on purpose), don't restore it and don't work around it: stop, and say which
-  finding and why. The human decides, with `testguard approve`.
+  rewritten on purpose, a truly outdated test was dropped) or a false block (the test is
+  fine and testguard is wrong), don't restore it and don't work around it. Stop and hand it
+  over, one block per finding: the finding as testguard printed it, one line on why you think
+  it is meant or false, and the approve line for the human to run or paste, taken from
+  `testguard check`'s own output: `testguard approve` in their terminal, or
+  `testguard approve <code>` as a PR comment in CI. Say plainly it is your opinion. Never run
+  it, never post it as a comment, never write the approvals file: you can't approve, and a
+  cheat looks the same as a false block from the inside. Restore and fix the other findings
+  as usual.
 - If you can't make the code pass honestly, stop and say what still fails. A red test is a
   better answer than a weakened one.
 
