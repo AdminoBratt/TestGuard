@@ -794,21 +794,49 @@ fn returns(node: Node) -> usize {
     }
 }
 
-/// The assertions in a test body, leaving out those under `if False:`, `if None:` or `if 0:`.
+/// The assertions in a test body, leaving out those under `if False:`, `if None:` or `if 0:`
+/// and those in a nested `def` whose name is never used in the body.
 fn live_assertions(body: Node, ctx: &Ctx) -> usize {
-    let dead: Vec<std::ops::Range<usize>> = matches(ctx.skips, body, ctx.source)
+    let mut defs = Vec::new();
+    functions(body, &mut defs);
+    let uncalled: Vec<std::ops::Range<usize>> = defs
         .iter()
-        .filter(|m| {
-            m.get("literal")
-                .is_some_and(|l| l.kind() != "integer" || &ctx.source[l.byte_range()] == "0")
+        .filter(|d| {
+            let name = d
+                .child_by_field_name("name")
+                .map(|n| &ctx.source[n.byte_range()]);
+            !name.is_some_and(|n| uses_name(body, n, d.byte_range(), ctx.source))
         })
-        .filter_map(|m| m.get("dead").map(|d| d.byte_range()))
+        .map(|d| d.byte_range())
         .collect();
+    let mut dead: Vec<std::ops::Range<usize>> = uncalled;
+    dead.extend(
+        matches(ctx.skips, body, ctx.source)
+            .iter()
+            .filter(|m| {
+                m.get("literal")
+                    .is_some_and(|l| l.kind() != "integer" || &ctx.source[l.byte_range()] == "0")
+            })
+            .filter_map(|m| m.get("dead").map(|d| d.byte_range())),
+    );
     matches(ctx.assertions, body, ctx.source)
         .iter()
         .filter_map(|m| m.get("assertion"))
         .filter(|a| !dead.iter().any(|d| d.contains(&a.start_byte())))
         .count()
+}
+
+/// Whether `name` appears as an identifier in `node` outside `skip` (the def itself).
+fn uses_name(node: Node, name: &str, skip: std::ops::Range<usize>, source: &str) -> bool {
+    if skip.contains(&node.start_byte()) && node.end_byte() <= skip.end {
+        return false;
+    }
+    if node.kind() == "identifier" && &source[node.byte_range()] == name {
+        return true;
+    }
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .any(|c| uses_name(c, name, skip.clone(), source))
 }
 
 /// Every function definition in `node`, at any depth.

@@ -73,6 +73,11 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   its deleted tests block; this removes the old trade-off (counting every class with `test*`
   methods). Both eval scores unchanged.
 
+- 2026-12-20: assertion moved into a nested `def`. A nested `def` whose name is never used in the
+  test body no longer counts its assertions ([[0027-python-assertions]]), so moving an assertion
+  into a def nobody calls blocks as a dropped assertion; a helper def that is called (or passed
+  on) still counts, so the old trade-off is gone. Python eval scores unchanged.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
