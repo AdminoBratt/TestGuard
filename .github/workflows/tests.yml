@@ -22,3 +22,12 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+
+  windows:
+    # The same cargo test (it includes the pinned eval score) on Windows, where two tests once failed
+    # only by hand: `%APPDATA%` for the approval store, and CRLF checkouts. fmt and clippy run once, above.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup toolchain install  # the version pinned in rust-toolchain.toml
+      - run: cargo test

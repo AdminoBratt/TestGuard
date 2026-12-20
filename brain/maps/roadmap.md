@@ -204,8 +204,9 @@ the hooks, approvals and the Action, with published numbers.
   ([[0033-gitoxide-in-the-hook-path]]) moved four read-only calls in-process: median about
   150 ms. Under 100 ms also needs `diff` and `ls-files` in-process (ceiling 87 ms). Timed on
   my PC, so it needs me at home.
-- **A Windows CI job** running `cargo test` on `windows-latest`, so the two Windows-only test
-  failures found by hand can't come back. It edits a workflow, a protected file, so the PR
+- **A Windows CI job** running `cargo test` (fixtures and the pinned eval scores included) on
+  `windows-latest`, so the two Windows-only test failures found by hand can't come back: built
+  2026-12-20 ([[2026-12-20-windows-ci]]). It edits a workflow, a protected file, so the PR
   needs my approve comment.
 - **The fixer agent** (the M3 ticket above): done 2026-12-20 ([[0032-fixer-agent]]). Its demo
   GIF for the README waits for my PC.
