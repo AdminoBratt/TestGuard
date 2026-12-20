@@ -94,6 +94,14 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 - Kept: the `check_*` method in a `TestCase` class row stays a trade-off. A clean fix needs the
   class's whole base chain to be known as plain unittest, and a base from another module or a
   mixin would make an honest unknown-base class miss deleted tests (a new blind spot).
+- 2026-12-20: `parametrize("x", CASES)` with `CASES = [...]` assigned at module level in the same
+  file now counts its literal list, so narrowing it warns like an inline list. No new false block
+  (a warning only; a literal turned computed warns too). Imported or computed values stay the
+  trade-off. Fixture `python-cases-name-narrowed`. Both eval scores unchanged.
+- Looked at, no clean fix: the `if`/`try` module-level move (an import guard can't be told from
+  `if numpy is None:`, as the `python-test-under-if` fixture shows), `pytest.xfail` inside `raises`
+  (leaving it out hides `with pytest.raises(Exception): pytest.skip()`), `src/_pytest` protection
+  (needs the import path).
 
 ## Decisions and why
 
@@ -102,4 +110,4 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 
 ## Next steps
 
-- The trade-off rows: re-check each for a clean fix. Looked at, no clean fix: `assert_ok`, `check_*` in TestCase. Still to re-check: the `if`/`try` module-level move, `pytest.xfail` inside `raises`, `src/_pytest` protection, computed parametrize values, helper assertions (`check_refund`).
+- The trade-off rows are all re-checked: fixed the same-file name for computed parametrize; the rest have no clean fix (`assert_ok`, `check_*` in TestCase, `if`/`try` move, `xfail` in `raises`, `src/_pytest`, imported parametrize values, helper assertions `check_refund` still to re-look only if a case shows it). The sweep is done unless the dataset shows a new row.

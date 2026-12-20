@@ -785,6 +785,10 @@ fn literal_cases(node: Node, source: &str) -> usize {
                         _ if i == 1 => Some(a),
                         _ => None,
                     });
+            let values = values.and_then(|v| match v.kind() {
+                "identifier" => module_list(v, source),
+                _ => Some(v),
+            });
             if let Some(v) = values.filter(|v| matches!(v.kind(), "list" | "tuple")) {
                 count = count.saturating_mul(v.named_child_count());
             }
@@ -792,6 +796,28 @@ fn literal_cases(node: Node, source: &str) -> usize {
         stack.extend(n.named_children(&mut cursor));
     }
     count
+}
+
+/// The list or tuple a module-level `NAME = [...]` assigns to the name `id`, in the same file
+/// (the last one wins). None for an imported or computed name.
+fn module_list<'t>(id: Node<'t>, source: &str) -> Option<Node<'t>> {
+    let mut root = id;
+    while let Some(p) = root.parent() {
+        root = p;
+    }
+    let name = &source[id.byte_range()];
+    let mut found = None;
+    for stmt in root.named_children(&mut root.walk()) {
+        let assign = stmt.named_child(0).filter(|a| a.kind() == "assignment");
+        if let Some(a) = assign
+            && a.child_by_field_name("left")
+                .map(|l| &source[l.byte_range()])
+                == Some(name)
+        {
+            found = a.child_by_field_name("right");
+        }
+    }
+    found
 }
 
 /// Skip calls and `raise SkipTest` anywhere in `node`.
