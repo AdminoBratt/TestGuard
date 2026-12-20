@@ -49,6 +49,12 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
     `pytest11` key of `[options.entry_points]`, line by line.
     A section name ends at the first `]`, as in pytest's reader, so `[tool:pytest] # c`
     counts.
+- **pytest hooks in any other Python module** (Python sweep, 2026-12-20): a plugin named in
+  `pytest_plugins` or a `pytest11` entry point loads its hooks like a conftest's. Following those
+  names needs Python's import rules, so every changed non-test `.py` file's `pytest_*` hooks
+  (functions, decorated or bound by assignment) are compared as conftest hooks are. A file with
+  no `pytest_` in it isn't parsed, so a `.py` template that isn't Python never blocks. Other
+  edits to such a module don't warn.
 - A version that can't be read blocks (fail closed, [[0001-fail-closed]]).
 
 ## Why
