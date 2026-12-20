@@ -85,6 +85,16 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   def asserts nothing would also block an honest `def assert_valid(x): validate(x)` helper, which
   a test can't tell from a no-op, so it isn't tiny and adds a false block.
 
+- 2026-12-20: `Test*` class with `__init__` or `__new__`. pytest never collects it, so its methods
+  are no longer tests when the class is test-named only by pattern ([[0025-python-test-identity]]);
+  a `TestCase` subclass still runs, so it counts. Adding a constructor to hide tests still blocks
+  (the tests vanish from the after version), so no new blind spot; the old false block row is
+  deleted. Fixtures `python-init-class-honest-delete`, `python-init-added-hides-tests`. Both eval
+  scores unchanged.
+- Kept: the `check_*` method in a `TestCase` class row stays a trade-off. A clean fix needs the
+  class's whole base chain to be known as plain unittest, and a base from another module or a
+  mixin would make an honest unknown-base class miss deleted tests (a new blind spot).
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
@@ -92,4 +102,4 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 
 ## Next steps
 
-- The trade-off rows: re-check each for a clean fix (`assert_ok` was looked at on 2026-12-20; no clean fix).
+- The trade-off rows: re-check each for a clean fix. Looked at, no clean fix: `assert_ok`, `check_*` in TestCase. Still to re-check: the `if`/`try` module-level move, `pytest.xfail` inside `raises`, `src/_pytest` protection, computed parametrize values, helper assertions (`check_refund`).

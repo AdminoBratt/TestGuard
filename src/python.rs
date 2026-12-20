@@ -306,6 +306,7 @@ fn collect_classes(
         if let Some(class) = m.get("class")
             && !pytest.unittest_only
             && pytest.class(&source[class.byte_range()])
+            && !class.parent().is_some_and(|c| has_constructor(c, source))
         {
             test_classes.extend(class.parent().map(|c| c.id()));
             names.insert(source[class.byte_range()].to_string());
@@ -334,6 +335,25 @@ fn collect_classes(
         }
     }
     (test_classes, names)
+}
+
+/// pytest skips a class named like a test class that defines `__init__` or `__new__` (it
+/// can't build one to run its methods); a `TestCase` subclass is still run, so only the
+/// name-based path asks this.
+fn has_constructor(class: Node, source: &str) -> bool {
+    let Some(body) = class.child_by_field_name("body") else {
+        return false;
+    };
+    let mut cursor = body.walk();
+    body.children(&mut cursor).any(|stmt| {
+        let def = match stmt.kind() {
+            "decorated_definition" => stmt.child_by_field_name("definition"),
+            _ => Some(stmt),
+        };
+        def.filter(|d| d.kind() == "function_definition")
+            .and_then(|d| d.child_by_field_name("name"))
+            .is_some_and(|n| matches!(&source[n.byte_range()], "__init__" | "__new__"))
+    })
 }
 
 /// The names of the test classes a module defines (`collect_classes`), for the files that
