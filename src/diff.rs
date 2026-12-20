@@ -629,6 +629,63 @@ pub fn changed_files(
             files.push(load(path)?);
         }
     }
+    // Python test files whose imports may hold skips: the changed ones, and those that may
+    // import a changed module that mentions a skip (a helper, a skip mark), found by name, since
+    // their tests can gain its skips unchanged.
+    let is_python_test = |path: &str, files: &[ChangedFile]| {
+        crate::python_names(path, files).map_or(true, |n| n.is_test_file(path))
+    };
+    let mut python_tests = BTreeSet::new();
+    for path in changed.keys().filter(|p| p.ends_with(".py")) {
+        if is_python_test(path, &files) {
+            python_tests.insert(path.clone());
+            continue;
+        }
+        let Some(file) = files.iter().find(|f| &f.path == path) else {
+            continue;
+        };
+        let skips = [&file.before, &file.after]
+            .iter()
+            .filter_map(|t| t.as_deref())
+            .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
+        let name = path.trim_end_matches(".py").trim_end_matches("/__init__");
+        let word = name.rsplit('/').next().unwrap_or(name);
+        if skips && !word.is_empty() {
+            for importer in git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])? {
+                for config in crate::python_config_paths(&importer) {
+                    if !files.iter().any(|f| f.path == config)
+                        && let Some(file) = load_if_present(&config)
+                    {
+                        files.push(file?);
+                    }
+                }
+                if is_python_test(&importer, &files) {
+                    python_tests.insert(importer);
+                }
+            }
+        }
+    }
+    for path in python_tests {
+        if !files.iter().any(|f| f.path == path) {
+            files.push(load(&path)?);
+        }
+        let Some(file) = files.iter().find(|f| f.path == path) else {
+            continue;
+        };
+        let modules: BTreeSet<String> = [&file.before, &file.after]
+            .iter()
+            .filter_map(|t| t.as_deref())
+            .flat_map(|t| crate::python::imports(t).unwrap_or_default())
+            .flat_map(|i| crate::python_module_paths(&path, &i.module))
+            .collect();
+        for module in modules {
+            if !files.iter().any(|f| f.path == module)
+                && let Some(file) = load_if_present(&module)
+            {
+                files.push(file?);
+            }
+        }
+    }
     // A changed helper outside the test files (a Go file that imports "testing"): read its
     // folder, and every folder that reaches it through imports, whose tests it may now skip.
     // The search goes up the chain through helper packages in between (test -> y -> x).
@@ -765,11 +822,16 @@ fn uses_testing(file: &ChangedFile) -> bool {
 
 /// The tracked Go files that import `import` (by its quoted path).
 fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
-    let quoted = format!("\"{import}\"");
+    git_grep(root, &["-F", "-e", &format!("\"{import}\""), "--", "*.go"])
+}
+
+/// The tracked files `git grep -l` finds with these arguments.
+fn git_grep(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
     let out = Command::new("git")
         .current_dir(root)
         .args(NO_FSMONITOR)
-        .args(["grep", "-l", "-z", "-F", "-e", &quoted, "--", "*.go"])
+        .args(["grep", "-l", "-z"])
+        .args(args)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     // git grep exits 1 when nothing matches, which is fine; anything else is an error.

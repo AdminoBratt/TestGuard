@@ -55,6 +55,14 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   The PR 58 review noted stacked `parametrize` decorators multiply, so moving values between
   them could cut cases at the same sum; the count is now their product.
 
+- 2026-12-20: skips from other modules ([[0031-python-imported-skips]]). A test that uses an
+  imported name holding a skip (a helper calling `pytest.skip`, `@requires_cftime` defined as a
+  tuple from `_importorskip`) counts it, reading the module in the same version as the test; a
+  test file that only imports a changed skip-holding helper is checked too. Honest new
+  skip-holding helpers block the tests that use them, logged as a known false block. The Python
+  eval scores are unchanged: the xarray case folder holds only the test file, so its mark isn't
+  there to follow.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
@@ -62,5 +70,4 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 
 ## Next steps
 
-- Skips from other modules (`@requires_cftime`, a
-  helper's `pytest.skip`). Then the trade-off rows.
+- The trade-off rows: re-check each for a clean fix.

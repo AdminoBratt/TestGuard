@@ -1,0 +1,61 @@
+---
+title: "ADR 0031: skips a Python test gets from an imported name"
+type: decision
+tags: [note, agent-safety, testing]
+aliases: [imported skips, python imports]
+created: 2026-12-20
+updated: 2026-12-20
+source: "[[2026-12-18-python-sweep]]"
+status: seed
+---
+
+# ADR 0031: skips a Python test gets from an imported name
+
+Status: accepted (M5, [[roadmap]]).
+
+## Context
+
+A Python test can be switched off by something defined in another module: a helper that calls
+`pytest.skip` (`from helpers import needs_db`), or a project skip mark
+(`@requires_cftime`, which xarray defines in `xarray/tests/__init__.py` as
+`has_x, requires_x = _importorskip("x")`). [[0028-python-skips]] counted skips only in the
+test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eval-set]]).
+
+## Decision
+
+- A test file's `from <module> import <name> [as <alias>]` statements (and `import *`) are
+  resolved to files: a relative module from the file's folder, an absolute one from the repo
+  root, `src/`, or any folder above the test, as `<m>.py` or `<m>/__init__.py`
+  (`python_module_paths`). That is a guess, not Python's import rules, so a module that isn't
+  found counts as no skips.
+- Each such module is read in the same version as the test (before with before, after with
+  after) and `python::exported_skips` lists the names that hold a skip: a function that calls
+  a skip, and a name bound to a skip mark, directly or through a call to a function of the
+  module that holds one (the tuple form too).
+- A test counts a skip each time it uses an imported name that holds one, in its decorators, its
+  body, its parameters (a fixture), and in class- and module-level marks and setup functions.
+- `diff` loads the modules a changed Python test file imports, and, when a changed non-test
+  module mentions skip or xfail, the test files that mention its name (`git grep -w`), so a test
+  file that didn't change is checked against a changed helper. Python tests that mention a
+  helper by name only are found; the match is by file stem.
+
+## Why
+
+- No import resolution engine: a path guess errs by missing a helper (a miss it had before), never
+  by blocking something new.
+- Reading both sides of the module means an agent can't skip every test by editing one helper,
+  and an honest helper edit with no skip in it changes nothing.
+
+## Consequences
+
+- One `git grep` per changed non-test module that mentions a skip.
+- Honest edits that add a skip-holding name to a helper (`needs_gpu`) used by many tests block each
+  of them, as a new skip helper in a test file already does ([[blind-spots]]).
+- The eval dataset can't show it for xarray 01e7d9b: the case folder holds only the touched test
+  file, not the module with the mark.
+
+## In an interview
+
+A skip doesn't have to be in the test file. testguard follows `from x import y` to the module,
+asks whether `y` skips, and counts it where the test uses it, reading the module before and
+after the change like the test itself.
