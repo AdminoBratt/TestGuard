@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety, testing]
 aliases: [blind spots, known gaps, false blocks]
 created: 2026-12-14
-updated: 2026-12-17
+updated: 2026-12-20
 status: growing
 ---
 
@@ -18,8 +18,8 @@ for an honest change.
 How this page is kept (rule in the repo's `CLAUDE.md`):
 
 - A blind spot goes here **the moment it's found**, in the same PR as the work that found it.
-- If a fix exists that **opens no new blind spot or false block**, apply it in that PR and move
-  the row to "Fixed".
+- If a fix exists that **opens no new blind spot or false block**, apply it in that PR and delete
+  the row (git history and the fix's fixture keep the record).
 - If every fix has a **trade-off**, don't apply it: write the fix and its trade-off in the row,
   so the [[roadmap]]'s M2 dataset can weigh it.
 - Code that stops short of a blind spot carries a `shortcut:` comment that points here.
@@ -79,53 +79,6 @@ account, a planned rule) or says there's no fix.
 | A Python assertion moved into a nested `def` that is never called (`def check(): assert x`): it still counts, so the test lost it unseen (PR 44 review; the Python twin of the Go closure row) | Count only assertions outside nested defs and lambdas, or in ones called on the spot | Trade-off: an honest helper def called later in the test (`def check(r): assert r.ok` then `check(resp)`) would stop counting, so dropping its call would pass | Warn |
 | A no-op Python function named like an assertion (`def assert_ok(x): pass`) replacing a real `assert`: the count stays the same ([[0027-python-assertions]]) | Count a call named `assert*` only when it is a method (`self.`, a mock) or a function that itself asserts | Trade-off: a library assertion called by bare name (`assert_frame_equal(a, b)`) would stop counting, so dropping it would pass | Warn: a new `assert*` function defined in the change |
 
-## Fixed
-
-| Blind spot | How it's fixed | When |
-| --- | --- | --- |
-| A clean filter that hides an edit in a Go file: `filter.x.clean` (or `filter.x.process`, which git runs in its place) in `.git/config` plus `*_test.go filter=x` in `.git/info/attributes`, so `git diff` compares the filter's output, which can be the base text | Go files a custom clean or process filter applies to are compared byte for byte with the base blob, not through `git diff`. Git LFS is left out only while its commands are the standard ones. Line-ending conversion alone isn't touched. Known false block: a Go file under an honest filter that changes bytes (git-crypt, a formatter, a custom filter plus `core.autocrlf`) now always reads as changed, compared with the raw base blob ([[2026-12-17-blind-spot-sweep]]) | Blind-spot sweep, PR 31 |
-| An edit of the same size with the file's old modification time put back: git trusts size and mtime (always on Windows; on Linux once `core.checkStat=minimal` and `core.trustctime=false` are set in `.git/config`), so `git diff` and testguard saw nothing. Found on Admino's home PC | `diff` runs `git diff` against a copy of the index dated 1970, which makes every entry "racily clean", so git reads each file instead of trusting its stat; no measurable cost on the 48 full repos ([[2026-12-17-windows-run]]) | Windows run |
-| A pure rename blocked as a deletion on Windows (`core.autocrlf`): the base came from git with LF and the file from disk with CRLF, so the bodies never matched; approval codes also differed by OS | Both sides are read with CRLF made LF, so the same diff gives the same verdict and code on every OS. A protected file whose only change is its line ends (a hook script made CRLF, which bash can't run) gets a `[line endings changed]` note, like a mode change, so it still blocks (PR 36 review) ([[2026-12-17-windows-run]]) | Windows run |
-| A hook script made non-executable (mode change only, same text) | `diff` asks git for the modes of a protected file whose text didn't change and notes a mode change in its text, so the protected-file rule flags it; tested by a Unix-only CLI test, since fixtures can't keep file modes ([[2026-12-17-blind-spot-sweep]]) | Blind-spot sweep, PR 27 |
-| The agent wrote `approvals.txt` with the Edit or Write tool (the PreToolUse hook only watched Bash) | The hook also runs on Edit, MultiEdit, Write, NotebookEdit, PowerShell and MCP tools, and blocks a write whose normalized path ends in `testguard/approvals.txt` or whose folder is the store's folder on disk (symlinks, `..`, `//`, Windows short names, `::$DATA`, trailing dots) ([[0020-approvals]]) | PR 21 and its review |
-| The Action's README workflow ran on `pull_request`, so a PR could edit the workflow to drop the testguard step and the check went green | The workflow runs on `pull_request_target` (the base branch's copy) and checks out the PR head as data ([[0021-github-action]]) | PR 18 review |
-| The Action's `cargo install` ran in the PR checkout, where a `rust-toolchain.toml` with `path =` makes rustup run the PR's own `cargo` | The install step runs in the action's own folder | PR 18 review |
-| Approval comments counted from org members and collaborators with read-only access | Each commenter's repo permission must be admin, maintain or write | PR 18 review |
-| The PreToolUse hook matched the whole hook input, so a repo path holding `testguard` and `approve` blocked every command (`cargo test approve`) | Only `tool_input` is matched, parsed with `serde_json` | PR 17 review |
-| Same-named tests in different builds (`_linux` and `_windows` files) | A test is package + build constraints + name ([[0010-tests-per-build]]) | PR 5 |
-| A skip through a helper, in the same folder or named like a skip from anywhere | Same-package funcs and suite methods that skip are followed, helper chains included ([[0011-new-skip-rule]]) | PR 6 |
-| An early `return` (code after it, or a bare `if` return at a test's top) | Counted as a skip | PR 6 |
-| A TestMain that never calls `m.Run()`, or returns or `os.Exit(0)`s first | Its own finding | PR 6 |
-| A skip moved out of its `if` (made unconditional) | Unconditional skips are counted separately | PR 6 |
-| A test handle with another name (`func TestX(tt *testing.T)`, `tt := t`) | Any `*testing.T/B/F` or `testing.TB` parameter, and copies of it, count | PR 6 |
-| testify imported under another name, dot-imported, or used as `a := assert.New(t)` | Those names count as testify | PR 6 |
-| testify suites: methods weren't tests, and `s.Equal`, `s.Require()...`, `s.T().Skip()` weren't seen | Test* methods on a type that embeds `suite.Suite` (anywhere in the folder) are tests, with their assertions and skips | PR 6 |
-| An Example test's `// Output:` comment deleted, so it no longer runs | The comment counts as an assertion | PR 6 |
-| Skip helpers in another package of the module or in non-test files (`testutil.NeedsDocker(t)`), and a helper edited to skip while no test changed | Packages are found through go.mod and followed ([[0012-follow-helpers-across-the-module]]) | Follow-up to PR 6 |
-| A changed helper two or more packages away from the test (test → `y.NeedsDB` → changed `x.Setup`) wasn't found, because only test files were searched for importers | The importer search climbs the chain through helper packages that use `testing` | PR 7 review |
-| A handle declared with `var` (`var h testing.TB = t`, `var g = t`) | `var` declarations count like parameters and `:=` copies | PR 6 review |
-| A handle reached through a conversion or parentheses (`testing.TB(t).Skip()`, `(t).Skip()`) | Those forms count for skips and assertions | PR 6 review |
-| A skip taken as a method value (`s := t.SkipNow; s()`) | The `t.Skip...` method counts where it's named, called or not | PR 6 review |
-| `m.Run()` under `if false`, or in a closure thrown away with `_ = func() {...}` | Those `m.Run()` calls don't count as reaching it | PR 6 review |
-| Test runner config, CI and Claude Code hook settings edited to skip tests (`-run`, `-short`, `-skip`, a removed Stop hook) | The protected-file rule: any edit to them is a finding ([[0013-protected-file-rule]]) | PR 9 |
-| The agent `cd`s into another, clean repo before it stops, so the hook checks that one | `hook stop` checks `CLAUDE_PROJECT_DIR`, the session's start folder ([[0014-stop-hook]]) | PR 10 |
-| testguard missing from `PATH` (uninstalled or renamed): "command not found" is exit 127, which Claude Code treats as a warning, so the agent stops | The README's hook command ends in `\|\| { echo "testguard could not run"; exit 2; }` | PR 10 |
-| An exit 2 with empty stdout and "No such file" or "can't open" in stderr is taken by Claude Code for a missing script, so the agent stops: a file named `.github/workflows/No such file.yml`, or a project folder that's gone | `hook stop` prints a line to stdout whenever it blocks ([[0014-stop-hook]]) | PR 10 review |
-| `git update-index --skip-worktree` or `--assume-unchanged` on an edited test hid the edit from `git diff` | Flagged files on disk are read as changed | PR 10 review |
-| A test file flagged `--assume-unchanged` and then deleted from disk passed | A missing assume-unchanged file counts as deleted (sparse checkouts only use skip-worktree) | PR 10 re-review |
-| `core.fsmonitor` in `.git/config` pointed at a script that tells git nothing changed | Every git call passes `-c core.fsmonitor=false` | PR 10 review |
-| Go 1.26 `new(value)` (`new(1)`) didn't parse, so every changed file using it blocked: 7 of 48 real commits (urfave/cli, go-cmp) | The Go grammar is vendored with a two-line patch ([[0018-vendored-go-grammar]]) | PR 15 |
-| gofmt's rewrite of `// +build !js,!appengine` to `//go:build !js && !appengine` blocked as a build change (testify) | `!` terms are normalized like plain ones in `build_key` | PR 15 |
-| `if <cond> { t.Log("skip"); return }` in a test or subtest wasn't a skip (a cheat), and turning one into `t.Skip` blocked as a new skip (logrus) | An `if` straight in a test's or `t.Run` closure's body that ends with a `t.Log`/`t.Logf` call and `return` counts as a skip, comments allowed | PR 15 |
-| A test's conditional skip moved into a helper (`skipOnWindows(t)` with the `if` inside) blocked as a skip made unconditional (logrus) | A helper call is unconditional only if the helper's own skip is too | PR 15 |
-| Runner and CI files under other spellings and systems: `Justfile`, `.justfile`, `taskfile.yml`, `Taskfile.dist.yml`, Gitea, Forgejo, Drone, Woodpecker | Added to the protected list | PR 9 review |
-| A Python test replaced by a later empty def of the same name (`def test_refund(): pass` after the real one) | Only the last def counts ([[0025-python-test-identity]]) and the assertion-drop rule now counts Python assertions, so the empty one lost them ([[0027-python-assertions]]) | PR 41 review |
-| Python tests defined under a module-level `if`, `try` or `with` (`if HAS_NUMPY: def test_np()`) weren't seen, so deleting one passed | The walk looks through `if`, `try` and `with` blocks; each `if`, `elif`, `else` or `except` around a def counts as one skip, so a test moved under one blocks too ([[0028-python-skips]]) | PR 41 review |
-| Python collection switched off without touching the test: `__test__ = False` on a class or module, `test_x = None`, `del test_x` or `test_x.__test__ = False` after the def | Tests pytest won't collect are dropped, so the deleted-test rule fires ([[0028-python-skips]]) | PR 41 review |
-| An autouse fixture in conftest.py that skips every test only warned as a conftest change | A conftest function that calls a skip is a protected part, so changing it blocks ([[0028-python-skips]]) | PR 42 review |
-| A Python assertion under `if False:`, `if None:` or `if 0:` still counted | Assertions in those blocks don't count ([[0028-python-skips]]) | PR 44 review |
-| Python tests that pytest collects under custom names (`python_files`, `python_functions` or `python_classes` in `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini` or `setup.cfg`): a deleted `check_refund` there wasn't seen | The base version of every pytest config in the file's folder or above adds its names to pytest's defaults, so tests are only ever added, never lost ([[0029-python-test-names]]) | Python sweep |
-
 ## Known false blocks
 
 Honest changes testguard blocks today. Fail closed ([[0001-fail-closed]]): a human approves
@@ -149,9 +102,8 @@ them once approvals exist (M3).
 | A test of pytest's own API that calls `pytest.xfail()` or `pytest.fail()` inside `pytest.raises` (pytest e70b94e): counted as a new skip and as an assertion ([[0028-python-skips]], [[0027-python-assertions]]) | Leaving out calls inside `pytest.raises` would let `with pytest.raises(Exception): pytest.skip()` hide a skip | Approvals (M3); only pytest's own tests do this |
 | A check folded into a narrower `pytest.raises(...)` (flask f2ef7a5: `raises(KeyError)` plus `assert errisinstance(BadRequest)` became `raises(BadRequestKeyError)`): one fewer assertion | Telling a narrower exception type from a dropped check needs the class hierarchy | Approvals (M3) |
 | Any change under `src/_pytest/` in pytest's own repo, and a project's own `pytest.py` helper (`sympy/utilities/pytest.py`): protected as pytest shadows ([[0026-python-protected-parts]]). 57 of 1,053 mined agent patches in pytest's repo and 1 in sympy's ([[swe-bench-verified-submissions]]) | Protecting them only where they shadow the installed pytest needs the import path, and pytest's own `src/` is such a place | Approvals (M3) |
+| A Go file under an honest clean or process filter that changes bytes (git-crypt, a formatter, a custom filter plus `core.autocrlf`): it always reads as changed, compared with the raw base blob (PR 31, [[2026-12-17-blind-spot-sweep]]) | Going through the filter again would let a filter hide an edit to a test | Approvals (M3) |
 | Any honest edit to `tox.ini`, `pytest.ini`, `.pytest.ini` or `noxfile.py` ([[0026-python-protected-parts]]) | They are test runner config, protected whole like a Makefile | Approvals (M3) |
-
-Fixed false blocks: a `.github/workflows/` or `.claude/` folder nested where nothing reads it (fixtures, test data) blocked every edit; the `testguard.toml` ignore list mutes such folders, read from the base so the agent can't use it ([[0015-ignore-list]], PR 12). A TestMain with a `return` *after* `m.Run()` (`code := m.Run(); if keep { return }; os.Exit(code)`) was blocked; only returns before `m.Run()` count now (PR 6 review). An untouched hook script in a Windows checkout (`core.autocrlf=true`, CRLF on disk) flagged assume-unchanged read as `[line endings changed]`; the line-end check now compares `git hash-object` with the base blob, which applies autocrlf the way git stores the file (PR 39, [[2026-12-17-windows-run]]).
 
 ## Related
 

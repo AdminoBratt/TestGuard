@@ -1,7 +1,7 @@
 # Second brain: setup and daily use
 
-The `brain/` folder is your second brain: notes on what you read, one page per idea, and logs
-of your work, all linked together. You browse it in **Obsidian** (a free notes app that shows the
+The `brain/` folder is the project's memory: plan and status maps, decisions, cheating cases,
+dataset cards and logs of the work, all linked together. You browse it in **Obsidian** (a free notes app that shows the
 links as a graph) and Claude Code writes and tidies it for you. Think of Obsidian as the
 window you look through and Claude as the librarian who files things.
 
@@ -14,18 +14,13 @@ them: every Claude Code session reads them via [CLAUDE.md](../CLAUDE.md).
 2. **Install Obsidian** from https://obsidian.md (free).
 3. **Open the brain as a vault:** in Obsidian choose *Open folder as vault* and pick the
    `brain` folder inside the repo, not the repo itself. Then close Obsidian and copy in the
-   starter settings (graph colours, the templates folder, new notes going to `inbox/`), once:
+   starter settings (graph colours, the templates folder), once:
    `cp docs/obsidian/*.json brain/.obsidian/` (PowerShell: `copy docs\obsidian\*.json brain\.obsidian\`).
    Obsidian's settings folder isn't tracked by git, because Obsidian rewrites it on every
    machine; changes you make there stay on your computer.
 4. **Look at the graph:** press `Ctrl+G` (Mac: `Cmd+G`). The colours are explained in
-   section 7 of the conventions (sources yellow, maps white, logs grey, one colour per domain).
-5. **Optional plugins** (Settings → Community plugins → Browse):
-   - **Highlightr**: colour highlights in full texts; the colour meanings are in section 6
-     of the conventions.
-   - **Obsidian Web Clipper** (a browser extension, from https://obsidian.md/clipper): one
-     click saves a web article into your vault. Set its save folder to `inbox`.
-6. **Syncing between your PCs:** the repo is the sync. Commit and push from one PC, pull on the
+   section 6 of the conventions (dataset cards yellow, maps white, logs grey, one colour per domain).
+5. **Syncing between your PCs:** the repo is the sync. Commit and push from one PC, pull on the
    other. (Obsidian Sync, a paid service, also works if you'd rather not use git for notes.)
 
 ## Daily use
@@ -34,14 +29,8 @@ Start Claude Code **from the repo root**, then:
 
 | You want to... | Type |
 | --- | --- |
-| File a book, article or clipping | `/brain-ingest brain/inbox/the-clipping.md` (or a URL, or paste text) |
-| Ask what you know about something | `/brain-ask what do we know about X?` |
 | Tidy up and fix broken links | `/brain-lint` |
 | Record what you did today | `/brain-log graph setup` |
-
-For a whole book, convert it to Markdown and put it in `brain/sources/raw/` first, then run
-`/brain-ingest brain/sources/raw/<file>.md`. Full texts never leave your PC (they're in
-`.gitignore`); only your notes about them are pushed.
 
 Then flip back to Obsidian: new pages and links appear in the graph right away.
 

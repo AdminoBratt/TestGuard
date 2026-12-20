@@ -1,6 +1,6 @@
 {
   "collapse-filter": false,
-  "search": "-path:templates -path:inbox -path:sources/raw",
+  "search": "-path:templates",
   "showTags": false,
   "showAttachments": false,
   "hideUnresolved": false,

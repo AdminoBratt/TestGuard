@@ -3,7 +3,7 @@ title: Brain index
 type: map
 tags: [note, knowledge-management]
 created: 2026-12-14
-updated: 2026-12-17
+updated: 2026-12-20
 status: growing
 ---
 
@@ -23,13 +23,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 
 ## Decisions and cheating cases
 
-- Architecture decisions (ADRs) in `decisions/`: [[0001-fail-closed]], [[0002-approvals-outside-the-repo]],
-  [[0003-tree-sitter-queries-in-scm]], [[0004-pure-core-io-at-the-edges]], [[0005-why-rust]], [[0006-go-first]],
-  [[0007-fixture-folders-one-test-loop]], [[0008-deleted-test-rule]], [[0009-assertion-drop-rule]], [[0010-tests-per-build]],
-  [[0011-new-skip-rule]], [[0012-follow-helpers-across-the-module]], [[0013-protected-file-rule]],
-  [[0014-stop-hook]], [[0015-ignore-list]], [[0016-eval-command]], [[0017-real-commits-in-the-dataset]],
-  [[0018-vendored-go-grammar]], [[0019-hook-speed]], [[0020-approvals]], [[0021-github-action]],
-  [[0022-python-second-language]], [[0023-block-and-warn]]
+- Architecture decisions (ADRs): one per file in `decisions/`, numbered in order; that folder is the list.
 - Real cases of agents weakening tests in `cheating-diffs/`: seven Go ones ported from published research (cases in `tests/dataset/cheating/`), Python ones ported from reports and five recorded from SWE-bench Verified agent patches (cases in `tests/dataset-python/cheating/`).
 
 ## Maps by domain
@@ -50,6 +44,9 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 ## Recent logs
 
+Every log, newest first.
+
+- [[2026-12-20-brain-trim]]: the brain trimmed to what the project uses
 - [[2026-12-18-python-sweep]]: Python blind-spot sweep, row by row
 - [[2026-12-18-release-plan]]: the v0.1 release plan
 - [[2026-12-18-python-rules]]: Python assertion and skip rules
@@ -78,11 +75,3 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 - [[2026-12-14-assertion-drop-rule]]: M1 ticket 1, the assertion-drop rule
 - [[2026-12-14-fixture-harness-deleted-test]]: ticket 1, the fixture harness and the deleted-test rule
 - [[2026-12-14-set-up-project]]: the project set up from the vision
-
-## Pages to write
-
-Links here may point to pages that don't exist yet. Remove a line once its page is written.
-
-- [[reward-hacking]]: when an optimizer satisfies the measure instead of the goal (Goodhart's law for agents)
-- [[golden-file-testing]]: checking output against a stored expected file, the idea behind the fixture harness
-- [[test-weakening-taxonomy]]: the kinds of ways an agent weakens a test, each tied to a rule

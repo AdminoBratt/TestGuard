@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [architecture, system design]
 created: 2026-12-14
-updated: 2026-12-17
+updated: 2026-12-20
 status: seed
 ---
 
@@ -156,17 +156,3 @@ The GitHub Action (`action.yml`, [[0021-github-action]]) on a pull request, from
    finding or an error counts as blocked.
 3. It prints each case's verdict and time, then the catch rate, the share of intended changes
    held, the false-block rate and the median and slowest time, and deletes the scratch repos.
-
-## Logs
-
-- [[2026-12-17-hook-speed]]: parse once, on every core
-- [[2026-12-17-real-commits-dataset]]: real commits in the dataset, the vendored grammar
-- [[2026-12-17-eval-command]]: `testguard eval` and the first dataset
-- [[2026-12-16-ignore-list]]: the `testguard.toml` ignore list
-- [[2026-12-16-stop-hook]]: `testguard hook stop` and the README hook config
-- [[2026-12-16-protected-file-rule]]: fourth rule, protected files
-- [[2026-12-14-cross-package-helpers]]: helpers followed across the module
-- [[2026-12-14-new-skip-rule]]: third rule, skip counts, and the blind-spot fixes
-- [[2026-12-14-assertion-drop-rule]]: second rule, assertion counts
-- [[2026-12-14-fixture-harness-deleted-test]]: first code: diff, parse, rules, fixtures
-- [[2026-12-14-set-up-project]]: the first sketch
