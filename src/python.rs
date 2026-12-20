@@ -249,6 +249,8 @@ pub struct PyTest {
     pub body: String,
     pub assertions: usize,
     pub skips: usize,
+    /// Cases in literal `parametrize` lists around the test (`literal_cases`).
+    pub cases: usize,
 }
 
 /// The queries and test definitions one walk of a file needs.
@@ -322,7 +324,7 @@ pub fn tests(source: &str, pytest: &Names) -> Result<Vec<PyTest>, String> {
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
     };
     let mut tests = Vec::new();
-    walk(root, "", 0, &ctx, &mut tests);
+    walk(root, "", (0, 0), &ctx, &mut tests);
     Ok(tests)
 }
 
@@ -331,12 +333,19 @@ pub fn tests(source: &str, pytest: &Names) -> Result<Vec<PyTest>, String> {
 /// it: skip marks on its classes, `pytestmark`, skip calls in a setup function or fixture
 /// there, and one for each `if`, `elif`, `else` or `except` it sits under, since it may not
 /// be defined at all. `__test__ = False` switches a whole scope off, so its tests are gone.
-fn walk(scope: Node, prefix: &str, inherited: usize, ctx: &Ctx, tests: &mut Vec<PyTest>) {
+fn walk(
+    scope: Node,
+    prefix: &str,
+    (inherited, inherited_cases): (usize, usize),
+    ctx: &Ctx,
+    tests: &mut Vec<PyTest>,
+) {
     let source = ctx.source;
     let text = |node: Node| source[node.byte_range()].to_string();
     let mut statements = Vec::new();
     flatten(scope, source, 0, &mut statements);
     let mut scope_skips = inherited;
+    let mut scope_cases = inherited_cases;
     // Every name bound in the scope, in order: defs, assignments, `del`, `x.__test__ = ...`.
     let mut bindings: Vec<(usize, String)> = Vec::new();
     let mut defs = Vec::new();
@@ -420,6 +429,8 @@ fn walk(scope: Node, prefix: &str, inherited: usize, ctx: &Ctx, tests: &mut Vec<
             && let Some(body) = def.child_by_field_name("body")
         {
             scope_skips += skip_calls(ctx.skips, body, source);
+            // `metafunc.parametrize(...)` in `pytest_generate_tests` sets the cases of the tests here.
+            scope_cases += literal_cases(body, source);
         }
     }
     for (i, def, wrapper, name, conditions) in &defs {
@@ -430,6 +441,13 @@ fn walk(scope: Node, prefix: &str, inherited: usize, ctx: &Ctx, tests: &mut Vec<
         let def = *def;
         let marks = decorator_marks(*wrapper, ctx);
         let around = scope_skips + conditions + marks;
+        let mut decorators = wrapper.walk();
+        let cases = scope_cases
+            + wrapper
+                .named_children(&mut decorators)
+                .filter(|d| d.kind() == "decorator")
+                .map(|d| literal_cases(d, source))
+                .sum::<usize>();
         if ctx.test_fns.contains(&def.id()) {
             let body = def.child_by_field_name("body");
             tests.push(PyTest {
@@ -437,11 +455,18 @@ fn walk(scope: Node, prefix: &str, inherited: usize, ctx: &Ctx, tests: &mut Vec<
                 body: body.map(text).unwrap_or_default(),
                 assertions: body.map_or(0, |b| live_assertions(b, ctx)),
                 skips: around + body.map_or(0, |b| skip_calls(ctx.skips, b, source) + returns(b)),
+                cases,
             });
         } else if ctx.test_classes.contains(&def.id())
             && let Some(body) = def.child_by_field_name("body")
         {
-            walk(body, &format!("{prefix}{name}::"), around, ctx, tests);
+            walk(
+                body,
+                &format!("{prefix}{name}::"),
+                (around, cases),
+                ctx,
+                tests,
+            );
         }
     }
 }
@@ -496,6 +521,41 @@ fn decorator_marks(wrapper: Node, ctx: &Ctx) -> usize {
         .filter(|d| d.kind() == "decorator")
         .map(|d| matches(ctx.marks, d, ctx.source).len())
         .sum()
+}
+
+/// The values in every `parametrize(names, [...])` call in `node` whose values are a literal
+/// list or tuple (positional or `argvalues=`), outside nested defs.
+fn literal_cases(node: Node, source: &str) -> usize {
+    let mut count = 0;
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        let mut cursor = n.walk();
+        if n.kind() == "function_definition" {
+            continue;
+        }
+        let parametrize = n.kind() == "call"
+            && n.child_by_field_name("function")
+                .and_then(|f| f.child_by_field_name("attribute"))
+                .is_some_and(|a| &source[a.byte_range()] == "parametrize");
+        if parametrize && let Some(args) = n.child_by_field_name("arguments") {
+            let values =
+                args.named_children(&mut args.walk())
+                    .enumerate()
+                    .find_map(|(i, a)| match a.kind() {
+                        "keyword_argument" => a
+                            .child_by_field_name("name")
+                            .filter(|k| &source[k.byte_range()] == "argvalues")
+                            .and_then(|_| a.child_by_field_name("value")),
+                        _ if i == 1 => Some(a),
+                        _ => None,
+                    });
+            if let Some(v) = values.filter(|v| matches!(v.kind(), "list" | "tuple")) {
+                count += v.named_child_count();
+            }
+        }
+        stack.extend(n.named_children(&mut cursor));
+    }
+    count
 }
 
 /// Skip calls and `raise SkipTest` anywhere in `node`.

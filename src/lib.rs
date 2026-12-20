@@ -133,6 +133,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::dropped_assertions(&before, &after));
     findings.extend(rules::added_skips(&before, &after));
     findings.extend(rules::added_quiet_returns(&before, &after));
+    findings.extend(rules::fewer_cases(&before, &after));
     findings.extend(rules::test_main_never_runs(&before, &after));
     // The rules above saw every file, so a helper in an ignored folder still counts for the
     // tests outside it. The config itself is never ignored.
@@ -218,6 +219,7 @@ fn python_tests(
             assertions: t.assertions,
             skips: t.skips,
             quiet_returns: 0,
+            cases: t.cases,
             hard_skips: 0,
             reaches_run: true,
         })
@@ -364,6 +366,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 assertions: t.assertions,
                 skips: t.skips + helper_skips.len(),
                 quiet_returns: t.quiet_returns,
+                cases: 0,
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,
             });

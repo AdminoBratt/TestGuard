@@ -46,6 +46,9 @@ A `parametrize` with an empty literal list of values (`@pytest.mark.parametrize(
 `argvalues=()`, or `metafunc.parametrize("x", [])` in `pytest_generate_tests`, which counts for
 every test around it like a setup skip) gives a test no cases, so pytest skips it; it counts as
 a skip (Python sweep, 2026-12-20).
+A literal list made shorter (`[1, 5, 10]` to `[1, 10]`, in a mark or in
+`pytest_generate_tests`) only warns ([[0023-block-and-warn]]): dropping a case is often honest,
+but it can drop the one that fails.
 
 Tests pytest won't collect are dropped, so the deleted-test rule fires: a scope with
 `__test__` set to anything but `True`, and a test whose name is bound again later (another
