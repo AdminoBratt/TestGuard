@@ -1002,5 +1002,31 @@ fn a_tag_named_like_the_base_or_a_replaced_commit_cant_move_the_base() {
     // So would replacing the base commit with HEAD.
     git(&dir, &["replace", "main", "HEAD"]);
     assert!(blocked(), "a replaced base commit still reads as the base");
+    git(&dir, &["replace", "-d", "main"]);
+
+    // A local branch sharing no history with HEAD is an error, not a fall back to a tag.
+    git(&dir, &["checkout", "-q", "--orphan", "other"]);
+    git(&dir, &["rm", "-rfq", "."]);
+    git(
+        &dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e.com",
+            "commit",
+            "-qm",
+            "x",
+            "--allow-empty",
+        ],
+    );
+    git(&dir, &["checkout", "-q", "work"]);
+    git(&dir, &["tag", "other", "HEAD"]);
+    let out = run(&dir, testguard, &["check", "other"]);
+    assert_ne!(
+        out.status.code(),
+        Some(0),
+        "an unrelated branch never passes"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
