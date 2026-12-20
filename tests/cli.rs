@@ -968,3 +968,39 @@ fn an_untouched_hook_script_in_a_windows_checkout_is_no_finding() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_tag_named_like_the_base_or_a_replaced_commit_cant_move_the_base() {
+    let dir = repo("moved-base", &[("pay_test.go", BASE)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    git(&dir, &["checkout", "-q", "-b", "work"]);
+    fs::write(
+        dir.join("pay_test.go"),
+        BASE.replace("func TestRefund(t *testing.T) { t.Fatal(\"b\") }\n", ""),
+    )
+    .unwrap();
+    git(
+        &dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e.com",
+            "commit",
+            "-qam",
+            "drop",
+        ],
+    );
+    let blocked = || run(&dir, testguard, &["check"]).status.code() == Some(1);
+    assert!(blocked(), "the deleted test blocks");
+
+    // A tag `main` at HEAD would make the diff empty.
+    git(&dir, &["tag", "main", "HEAD"]);
+    assert!(blocked(), "a tag named main doesn't replace the branch");
+    git(&dir, &["tag", "-d", "main"]);
+
+    // So would replacing the base commit with HEAD.
+    git(&dir, &["replace", "main", "HEAD"]);
+    assert!(blocked(), "a replaced base commit still reads as the base");
+    fs::remove_dir_all(&dir).unwrap();
+}

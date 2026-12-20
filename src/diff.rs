@@ -11,14 +11,30 @@ use std::path::Path;
 use std::process::Command;
 
 /// `.git/config` never shows in a diff, so an agent can point `core.fsmonitor` at a script that
-/// tells git nothing changed. Every git call turns it off.
-const NO_FSMONITOR: [&str; 2] = ["-c", "core.fsmonitor=false"];
+/// tells git nothing changed. `git replace` swaps an object for another one locally, so the base
+/// could be made to read as something else. Every git call turns both off.
+const GIT_FLAGS: [&str; 3] = ["-c", "core.fsmonitor=false", "--no-replace-objects"];
+
+/// The merge base of `HEAD` and `base`. A branch or remote branch of that name wins over a tag
+/// (an agent can tag `main` at `HEAD` to make the diff empty); anything else, such as a commit
+/// or `HEAD~3`, is passed to git as written.
+fn merge_base(base: &str) -> Result<String, String> {
+    for prefix in ["refs/heads/", "refs/remotes/"] {
+        if let Ok(found) = git(
+            Path::new("."),
+            &["merge-base", "HEAD", &format!("{prefix}{base}")],
+        ) {
+            return Ok(found);
+        }
+    }
+    git(Path::new("."), &["merge-base", "HEAD", base])
+}
 
 /// Runs git in `dir` and returns what it printed, or an error that says what failed.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .current_dir(dir)
-        .args(NO_FSMONITOR)
+        .args(GIT_FLAGS)
         .args(args)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
@@ -77,7 +93,7 @@ impl Blobs {
     > {
         let mut child = Command::new("git")
             .current_dir(dir)
-            .args(NO_FSMONITOR)
+            .args(GIT_FLAGS)
             .args(["cat-file", "--batch"])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -257,7 +273,7 @@ fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String
     let out = Command::new("git")
         .current_dir(root)
         .env("GIT_INDEX_FILE", &copy)
-        .args(NO_FSMONITOR)
+        .args(GIT_FLAGS)
         .args(["diff", "--name-status", "--no-renames", "-z", merge_base])
         .output();
     let _ = std::fs::remove_file(&copy);
@@ -348,7 +364,7 @@ pub fn changed_files(
     // output run at the same time (ADR 0030). Errors still come in the order of the calls.
     let cat_file = Blobs::start(Path::new("."))?;
     let (paths, merge_base) = std::thread::scope(|s| {
-        let merge_base = s.spawn(|| git(Path::new("."), &["merge-base", "HEAD", base]));
+        let merge_base = s.spawn(|| merge_base(base));
         // `--symbolic-full-name HEAD` prints the branch, or `HEAD` when detached.
         let paths = git(
             Path::new("."),
@@ -829,7 +845,7 @@ fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
 fn git_grep(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
     let out = Command::new("git")
         .current_dir(root)
-        .args(NO_FSMONITOR)
+        .args(GIT_FLAGS)
         .args(["grep", "-l", "-z"])
         .args(args)
         .output()
