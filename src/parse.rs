@@ -73,25 +73,43 @@ pub struct TestFn {
 
 /// Every query, compiled once per run: compiling is most of the time a check takes.
 struct Queries {
-    tests: Query,
-    names: Query,
+    /// tests.scm, names.scm, skips.scm and calls.scm as one query, so a file is walked once
+    /// for all four: the walk, not the matching, is most of a query's time (ADR 0031).
+    file: Query,
+    /// Which of `FILE_PARTS` each pattern of `file` is from.
+    part_of: Vec<usize>,
     assertions: Query,
-    skips: Query,
     quiet_returns: Query,
-    calls: Query,
     main: Query,
 }
+
+/// The parts of `Queries::file`, in order.
+const FILE_PARTS: [&str; 4] = [GO_TESTS, GO_NAMES, GO_SKIPS, GO_CALLS];
 
 static QUERIES: LazyLock<Result<Queries, String>> = LazyLock::new(|| {
     let language = tree_sitter_go::LANGUAGE.into();
     let query = |text: &str| Query::new(&language, text).map_err(|e| e.to_string());
+    // Where each part starts in the joined text; a pattern belongs to the last part starting
+    // at or before it.
+    let mut starts = Vec::new();
+    let mut joined = String::new();
+    for part in FILE_PARTS {
+        starts.push(joined.len());
+        joined += part;
+        joined += "\n";
+    }
+    let file = query(&joined)?;
+    let part_of = (0..file.pattern_count())
+        .map(|i| {
+            let start = file.start_byte_for_pattern(i);
+            starts.iter().rposition(|&s| s <= start).unwrap_or(0)
+        })
+        .collect();
     Ok(Queries {
-        tests: query(GO_TESTS)?,
-        names: query(GO_NAMES)?,
+        file,
+        part_of,
         assertions: query(GO_ASSERTIONS)?,
-        skips: query(GO_SKIPS)?,
         quiet_returns: query(GO_QUIET_RETURNS)?,
-        calls: query(GO_CALLS)?,
         main: query(GO_MAIN)?,
     })
 });
@@ -150,40 +168,30 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
     let q = QUERIES.as_ref().map_err(|e| e.clone())?;
     let text = |node: Node| source[node.byte_range()].to_string();
 
-    // Five walks over the tree that don't need each other. A big file would hold up the whole
-    // run on one core, so its walks run at once (ADR 0030); a small one isn't worth the threads.
-    let walk_tests = || match tests {
-        true => matches(&q.tests, root, source),
-        false => Vec::new(),
+    // Two walks over the tree: the joined query and `Places`. A big file would hold up the
+    // whole run on one core, so its two run at once (ADR 0030); a small one isn't worth a thread.
+    let walk_query = || {
+        let mut parts: [Vec<_>; 4] = Default::default();
+        for (pattern, found) in matches_with_pattern(&q.file, root, source) {
+            parts[q.part_of[pattern]].push(found);
+        }
+        parts
     };
-    let walk_names = || matches(&q.names, root, source);
     let walk_places = || Places::new(root, source);
-    let walk_skips = || matches(&q.skips, root, source);
-    let walk_calls = || matches(&q.calls, root, source);
-    let (found_tests, found_names, places, found_skips, found_calls) = if source.len() < 32 * 1024 {
-        (
-            walk_tests(),
-            walk_names(),
-            walk_places(),
-            walk_skips(),
-            walk_calls(),
-        )
+    let (parts, places) = if source.len() < 32 * 1024 {
+        (walk_query(), walk_places())
     } else {
         std::thread::scope(|s| {
-            let found_tests = s.spawn(walk_tests);
-            let found_names = s.spawn(walk_names);
             let places = s.spawn(walk_places);
-            let found_skips = s.spawn(walk_skips);
-            let found_calls = walk_calls();
-            let panicked = "a query thread panicked";
-            (
-                found_tests.join().expect(panicked),
-                found_names.join().expect(panicked),
-                places.join().expect(panicked),
-                found_skips.join().expect(panicked),
-                found_calls,
-            )
+            let parts = walk_query();
+            (parts, places.join().expect("a query thread panicked"))
         })
+    };
+    let [found_tests, found_names, found_skips, found_calls] = parts;
+    // Only a test file's tests are listed.
+    let found_tests = match tests {
+        true => found_tests,
+        false => Vec::new(),
     };
     let names = names(&found_names, source);
     let captured = |capture: &str| -> Vec<String> {
@@ -383,17 +391,30 @@ pub(crate) fn matches<'t>(
     node: Node<'t>,
     source: &str,
 ) -> Vec<HashMap<String, Node<'t>>> {
+    matches_with_pattern(query, node, source)
+        .into_iter()
+        .map(|(_, found)| found)
+        .collect()
+}
+
+/// `matches`, each with the index of the pattern that matched.
+fn matches_with_pattern<'t>(
+    query: &Query,
+    node: Node<'t>,
+    source: &str,
+) -> Vec<(usize, HashMap<String, Node<'t>>)> {
     let mut cursor = QueryCursor::new();
     let mut found = cursor.matches(query, node, source.as_bytes());
     let mut all = Vec::new();
     while let Some(m) = found.next() {
         let names = query.capture_names();
-        all.push(
+        all.push((
+            m.pattern_index,
             m.captures()
                 .iter()
                 .map(|c| (names[c.index as usize].to_string(), c.node))
                 .collect(),
-        );
+        ));
     }
     all
 }

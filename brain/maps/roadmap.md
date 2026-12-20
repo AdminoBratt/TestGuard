@@ -193,10 +193,12 @@ the hooks, approvals and the Action, with published numbers.
 
 **2. Close the open gaps.**
 
-- **Windows hook time under 100 ms.** Median 191 ms on my home PC (from 306 ms) after git
-  calls run side by side and big files use several cores ([[0030-git-calls-side-by-side]]).
-  The rest needs fewer tree walks or git inside the process, my pick
-  ([[2026-12-20-windows-hook-time]]). Timed on my PC, so it needs me at home.
+- **Windows hook time under 100 ms.** Median about 196 ms on my home PC (from 306 ms) after
+  git calls run side by side, big files use several cores ([[0030-git-calls-side-by-side]])
+  and each Go file is walked once for four queries ([[0031-one-walk-per-file]]). Fewer tree
+  walks alone won't reach 100 ms; the git process starts need git inside the process
+  (gitoxide), my pick ([[2026-12-20-windows-hook-time]]). Timed on my PC, so it needs me at
+  home.
 - **A Windows CI job** running `cargo test` on `windows-latest`, so the two Windows-only test
   failures found by hand can't come back. It edits a workflow, a protected file, so the PR
   needs my approve comment.
