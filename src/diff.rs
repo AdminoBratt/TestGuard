@@ -15,20 +15,6 @@ use std::process::Command;
 /// could be made to read as something else. Every git call turns both off.
 const GIT_FLAGS: [&str; 3] = ["-c", "core.fsmonitor=false", "--no-replace-objects"];
 
-/// The merge base of `HEAD` and `base`. A branch or remote branch of that name wins over a tag
-/// (an agent can tag `main` at `HEAD` to make the diff empty), and once one exists it is the
-/// only candidate: sharing no history with `HEAD` is an error, never a fall back to a tag.
-/// Anything else, such as a commit or `HEAD~3`, is passed to git as written.
-fn merge_base(base: &str) -> Result<String, String> {
-    for prefix in ["refs/heads/", "refs/remotes/"] {
-        let full = format!("{prefix}{base}");
-        if git(Path::new("."), &["rev-parse", "--verify", "--quiet", &full]).is_ok() {
-            return git(Path::new("."), &["merge-base", "HEAD", &full]);
-        }
-    }
-    git(Path::new("."), &["merge-base", "HEAD", base])
-}
-
 /// Runs git in `dir` and returns what it printed, or an error that says what failed.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
@@ -65,72 +51,37 @@ fn lf(text: String) -> String {
     }
 }
 
-/// The base side of every file, read through one `git cat-file --batch` kept open, since each
-/// git process costs about 25 ms on Windows (brain/logs/2026-12-17-windows-run.md). Started
-/// before the other git calls, so it's ready when the first file is read (ADR 0030); each path is
+/// The base side of every file, read in-process with gitoxide (ADR 0033). Each path is
 /// remembered, as helpers are often read more than once.
-struct Blobs {
-    merge_base: String,
-    git: (
-        std::process::ChildStdin,
-        std::io::BufReader<std::process::ChildStdout>,
-    ),
+struct Blobs<'r> {
+    repo: &'r gix::Repository,
+    base: gix::Tree<'r>,
     seen: HashMap<String, Option<Vec<u8>>>,
 }
 
-impl Blobs {
-    /// Starts `git cat-file --batch` in `dir`. `<commit>:<path>` reads the path from the top
-    /// level, so `dir` may be any folder of the repo.
-    fn start(
-        dir: &Path,
-    ) -> Result<
-        (
-            std::process::ChildStdin,
-            std::io::BufReader<std::process::ChildStdout>,
-        ),
-        String,
-    > {
-        let mut child = Command::new("git")
-            .current_dir(dir)
-            .args(GIT_FLAGS)
-            .args(["cat-file", "--batch"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("could not run git: {e}"))?;
-        let stdin = child.stdin.take().ok_or("no stdin for git cat-file")?;
-        let stdout = child.stdout.take().ok_or("no stdout for git cat-file")?;
-        Ok((stdin, std::io::BufReader::new(stdout)))
-    }
-
+impl Blobs<'_> {
     /// The file's bytes at the merge base, or None if it isn't there.
     fn get(&mut self, path: &str) -> Result<Option<Vec<u8>>, String> {
-        use std::io::{BufRead, Read, Write};
         if let Some(bytes) = self.seen.get(path) {
             return Ok(bytes.clone());
         }
-        if path.contains('\n') {
-            return Err(format!("can't read a path with a line break: {path:?}"));
-        }
-        let (stdin, out) = &mut self.git;
-        let failed = |e: std::io::Error| format!("git cat-file failed: {e}");
-        writeln!(stdin, "{}:{path}", self.merge_base).map_err(failed)?;
-        stdin.flush().map_err(failed)?;
-        let mut header = String::new();
-        out.read_line(&mut header).map_err(failed)?;
-        // `<oid> blob <size>`, or `<spec> missing`.
-        let bytes = match header.trim_end().rsplitn(3, ' ').collect::<Vec<_>>()[..] {
-            [size, "blob", _] => {
-                let size: usize = size
-                    .parse()
-                    .map_err(|_| format!("git cat-file: {header}"))?;
-                let mut bytes = vec![0; size + 1];
-                out.read_exact(&mut bytes).map_err(failed)?;
-                bytes.pop();
-                Some(bytes)
+        let failed = |e: &dyn std::fmt::Display| format!("could not read {path} from git: {e}");
+        let bytes = match self
+            .base
+            .lookup_entry_by_path(path)
+            .map_err(|e| failed(&e))?
+        {
+            Some(entry) if entry.mode().is_tree() => {
+                return Err(format!("{path} is a folder in the merge base"));
             }
-            ["missing", ..] => None,
-            _ => return Err(format!("git cat-file printed {header:?} for {path}")),
+            Some(entry) if !entry.mode().is_commit() => Some(
+                self.repo
+                    .find_blob(entry.object_id())
+                    .map_err(|e| failed(&e))?
+                    .detach()
+                    .data,
+            ),
+            _ => None,
         };
         self.seen.insert(path.to_string(), bytes.clone());
         Ok(bytes)
@@ -145,6 +96,62 @@ impl Blobs {
             .map(lf)
             .map_err(|_| format!("{path} in the merge base isn't UTF-8"))
     }
+}
+
+/// `git merge-base HEAD <base>`, resolved as `merge_base` in git's own terms: a branch or remote
+/// branch of that name wins over a tag, and once one exists it is the only candidate, so
+/// sharing no history with HEAD is an error, never a fall back to a tag. Anything else (a
+/// commit, `HEAD~3`) is read as written.
+fn merge_base<'r>(repo: &'r gix::Repository, base: &str) -> Result<gix::Commit<'r>, String> {
+    let failed = |e: &dyn std::fmt::Display| format!("no merge base of HEAD and `{base}`: {e}");
+    let commit = |spec: &str| {
+        let id = repo.rev_parse_single(spec).map_err(|e| failed(&e))?;
+        let commit = id
+            .object()
+            .map_err(|e| failed(&e))?
+            .peel_to_commit()
+            .map_err(|e| failed(&e))?;
+        Ok::<_, String>(commit.id)
+    };
+    let spec = ["refs/heads/", "refs/remotes/"]
+        .iter()
+        .map(|prefix| format!("{prefix}{base}"))
+        .find(|full| {
+            repo.try_find_reference(full.as_str())
+                .is_ok_and(|r| r.is_some())
+        })
+        .unwrap_or_else(|| base.to_string());
+    let id = repo
+        .merge_base(commit("HEAD")?, commit(&spec)?)
+        .map_err(|e| failed(&e))?;
+    let id = id.ok_or_else(|| failed(&"they share no history"))?;
+    repo.find_commit(id.detach()).map_err(|e| failed(&e))
+}
+
+/// The settings that change what git shows, as `git config --get-regexp` prints them: clean
+/// filters and sparse checkout.
+fn filter_and_sparse_config(repo: &gix::Repository) -> String {
+    let mut out = String::new();
+    let config = repo.config_snapshot();
+    let file = config.plumbing();
+    for section in file.sections() {
+        let header = section.header();
+        let name = header.name().to_string().to_lowercase();
+        let keys: &[&str] = match name.as_str() {
+            "filter" => &["clean", "process"],
+            "core" => &["sparsecheckout"],
+            _ => continue,
+        };
+        for key in keys {
+            for value in section.values(key) {
+                match header.subsection_name() {
+                    Some(sub) => out += &format!("{name}.{sub}.{key} {value}\n"),
+                    None => out += &format!("{name}.{key} {value}\n"),
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
@@ -216,24 +223,6 @@ fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
         .filter(|f| f.len() == 3 && filters.contains(&f[2]))
         .map(|f| f[0].to_string())
         .collect())
-}
-
-/// The settings that change what git shows, in one call: clean filters and sparse checkout.
-fn filter_and_sparse_config(root: &Path) -> Result<String, String> {
-    let out = Command::new("git")
-        .current_dir(root)
-        .args([
-            "config",
-            "--get-regexp",
-            r"^(filter\..*\.(clean|process)|core\.sparsecheckout)$",
-        ])
-        .output()
-        .map_err(|e| format!("could not run git: {e}"))?;
-    // `git config` exits 1 when nothing matches.
-    if !matches!(out.status.code(), Some(0 | 1)) {
-        return Err("git config failed while looking for clean filters".to_string());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// What a git call run on a scoped thread returned.
@@ -359,36 +348,38 @@ pub fn changed_files(
     base: &str,
     git_state: bool,
 ) -> Result<(Vec<ChangedFile>, Vec<Finding>), String> {
-    // A git process costs about 25 ms on Windows, so calls that don't need each other's
-    // output run at the same time (ADR 0030). Errors still come in the order of the calls.
-    let cat_file = Blobs::start(Path::new("."))?;
-    let (paths, merge_base) = std::thread::scope(|s| {
-        let merge_base = s.spawn(|| merge_base(base));
-        // `--symbolic-full-name HEAD` prints the branch, or `HEAD` when detached.
-        let paths = git(
-            Path::new("."),
-            &[
-                "rev-parse",
-                "--show-toplevel",
-                "--git-path",
-                "index",
-                "--symbolic-full-name",
-                "HEAD",
-            ],
-        );
-        (paths, joined(merge_base))
-    });
-    let paths = paths?;
-    let mut paths = paths.lines();
-    let root = Path::new(paths.next().unwrap_or_default());
-    // Relative to the current folder, like every path rev-parse prints but the top level.
-    let index = Path::new(paths.next().unwrap_or_default());
-    let head = paths.next().unwrap_or_default();
-    let merge_base = merge_base?;
-    let merge_base = merge_base.trim();
+    // Replace objects off, as `--no-replace-objects` does for every git call (GIT_FLAGS): a
+    // `git replace` must not change what the base reads as.
+    let repo = gix::discover_with_environment_overrides_opts(
+        ".",
+        Default::default(),
+        gix::open::Options::default().cli_overrides(["core.useReplaceRefs=false"]),
+    )
+    .map_err(|e| format!("could not open the git repository: {e}"))?;
+    // gix gives paths relative to the current folder; the git calls below run in the top level.
+    let absolute = |path: &Path| {
+        std::path::absolute(path).map_err(|e| format!("could not resolve {}: {e}", path.display()))
+    };
+    let root = absolute(
+        repo.workdir()
+            .ok_or("this git repository has no working tree")?,
+    )?;
+    let root = root.as_path();
+    let index = absolute(&repo.index_path())?;
+    let index = index.as_path();
+    let head = repo
+        .head_name()
+        .map_err(|e| format!("could not read HEAD: {e}"))?
+        .map_or("HEAD".to_string(), |name| name.as_bstr().to_string());
+    let head = head.as_str();
+    let commit = merge_base(&repo, base)?;
+    let merge_base = commit.id.to_string();
+    let merge_base = merge_base.as_str();
     let blobs = RefCell::new(Blobs {
-        merge_base: merge_base.to_string(),
-        git: cat_file,
+        repo: &repo,
+        base: commit
+            .tree()
+            .map_err(|e| format!("could not read the merge base: {e}"))?,
         seen: HashMap::new(),
     });
     let mut warnings = Vec::new();
@@ -401,8 +392,10 @@ pub fn changed_files(
     // Every changed path with git's status letter; untracked files count as added.
     // -z: NUL-separated pairs of status letter and path. --no-renames: a rename is a
     // delete plus an add, and the deleted-test rule decides what counts as a rename.
-    let (status, config, listed, ignored) = std::thread::scope(|s| {
-        let config = s.spawn(|| filter_and_sparse_config(root));
+    // A git process costs about 25 ms on Windows, so calls that don't need each other's
+    // output run at the same time (ADR 0030). Errors still come in the order of the calls.
+    let config = filter_and_sparse_config(&repo);
+    let (status, listed, ignored) = std::thread::scope(|s| {
         let ignored = git_state.then(|| s.spawn(|| ignored_protected_files(root)));
         // Tracked files with their flags and untracked ones (tagged `?`), in one call.
         let listed = s.spawn(|| {
@@ -419,7 +412,7 @@ pub fn changed_files(
             )
         });
         let status = diff_by_content(root, index, merge_base);
-        (status, joined(config), joined(listed), ignored.map(joined))
+        (status, joined(listed), ignored.map(joined))
     });
     let status = status?;
     let mut changed = BTreeMap::new();
@@ -427,7 +420,6 @@ pub fn changed_files(
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
     }
-    let config = config?;
     // The last value wins, as in git. Only a plain true counts (a bare key is true): any other
     // value reads as no sparse checkout, so a missing file counts as deleted.
     let sparse = config
@@ -908,6 +900,12 @@ mod tests {
         let mut files = super::filtered_files(&dir, &config()).unwrap();
         files.sort();
         assert_eq!(files, ["a_test.go", "b_test.go"]);
+        // The in-process config read sees what git does, `config.worktree` included.
+        git(&["config", "extensions.worktreeConfig", "true"]);
+        git(&["config", "--worktree", "core.sparseCheckout", "true"]);
+        let seen = super::filter_and_sparse_config(&gix::open(&dir).unwrap());
+        assert!(seen.contains("filter.hide.process hide-it\n"), "{seen}");
+        assert!(seen.contains("core.sparsecheckout true\n"), "{seen}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

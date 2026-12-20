@@ -970,6 +970,22 @@ fn an_untouched_hook_script_in_a_windows_checkout_is_no_finding() {
 }
 
 #[test]
+fn check_run_from_a_subfolder_sees_the_same_repo() {
+    let dir = repo("subfolder", &[("pay_test.go", BASE)]);
+    let sub = dir.join("docs");
+    std::fs::create_dir_all(&sub).unwrap();
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    let out = run(&sub, testguard, &["check"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_tag_named_like_the_base_or_a_replaced_commit_cant_move_the_base() {
     let dir = repo("moved-base", &[("pay_test.go", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
