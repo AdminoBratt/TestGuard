@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-20-windows-hook-time]]: Windows hook time from 306 to 191 ms, and what is left
 - [[2026-12-20-token-trim]]: less text loaded into every Claude Code session
 - [[2026-12-20-rattle-research]]: Anthropic's Rattle and what it means for testguard
 - [[2026-12-20-brain-trim]]: the brain trimmed to what the project uses

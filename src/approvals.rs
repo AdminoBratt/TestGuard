@@ -160,7 +160,6 @@ fn hash(text: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::tries_to_approve;
-    use std::path::Path;
 
     #[test]
     fn approving_or_touching_the_store_is_caught() {
@@ -229,7 +228,7 @@ mod tests {
         let link = tmp.join("tg");
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&store_dir, &link).unwrap();
-        let write = |path: &Path| {
+        let write = |path: &std::path::Path| {
             let input = format!(
                 r#"{{"tool_name":"Write","tool_input":{{"file_path":"{}"}}}}"#,
                 path.display()

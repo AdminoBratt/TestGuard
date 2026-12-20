@@ -150,12 +150,41 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
     let q = QUERIES.as_ref().map_err(|e| e.clone())?;
     let text = |node: Node| source[node.byte_range()].to_string();
 
-    let found_tests = if tests {
-        matches(&q.tests, root, source)
-    } else {
-        Vec::new()
+    // Five walks over the tree that don't need each other. A big file would hold up the whole
+    // run on one core, so its walks run at once (ADR 0030); a small one isn't worth the threads.
+    let walk_tests = || match tests {
+        true => matches(&q.tests, root, source),
+        false => Vec::new(),
     };
-    let found_names = matches(&q.names, root, source);
+    let walk_names = || matches(&q.names, root, source);
+    let walk_places = || Places::new(root, source);
+    let walk_skips = || matches(&q.skips, root, source);
+    let walk_calls = || matches(&q.calls, root, source);
+    let (found_tests, found_names, places, found_skips, found_calls) = if source.len() < 32 * 1024 {
+        (
+            walk_tests(),
+            walk_names(),
+            walk_places(),
+            walk_skips(),
+            walk_calls(),
+        )
+    } else {
+        std::thread::scope(|s| {
+            let found_tests = s.spawn(walk_tests);
+            let found_names = s.spawn(walk_names);
+            let places = s.spawn(walk_places);
+            let found_skips = s.spawn(walk_skips);
+            let found_calls = walk_calls();
+            let panicked = "a query thread panicked";
+            (
+                found_tests.join().expect(panicked),
+                found_names.join().expect(panicked),
+                places.join().expect(panicked),
+                found_skips.join().expect(panicked),
+                found_calls,
+            )
+        })
+    };
     let names = names(&found_names, source);
     let captured = |capture: &str| -> Vec<String> {
         found_names
@@ -181,9 +210,8 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
         suites: captured("suite_type"),
     };
 
-    let places = Places::new(root, source);
     // Skips anywhere in the file, as node ids, so a call matched two ways counts once.
-    let skip_matches: Vec<_> = matches(&q.skips, root, source)
+    let skip_matches: Vec<_> = found_skips
         .into_iter()
         .filter(|m| names.real(m, source))
         .collect();
@@ -211,7 +239,7 @@ pub fn go_file(source: &str, tests: bool) -> Result<GoFile, String> {
         .filter_map(|m| m.get("skip").map(|n| n.id()))
         .collect();
     // Helper calls, as (call, what it calls). A method on a suite receiver stays in the package.
-    let calls: Vec<(Node, Callee)> = matches(&q.calls, root, source)
+    let calls: Vec<(Node, Callee)> = found_calls
         .iter()
         .map(|m| {
             let package = m

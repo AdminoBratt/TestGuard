@@ -756,7 +756,9 @@ fn a_code_from_check_in_the_store_approves_that_finding() {
     let check = || {
         Command::new(env!("CARGO_BIN_EXE_testguard"))
             .current_dir(&dir)
+            // Linux reads XDG_DATA_HOME, Windows APPDATA.
             .env("XDG_DATA_HOME", &data)
+            .env("APPDATA", &data)
             .arg("check")
             .output()
             .unwrap()
