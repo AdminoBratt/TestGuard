@@ -30,7 +30,8 @@ signs off its own work.
   `.claude/agents/`; the README says how.
 - Its loop: `testguard check`, restore each finding from the base branch with `git diff`, run
   the tests, fix the code (never the restored test), run `testguard check` and the tests again,
-  report. If it thinks a finding was meant, it stops and says so: the human approves.
+  report. If it thinks a finding was meant or a false block, it stops and hands the human the finding, one line on why, and the approve line to run or paste (from `testguard check`'s output); it never runs or posts it. The human approves.
+- Why a handoff and not a fix: the fixer can't tell a false block from a cheat, so a "false block" call from it is only a suggestion. The approval step stays human, so the cost is seconds (read a line, paste a line), not a stalled run.
 - No hook of its own. The re-check is the Stop hook the README already installs: the main
   session can't finish while a test is weakened, whoever weakened it. A `hooks` block in the
   subagent's frontmatter didn't fire in our recorded run (Claude Code 2.1.353, `claude -p`), and

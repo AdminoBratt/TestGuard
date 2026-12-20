@@ -46,7 +46,9 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-20-session-end]]: end-of-session summary and next steps
 - [[2026-12-20-held-out-eval]]: a held-out Python set: 22 of 26 cheats caught, 1 of 14 honest blocked
+- [[2026-12-20-fixer-false-block]]: the fixer hands over likely false blocks with the approve line
 - [[2026-12-20-gitoxide-spike]]: in-process git takes the Windows hook median to 150 ms
 - [[2026-12-20-unrelated-branch-base]]: a local branch named like the base with no shared history is an error, not a tag fallback
 - [[2026-12-20-tag-and-replace-base]]: a tag named like the base or `git replace` can't move the base
