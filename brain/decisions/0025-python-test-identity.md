@@ -66,3 +66,7 @@ I kept the rules language-blind: they compare lists of tests. Each language only
 what its tests are and how they're named. For Python the name is pytest's node id, which also
 fixes uniqueness for free. I didn't add a trait for two languages, since a function each is
 simpler to read.
+
+## Update 2026-12-20: classes with a constructor
+
+A class named `Test*` that defines `__init__` or `__new__` is not collected by pytest, so `collect_classes` leaves it out unless it is a `TestCase` subclass. Plain owned `Node` walking, no new types.
