@@ -43,4 +43,3 @@ This page doesn't repeat them.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - For me: create a bot GitHub account for agents, and make `testguard` a required check in protect-main; before the release, a crates.io token and the Marketplace agreement.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
-- After v0.1 ships: a v0.2 with a Rattle spike, or not? ([[2026-12-20-rattle-research]])
