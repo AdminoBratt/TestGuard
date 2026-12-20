@@ -826,12 +826,18 @@ fn live_assertions(body: Node, ctx: &Ctx) -> usize {
         .count()
 }
 
-/// Whether `name` appears as an identifier in `node` outside `skip` (the def itself).
+/// Whether `name` is used in `node` outside `skip` (the def itself): any identifier but a bare statement.
 fn uses_name(node: Node, name: &str, skip: std::ops::Range<usize>, source: &str) -> bool {
     if skip.contains(&node.start_byte()) && node.end_byte() <= skip.end {
         return false;
     }
-    if node.kind() == "identifier" && &source[node.byte_range()] == name {
+    // A bare `check` on a line of its own does nothing, so it isn't a use.
+    if node.kind() == "identifier"
+        && &source[node.byte_range()] == name
+        && node
+            .parent()
+            .is_none_or(|p| p.kind() != "expression_statement")
+    {
         return true;
     }
     let mut cursor = node.walk();

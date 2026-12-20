@@ -78,6 +78,13 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   into a def nobody calls blocks as a dropped assertion; a helper def that is called (or passed
   on) still counts, so the old trade-off is gone. Python eval scores unchanged.
 
+- 2026-12-20: a bare `check` alone on a line no longer counts as a use of a nested def, so naming
+  the def after its assertions moved in no longer hides the drop. No new false block: a bare
+  name statement does nothing in honest code. Python eval scores unchanged.
+- Left: the `assert_ok` no-op row stays a trade-off. Not counting bare-name `assert*` calls whose
+  def asserts nothing would also block an honest `def assert_valid(x): validate(x)` helper, which
+  a test can't tell from a no-op, so it isn't tiny and adds a false block.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
@@ -85,4 +92,4 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 
 ## Next steps
 
-- The trade-off rows: re-check each for a clean fix.
+- The trade-off rows: re-check each for a clean fix (`assert_ok` was looked at on 2026-12-20; no clean fix).
