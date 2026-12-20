@@ -63,6 +63,11 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   eval scores are unchanged: the xarray case folder holds only the test file, so its mark isn't
   there to follow.
 
+- 2026-12-20: Django-style `tests.py`. A `test*.py` that pytest doesn't collect is now a test file
+  that unittest discovers, with only `TestCase` methods counted ([[0025-python-test-identity]]),
+  which removes the old trade-off (a `testing.py` helper with `test*` functions counted). Both eval
+  scores unchanged.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
