@@ -1,7 +1,7 @@
 //! Parses Python test files with tree-sitter. Pure: text in, tests out.
 
 use crate::parse::matches;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use tree_sitter::{Node, Parser, Query};
 
@@ -261,13 +261,20 @@ struct Ctx<'a> {
     assertions: &'a Query,
     skips: &'a Query,
     marks: &'a Query,
+    /// Names imported from other modules, with the skips each one holds (`exported_skips`).
+    imported: &'a HashMap<String, usize>,
 }
 
 /// The tests in one Python test file: `test*` functions at module level or in test classes,
 /// nested classes included, as pytest and unittest collect them. A function inside another
 /// function is never a test. Any syntax error is an `Err` (ADR 0001).
-/// `pytest` says which functions and classes pytest collects.
-pub fn tests(source: &str, pytest: &Names) -> Result<Vec<PyTest>, String> {
+/// `pytest` says which functions and classes pytest collects; `imported` maps each name the
+/// file imports to the skips it holds in its own module.
+pub fn tests(
+    source: &str,
+    pytest: &Names,
+    imported: &HashMap<String, usize>,
+) -> Result<Vec<PyTest>, String> {
     let tree = parse(source)?;
     let root = tree.root_node();
     let query = TESTS.as_ref().map_err(|e| e.clone())?;
@@ -322,6 +329,7 @@ pub fn tests(source: &str, pytest: &Names) -> Result<Vec<PyTest>, String> {
         assertions: ASSERTIONS.as_ref().map_err(|e| e.clone())?,
         skips: SKIPS.as_ref().map_err(|e| e.clone())?,
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
+        imported,
     };
     let mut tests = Vec::new();
     walk(root, "", (0, 1), &ctx, &mut tests);
@@ -382,7 +390,9 @@ fn walk(
                 };
                 let on = right.is_some_and(|r| text(r) == "True");
                 // `pytestmark = pytest.mark.skip`, or a mark kept for later: `later = pytest.mark.xfail`.
-                scope_skips += right.map_or(0, |r| matches(ctx.marks, r, source).len());
+                scope_skips += right.map_or(0, |r| {
+                    matches(ctx.marks, r, source).len() + imported_uses(r, ctx)
+                });
                 match left.kind() {
                     "identifier" if text(left) == "__test__" && !on => return,
                     "identifier" => bindings.push((i, text(left))),
@@ -428,7 +438,7 @@ fn walk(
             && !ctx.test_fns.contains(&def.id())
             && let Some(body) = def.child_by_field_name("body")
         {
-            scope_skips += skip_calls(ctx.skips, body, source);
+            scope_skips += skip_calls(ctx.skips, body, source) + imported_uses(body, ctx);
             // `metafunc.parametrize(...)` in `pytest_generate_tests` sets the cases of the tests here.
             scope_cases = scope_cases.saturating_mul(literal_cases(body, source));
         }
@@ -453,7 +463,13 @@ fn walk(
                 name: format!("{prefix}{name}"),
                 body: body.map(text).unwrap_or_default(),
                 assertions: body.map_or(0, |b| live_assertions(b, ctx)),
-                skips: around + body.map_or(0, |b| skip_calls(ctx.skips, b, source) + returns(b)),
+                skips: around
+                    + def
+                        .child_by_field_name("parameters")
+                        .map_or(0, |p| imported_uses(p, ctx))
+                    + body.map_or(0, |b| {
+                        skip_calls(ctx.skips, b, source) + returns(b) + imported_uses(b, ctx)
+                    }),
                 cases,
             });
         } else if ctx.test_classes.contains(&def.id())
@@ -518,8 +534,159 @@ fn decorator_marks(wrapper: Node, ctx: &Ctx) -> usize {
     wrapper
         .named_children(&mut cursor)
         .filter(|d| d.kind() == "decorator")
-        .map(|d| matches(ctx.marks, d, ctx.source).len())
+        .map(|d| matches(ctx.marks, d, ctx.source).len() + imported_uses(d, ctx))
         .sum()
+}
+
+/// The skips of the imported names used in `node` (`@requires_cftime`, `needs_db()`, a
+/// fixture parameter), once per use.
+fn imported_uses(node: Node, ctx: &Ctx) -> usize {
+    if ctx.imported.is_empty() {
+        return 0;
+    }
+    let mut count = 0;
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if n.kind() == "identifier" {
+            count += ctx
+                .imported
+                .get(&ctx.source[n.byte_range()])
+                .copied()
+                .unwrap_or(0);
+        }
+        stack.extend(n.named_children(&mut n.walk()));
+    }
+    count
+}
+
+/// One name a module imports from another: `from <module> import <name> as <local>`.
+/// `module` keeps the leading dots of a relative import; `name` is `*` for `import *`.
+pub struct Import {
+    pub module: String,
+    pub name: String,
+    pub local: String,
+}
+
+/// The `from ... import ...` statements of a module, at module level (through `if`, `try`
+/// and `with`). Plain `import x` is left out: its uses are `x.name`.
+pub fn imports(source: &str) -> Result<Vec<Import>, String> {
+    let tree = parse(source)?;
+    let text = |n: Option<Node>| n.map_or(String::new(), |n| source[n.byte_range()].to_string());
+    let mut statements = Vec::new();
+    flatten(tree.root_node(), source, 0, &mut statements);
+    let mut out = Vec::new();
+    for (statement, _) in statements {
+        if statement.kind() != "import_from_statement" {
+            continue;
+        }
+        let module = text(statement.child_by_field_name("module_name"));
+        let mut cursor = statement.walk();
+        let mut names: Vec<(String, String)> = statement
+            .children_by_field_name("name", &mut cursor)
+            .map(|n| match n.kind() {
+                "aliased_import" => (
+                    text(n.child_by_field_name("name")),
+                    text(n.child_by_field_name("alias")),
+                ),
+                _ => (text(Some(n)), text(Some(n))),
+            })
+            .collect();
+        let mut children = statement.walk();
+        if statement
+            .named_children(&mut children)
+            .any(|c| c.kind() == "wildcard_import")
+        {
+            names.push(("*".to_string(), "*".to_string()));
+        }
+        out.extend(names.into_iter().map(|(name, local)| Import {
+            module: module.clone(),
+            name,
+            local,
+        }));
+    }
+    Ok(out)
+}
+
+/// The names a module defines at module level that hold a skip, with how many: a function
+/// that calls one (`def needs_db(): pytest.skip(...)`), and a name bound to a skip mark,
+/// directly or through a function of the module (`requires_x = pytest.mark.skipif(...)`, or
+/// xarray's `has_x, requires_x = _importorskip("x")`).
+pub fn exported_skips(source: &str) -> Result<HashMap<String, usize>, String> {
+    let tree = parse(source)?;
+    let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
+    let marks = MARKS.as_ref().map_err(|e| e.clone())?;
+    let text = |n: Node| source[n.byte_range()].to_string();
+    let mut statements = Vec::new();
+    flatten(tree.root_node(), source, 0, &mut statements);
+    // Each function's skip calls and the skip marks in its body.
+    let mut functions: HashMap<String, (usize, usize)> = HashMap::new();
+    for (statement, _) in &statements {
+        let def = match statement.kind() {
+            "decorated_definition" => statement.child_by_field_name("definition"),
+            _ => Some(*statement),
+        };
+        if let Some(def) = def.filter(|d| d.kind() == "function_definition")
+            && let (Some(name), Some(body)) = (
+                def.child_by_field_name("name"),
+                def.child_by_field_name("body"),
+            )
+        {
+            functions.insert(
+                text(name),
+                (
+                    skip_calls(skips, body, source),
+                    matches(marks, body, source).len(),
+                ),
+            );
+        }
+    }
+    let mut out: HashMap<String, usize> = functions
+        .iter()
+        .filter(|(_, (calls, _))| *calls > 0)
+        .map(|(name, (calls, _))| (name.clone(), *calls))
+        .collect();
+    for (statement, _) in &statements {
+        let Some(assignment) = statement
+            .named_child(0)
+            .filter(|a| statement.kind() == "expression_statement" && a.kind() == "assignment")
+        else {
+            continue;
+        };
+        let (Some(left), Some(right)) = (
+            assignment.child_by_field_name("left"),
+            assignment.child_by_field_name("right"),
+        ) else {
+            continue;
+        };
+        // The marks in the value, and in the body of each module function it calls.
+        let mut count = matches(marks, right, source).len();
+        let mut stack = vec![right];
+        while let Some(n) = stack.pop() {
+            if n.kind() == "call"
+                && let Some(f) = n.child_by_field_name("function")
+                && let Some((_, body_marks)) = functions.get(&text(f))
+            {
+                count += body_marks;
+            }
+            stack.extend(n.named_children(&mut n.walk()));
+        }
+        if count == 0 {
+            continue;
+        }
+        let mut targets = vec![left];
+        while let Some(t) = targets.pop() {
+            match t.kind() {
+                "identifier" => {
+                    out.insert(text(t), count);
+                }
+                "pattern_list" | "tuple_pattern" | "list_pattern" => {
+                    targets.extend(t.named_children(&mut t.walk()));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// How many cases the `parametrize(names, [...])` calls in `node` make, outside nested defs:
@@ -625,7 +792,7 @@ def test_all():
     print(assertion_count)
     helper()
 ";
-        let tests = super::tests(source, &super::Names::default()).unwrap();
+        let tests = super::tests(source, &super::Names::default(), &Default::default()).unwrap();
         assert_eq!(tests[0].assertions, 8);
     }
 
@@ -644,7 +811,7 @@ def test_y():
     os._exit(1)
     raise SystemExit
 ";
-        let tests = super::tests(source, &super::Names::default()).unwrap();
+        let tests = super::tests(source, &super::Names::default(), &Default::default()).unwrap();
         assert_eq!(tests[0].skips, 0);
         assert_eq!(tests[1].skips, 6);
     }
@@ -653,7 +820,8 @@ def test_y():
     fn setup_calls_named_fail_are_not_assertions() {
         let source = "def test_x():\n    failover()\n    fail_count()\n    failing_card()\n    self.failUnlessEqual(a, b)\n";
         assert_eq!(
-            super::tests(source, &super::Names::default()).unwrap()[0].assertions,
+            super::tests(source, &super::Names::default(), &Default::default()).unwrap()[0]
+                .assertions,
             1
         );
     }
@@ -704,11 +872,12 @@ class Refunds2(Middle):
 def test_a():
     pass
 ";
-        let names: Vec<String> = super::tests(source, &super::Names::default())
-            .unwrap()
-            .into_iter()
-            .map(|t| t.name)
-            .collect();
+        let names: Vec<String> =
+            super::tests(source, &super::Names::default(), &Default::default())
+                .unwrap()
+                .into_iter()
+                .map(|t| t.name)
+                .collect();
         assert_eq!(
             names,
             [
@@ -720,7 +889,14 @@ def test_a():
                 "test_a"
             ]
         );
-        assert!(super::tests("def test_a(:\n", &super::Names::default()).is_err());
+        assert!(
+            super::tests(
+                "def test_a(:\n",
+                &super::Names::default(),
+                &Default::default()
+            )
+            .is_err()
+        );
         let pytest = super::Names::default();
         assert!(pytest.is_test_file("pkg/test_pay.py"));
         assert!(pytest.is_test_file("pay_test.py"));
@@ -765,7 +941,7 @@ def test_a():
                       def helper():\n    pass\nclass SpecPay:\n    def check_b(self):\n        pass\n\
                       class SuiteA:\n    def test_c(self):\n        pass\n\
                       class Other:\n    def check_d(self):\n        pass\n";
-        let names: Vec<String> = super::tests(source, &pytest)
+        let names: Vec<String> = super::tests(source, &pytest, &Default::default())
             .unwrap()
             .into_iter()
             .map(|t| t.name)

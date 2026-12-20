@@ -119,8 +119,8 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
             }
         };
         match (
-            python_tests(f, &f.before, "base", &pytest),
-            python_tests(f, &f.after, "changed", &pytest),
+            python_tests(f, &f.before, "base", &pytest, files, |f| &f.before),
+            python_tests(f, &f.after, "changed", &pytest, files, |f| &f.after),
         ) {
             (Ok(old), Ok(new)) => {
                 before.extend(old);
@@ -187,6 +187,35 @@ pub fn python_config_paths(path: &str) -> Vec<String> {
         .collect()
 }
 
+/// Where the module of a `from <module> import ...` in `path` can be: a relative module from
+/// `path`'s folder; an absolute one from the repo root, `src/`, or any folder above `path`
+/// (pytest puts test folders on `sys.path`). Each as a `.py` file and as a package.
+pub fn python_module_paths(path: &str, module: &str) -> Vec<String> {
+    let dots = module.len() - module.trim_start_matches('.').len();
+    let rest = module[dots..].replace('.', "/");
+    if rest.is_empty() {
+        return Vec::new();
+    }
+    let dirs: Vec<&str> = path.split('/').collect();
+    let dirs = &dirs[..dirs.len() - 1];
+    let bases: Vec<String> = if dots > 0 {
+        dirs.len()
+            .checked_sub(dots - 1)
+            .map(|keep| vec![dirs[..keep].iter().map(|d| format!("{d}/")).collect()])
+            .unwrap_or_default()
+    } else {
+        let mut bases = vec![String::new(), "src/".to_string()];
+        for i in 1..=dirs.len() {
+            bases.push(dirs[..i].iter().map(|d| format!("{d}/")).collect());
+        }
+        bases
+    };
+    bases
+        .iter()
+        .flat_map(|b| [format!("{b}{rest}.py"), format!("{b}{rest}/__init__.py")])
+        .collect()
+}
+
 /// One version of a Python test file's tests. Each is named by its pytest node id with the
 /// file (`test_pay.py::TestPay::test_refund`): Python tests are unique per file, while the
 /// rules match tests by folder, as Go's packages are.
@@ -195,12 +224,40 @@ fn python_tests(
     source: &Option<String>,
     version: &str,
     pytest: &python::Names,
+    files: &[ChangedFile],
+    side: fn(&ChangedFile) -> &Option<String>,
 ) -> Result<Vec<rules::Test>, Finding> {
     let Some(source) = source else {
         return Ok(Vec::new());
     };
     let file = f.path.rsplit('/').next().unwrap_or(&f.path);
-    let tests = python::tests(source, pytest).map_err(|e| Finding {
+    // The skips each imported name holds in the same version of its module. A file that won't
+    // parse has no imports here; `python::tests` reports it.
+    let mut imported = HashMap::new();
+    for import in python::imports(source).unwrap_or_default() {
+        for path in python_module_paths(&f.path, &import.module) {
+            let Some(text) = files
+                .iter()
+                .find(|m| m.path == path)
+                .and_then(|m| side(m).as_deref())
+            else {
+                continue;
+            };
+            // A module that won't parse fails the test run on import anyway.
+            for (name, skips) in python::exported_skips(text).unwrap_or_default() {
+                if import.name == "*" || import.name == name {
+                    let local = if import.name == "*" {
+                        name
+                    } else {
+                        import.local.clone()
+                    };
+                    let entry = imported.entry(local).or_insert(0);
+                    *entry = skips.max(*entry);
+                }
+            }
+        }
+    }
+    let tests = python::tests(source, pytest, &imported).map_err(|e| Finding {
         warn: false,
         path: f.path.clone(),
         message: format!(

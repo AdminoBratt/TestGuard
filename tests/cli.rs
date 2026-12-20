@@ -115,6 +115,37 @@ fn check_reads_pytest_names_from_an_unchanged_config() {
 }
 
 #[test]
+fn check_follows_a_python_skip_helper_into_an_unchanged_test_file() {
+    let test =
+        "from helpers import needs_db\n\n\ndef test_refund():\n    needs_db()\n    assert 1\n";
+    let before = "def needs_db():\n    return True\n";
+    let dir = repo(
+        "py-helper",
+        &[("tests/helpers.py", before), ("tests/test_pay.py", test)],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    // Only the helper changes; the test that calls it is found through its name.
+    let skips = "import pytest\n\n\ndef needs_db():\n    pytest.skip('no db')\n";
+    fs::write(dir.join("tests/helpers.py"), skips).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("test `test_pay.py::test_refund` gained skips")
+    );
+
+    // A helper change with no skip in it passes.
+    fs::write(
+        dir.join("tests/helpers.py"),
+        "def needs_db():\n    return False\n",
+    )
+    .unwrap();
+    assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_reads_helpers_from_unchanged_files_in_the_folder() {
     let helpers =
         "package pay\n\nimport \"testing\"\n\nfunc needsDB(t *testing.T) { t.Skip(\"no db\") }\n";
