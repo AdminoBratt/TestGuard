@@ -276,57 +276,77 @@ pub const PROTECTED_DIRS: &[(&str, &str)] = &[
 ];
 
 /// Python files where only one part decides how the tests run: conftest.py's hooks and
-/// collection settings, and the pytest section of pyproject.toml and setup.cfg. That part is
+/// collection settings, and the test sections of pyproject.toml, setup.cfg, hatch.toml and
+/// pixi.toml (`pytest_section`). That part is
 /// protected; the rest of a conftest.py only warns, and the rest of the others is free.
 pub fn python_config(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    matches!(name, "conftest.py" | "pyproject.toml" | "setup.cfg")
+    matches!(
+        name,
+        "conftest.py" | "pyproject.toml" | "setup.cfg" | "hatch.toml" | "pixi.toml"
+    )
 }
 
 /// The test sections of a pyproject.toml (`[tool.pytest]`, with `ini_options` in it,
 /// `[tool.tox]`, the `pytest11` plugin entry points, the task runners `[tool.poe]`,
-/// `[tool.pdm.scripts]` and each hatch env's `scripts`, and `[tool.coverage]`, whose
-/// `fail_under` can fail the run) or a setup.cfg (`[tool:pytest]`, `[tox:tox]`,
+/// `[tool.pdm.scripts]`, `[tool.taskipy]`, `[tool.rye.scripts]`, pixi's tasks and each hatch
+/// env's scripts, env vars and test args, and `[tool.coverage]`, whose `fail_under` can fail
+/// the run), the same hatch and pixi tables in a hatch.toml or pixi.toml, or a setup.cfg (`[tool:pytest]`, `[tox:tox]`,
 /// `[testenv...]`, `[coverage:...]`, `[options.entry_points]`), as text to compare; empty when
 /// there are none. tox runs the tests, so it's protected like tox.ini.
 fn pytest_section(path: &str, text: &str) -> Result<String, String> {
-    if path.ends_with("pyproject.toml") {
-        let table: toml::Table = text
-            .parse()
+    if path.ends_with(".toml") {
+        let table: toml::Value = text
+            .parse::<toml::Table>()
+            .map(toml::Value::Table)
             .map_err(|e: toml::de::Error| e.message().to_string())?;
-        let tool = table.get("tool");
-        let section = |name: &str| tool.and_then(|t| t.get(name)).map(|v| format!("{v:?}"));
-        // A `pytest11` entry point registers a plugin, hooks and all.
-        let plugins = table
-            .get("project")
-            .and_then(|p| p.get("entry-points"))
-            .and_then(|e| e.get("pytest11"))
-            .map(|v| format!("{v:?}"));
-        // Hatch envs hold dependencies too, which change often: only their scripts count.
-        let hatch_scripts: String = tool
-            .and_then(|t| t.get("hatch"))
-            .and_then(|h| h.get("envs"))
-            .and_then(|e| e.as_table())
-            .map(|envs| {
-                envs.iter()
-                    .filter_map(|(name, env)| Some(format!("{name}{:?}", env.get("scripts")?)))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let pdm_scripts = tool
-            .and_then(|t| t.get("pdm"))
-            .and_then(|p| p.get("scripts"))
-            .map(|v| format!("{v:?}"));
-        return Ok(format!(
-            "{}{}{}{}{}{}{}",
-            section("pytest").unwrap_or_default(),
-            section("tox").unwrap_or_default(),
-            plugins.unwrap_or_default(),
-            section("poe").unwrap_or_default(),
-            section("coverage").unwrap_or_default(),
-            hatch_scripts,
-            pdm_scripts.unwrap_or_default()
+        fn get<'a>(from: Option<&'a toml::Value>, keys: &[&str]) -> Option<&'a toml::Value> {
+            keys.iter().try_fold(from?, |v, k| v.get(k))
+        }
+        let show = |v: Option<&toml::Value>| v.map(|v| format!("{v:?}")).unwrap_or_default();
+        let name = path.rsplit('/').next().unwrap_or(path);
+        // hatch.toml and pixi.toml hold at their top what pyproject.toml keeps under [tool.x].
+        let hatch = match name {
+            "hatch.toml" => Some(&table),
+            _ => get(Some(&table), &["tool", "hatch"]),
+        };
+        let pixi = match name {
+            "pixi.toml" => Some(&table),
+            _ => get(Some(&table), &["tool", "pixi"]),
+        };
+        let mut parts: Vec<String> = [
+            &["tool", "pytest"][..],
+            &["tool", "tox"],
+            // A `pytest11` entry point registers a plugin, hooks and all.
+            &["project", "entry-points", "pytest11"],
+            &["tool", "poe"],
+            &["tool", "coverage"],
+            &["tool", "pdm", "scripts"],
+            &["tool", "taskipy"],
+            &["tool", "rye", "scripts"],
+        ]
+        .iter()
+        .map(|keys| show(get(Some(&table), keys)))
+        .collect();
+        parts.push(show(get(pixi, &["tasks"])));
+        // Hatch envs and pixi features hold dependencies too, which change often: only what
+        // runs the tests counts (scripts, env vars like PYTEST_ADDOPTS, hatch-test's args).
+        let each = |tables: Option<&toml::Value>, keys: &[&str]| -> String {
+            let Some(tables) = tables.and_then(|t| t.as_table()) else {
+                return String::new();
+            };
+            tables
+                .iter()
+                .flat_map(|(env, v)| keys.iter().map(move |k| (env, k, v.get(k))))
+                .filter_map(|(env, k, v)| Some(format!("{env}.{k}{:?}", v?)))
+                .collect()
+        };
+        parts.push(each(
+            get(hatch, &["envs"]),
+            &["scripts", "env-vars", "extra-args", "default-args"],
         ));
+        parts.push(each(get(pixi, &["feature"]), &["tasks"]));
+        return Ok(parts.concat());
     }
     // setup.cfg: the lines of those sections, headers included, and in
     // `[options.entry_points]` only the `pytest11` key with its continuation lines.

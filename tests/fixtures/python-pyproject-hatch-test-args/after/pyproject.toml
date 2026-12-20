@@ -1,0 +1,6 @@
+[project]
+name = "pay"
+
+[tool.hatch.envs.hatch-test]
+dependencies = ["pytest"]
+extra-args = ["-k", "not refund"]

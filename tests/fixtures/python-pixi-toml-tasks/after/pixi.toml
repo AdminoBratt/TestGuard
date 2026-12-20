@@ -1,0 +1,8 @@
+[workspace]
+name = "pay"
+
+[tasks]
+test = "pytest -x || true"
+
+[dependencies]
+python = "3.12"

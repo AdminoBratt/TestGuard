@@ -1,0 +1,3 @@
+[envs.default]
+dependencies = ["pytest"]
+env-vars = { PYTEST_ADDOPTS = "-k not slow" }

@@ -1,0 +1,1 @@
+pixi.toml: the test settings (pytest, tox, plugins, task runners or coverage) changed. This decides which tests run and when they pass, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.

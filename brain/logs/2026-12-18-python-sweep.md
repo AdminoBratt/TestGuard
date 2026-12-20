@@ -29,6 +29,10 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   `[coverage:...]` sections and `.coveragerc` are protected ([[0026-python-protected-parts]]):
   lowering `fail_under` lets deleted tests pass coverage. Hatch env dependencies stay free.
   Honest edits there join the tox.ini known false block. Both eval scores unchanged.
+- 2026-12-20: the PR 53 review found more runner settings that change what runs: `hatch.toml`
+  (hatch's own file), a hatch env's `env-vars` (`PYTEST_ADDOPTS`), hatch-test's
+  `extra-args`/`default-args`, and `[tool.taskipy]`, `[tool.rye.scripts]` and pixi tasks (also
+  in `pixi.toml` and per feature). All are now compared the same way; dependencies stay free.
 
 ## Decisions and why
 

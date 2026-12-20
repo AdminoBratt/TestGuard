@@ -1,0 +1,8 @@
+[project]
+name = "pay"
+
+[tool.pixi.feature.test.tasks]
+test = "pytest"
+
+[tool.pixi.feature.test.dependencies]
+pytest = "*"
