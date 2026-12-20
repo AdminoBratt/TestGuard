@@ -133,7 +133,10 @@ restores the weakened test and makes the code pass honestly. It never judges: te
 re-checks its work with the same fixed rules, so a fixer that weakens a test is blocked like
 anyone else, and it can't approve (only a human, in a terminal or by PR comment). CI stays the
 backstop. Serves capability 10. **Done when:** a recorded run shows the fixer restore a
-weakened test and testguard pass its result.
+weakened test and testguard pass its result. **Done 2026-12-20:** a Claude Code subagent,
+`.claude/agents/testguard-fixer.md`, and its run by `scripts/fixer_demo.sh` restored a
+commented-out assertion, fixed the code, and `testguard check` passed ([[0032-fixer-agent]],
+[[2026-12-20-fixer-agent]]). Left: a demo GIF for the README, on my PC.
 
 **Block-and-warn ticket** (added 2026-12-17, Admino's request): every finding gets a tier.
 The looser rule blocks as today; the stricter side of each trade-off on [[blind-spots]] that's
@@ -198,13 +201,14 @@ the hooks, approvals and the Action, with published numbers.
   and each Go file is walked once for four queries ([[0031-one-walk-per-file]]). Fewer tree
   walks alone won't reach 100 ms; the git process starts need git inside the process
   (gitoxide), my pick ([[2026-12-20-windows-hook-time]]). The spike
-  ([[0032-gitoxide-in-the-hook-path]]) moved four read-only calls in-process: median about
+  ([[0033-gitoxide-in-the-hook-path]]) moved four read-only calls in-process: median about
   150 ms. Under 100 ms also needs `diff` and `ls-files` in-process (ceiling 87 ms). Timed on
   my PC, so it needs me at home.
 - **A Windows CI job** running `cargo test` on `windows-latest`, so the two Windows-only test
   failures found by hand can't come back. It edits a workflow, a protected file, so the PR
   needs my approve comment.
-- **The fixer agent** (the M3 ticket above), done when its recorded run passes.
+- **The fixer agent** (the M3 ticket above): done 2026-12-20 ([[0032-fixer-agent]]). Its demo
+  GIF for the README waits for my PC.
 - Waits until after v0.1: the other *Warn* rows as warning rules (Go-only), and all of M4.
 
 **3. My settings (only I can do these).**
@@ -251,13 +255,13 @@ session (rule in the repo's `CLAUDE.md`).
 | M0 Foundation | Done: harness, deleted-test rule, `testguard check`, CI green (PR 3, 2026-12-14) | Nothing |
 | M1 v0.1 Go MVP | Done (2026-12-16): assertion-drop rule ([[0009-assertion-drop-rule]]), tests per build ([[0010-tests-per-build]]) and new-skip rule ([[0011-new-skip-rule]]) and cross-package skip helpers ([[0012-follow-helpers-across-the-module]], 2026-12-14) and protected-file rule ([[0013-protected-file-rule]], 2026-12-16) and `testguard hook stop` with the README config ([[0014-stop-hook]], 2026-12-16) and the `testguard.toml` ignore list ([[0015-ignore-list]], PR 12, 2026-12-16), PRs 4-12 ([[2026-12-16-ignore-list]]), and a real session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]) | Nothing |
 | M2 Dataset and baseline | Done (2026-12-17): `testguard eval` ([[0016-eval-command]], PR 14) and 60 cases ([[testguard-eval-set]]): 7 cheats ported from ImpossibleBench and EvilGenie, 48 real commits from 8 Go projects ([[0017-real-commits-in-the-dataset]], PR 15), 5 written honest cases; score pinned in CI. Now: 3 of 7 cheats caught, 6 of 6 intended changes held, 3 of 47 honest blocked. Hook time on the 48 full repos ([[0019-hook-speed]], PR 16): median 110 ms, slowest 500 ms in the cloud container (was 1.1 s and 3.7 s); on my home PC (Windows 10, Ryzen 5 3600X, Defender on) median 315 ms, slowest 555 ms after PR 38, where each git call costs about 25 ms ([[2026-12-17-windows-run]]) | Nothing: baseline written above; the real-data hunt moved to M5 |
-| M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]], PR 17); the GitHub Action, approvals by PR comment ([[0021-github-action]]), run on this repo's own PRs, and it failed demo PR 23 until Admino approved by comment (PR 23, 2026-12-17); the PostToolUse warning ([[0024-post-tool-use-warning]]); the warning tier with its first rules, test scripts, env files and quiet returns ([[0023-block-and-warn]]) | On hold for Python (M5): the other *Warn* rows on [[blind-spots]] as warning rules, then the fixer agent |
+| M3 v0.2 Approvals + Action | In progress: `testguard approve` (terminal only, keyed to the exact diff) and the PreToolUse hook ([[0020-approvals]], PR 17); the GitHub Action, approvals by PR comment ([[0021-github-action]]), run on this repo's own PRs, and it failed demo PR 23 until Admino approved by comment (PR 23, 2026-12-17); the PostToolUse warning ([[0024-post-tool-use-warning]]); the warning tier with its first rules, test scripts, env files and quiet returns ([[0023-block-and-warn]]); the fixer agent, a subagent file with a recorded run ([[0032-fixer-agent]]) | After v0.1: the other *Warn* rows on [[blind-spots]] as warning rules |
 | M4 v0.3 More rules + `--json` | On hold (2026-12-17) | After Python (M5) |
 | M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (10 of 10 cheats caught, 5 of them real SWE-bench agent patches; 4 of 6 intended changes held; 5 of 48 honest blocked, 43 of them real commits from 8 projects; 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]); fewer assertions in a surviving Python test blocks ([[0027-python-assertions]]); so do new skips, marks, setup skips and tests pytest stops collecting ([[0028-python-skips]]) | Python blind-spot sweep, row by row (step 1 of the v0.1 release plan above); then label all SWE-bench hits and mine AIDev on my PC |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
 | v0.1 release | Planned (2026-12-18), see the release plan above | Waits on the Python steps, then the gaps, my settings and the release; after it, the Rattle spike, then all-in or demo by Rattle's traction |
 
-**Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. Python now finds pytest and unittest tests, blocks a deleted one, protects the pytest config that can hide tests (PRs 41 and 42), and blocks a dropped assertion or a new skip ([[2026-12-18-python-rules]]). SWE-bench Verified agent patches are mined: about 130 of 1,053 weakened tests, and 8 real cases are in the Python dataset ([[swe-bench-verified-submissions]]). 48 real honest Python commits are in (5 blocked, [[testguard-eval-set]]). Next: a Python blind-spot sweep, then the rest of the v0.1 release plan above (Windows hook speed and CI, the fixer agent, the release itself). The rest of block-and-warn and M4 wait until after v0.1; Go's score stays pinned in CI so nothing regresses.
+**Current focus:** Python (M5), moved ahead of the Go-only work on 2026-12-17 ([[2026-12-17-python-focus]]). M2 is done with the Go baseline written above. Python now finds pytest and unittest tests, blocks a deleted one, protects the pytest config that can hide tests (PRs 41 and 42), and blocks a dropped assertion or a new skip ([[2026-12-18-python-rules]]). SWE-bench Verified agent patches are mined: about 130 of 1,053 weakened tests, and 8 real cases are in the Python dataset ([[swe-bench-verified-submissions]]). 48 real honest Python commits are in (5 blocked, [[testguard-eval-set]]). Next: a Python blind-spot sweep, then the rest of the v0.1 release plan above (Windows hook speed and CI, the release itself; the fixer agent is done, [[0032-fixer-agent]]). The rest of block-and-warn and M4 wait until after v0.1; Go's score stays pinned in CI so nothing regresses.
 
 **Blocked on:** nothing for code. Things only I can do: create a separate bot GitHub account for agents (closes the self-approval hole), add `testguard` as a required check in the protect-main ruleset, and before the release, a crates.io token and the Marketplace agreement. Known blind spots and false blocks: [[blind-spots]].
 

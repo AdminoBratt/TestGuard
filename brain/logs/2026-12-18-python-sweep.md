@@ -78,6 +78,31 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   into a def nobody calls blocks as a dropped assertion; a helper def that is called (or passed
   on) still counts, so the old trade-off is gone. Python eval scores unchanged.
 
+- 2026-12-20: a bare `check` alone on a line no longer counts as a use of a nested def, so naming
+  the def after its assertions moved in no longer hides the drop. No new false block: a bare
+  name statement does nothing in honest code. Python eval scores unchanged.
+- Left: the `assert_ok` no-op row stays a trade-off. Not counting bare-name `assert*` calls whose
+  def asserts nothing would also block an honest `def assert_valid(x): validate(x)` helper, which
+  a test can't tell from a no-op, so it isn't tiny and adds a false block.
+
+- 2026-12-20: `Test*` class with `__init__` or `__new__`. pytest never collects it, so its methods
+  are no longer tests when the class is test-named only by pattern ([[0025-python-test-identity]]);
+  a `TestCase` subclass still runs, so it counts. Adding a constructor to hide tests still blocks
+  (the tests vanish from the after version), so no new blind spot; the old false block row is
+  deleted. Fixtures `python-init-class-honest-delete`, `python-init-added-hides-tests`. Both eval
+  scores unchanged.
+- Kept: the `check_*` method in a `TestCase` class row stays a trade-off. A clean fix needs the
+  class's whole base chain to be known as plain unittest, and a base from another module or a
+  mixin would make an honest unknown-base class miss deleted tests (a new blind spot).
+- 2026-12-20: `parametrize("x", CASES)` with `CASES = [...]` assigned at module level in the same
+  file now counts its literal list, so narrowing it warns like an inline list. No new false block
+  (a warning only; a literal turned computed warns too). Imported or computed values stay the
+  trade-off. Fixture `python-cases-name-narrowed`. Both eval scores unchanged.
+- Looked at, no clean fix: the `if`/`try` module-level move (an import guard can't be told from
+  `if numpy is None:`, as the `python-test-under-if` fixture shows), `pytest.xfail` inside `raises`
+  (leaving it out hides `with pytest.raises(Exception): pytest.skip()`), `src/_pytest` protection
+  (needs the import path).
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
@@ -85,4 +110,4 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
 
 ## Next steps
 
-- The trade-off rows: re-check each for a clean fix.
+- The trade-off rows are all re-checked: fixed the same-file name for computed parametrize; the rest have no clean fix (`assert_ok`, `check_*` in TestCase, `if`/`try` move, `xfail` in `raises`, `src/_pytest`, imported parametrize values, helper assertions `check_refund` still to re-look only if a case shows it). The sweep is done unless the dataset shows a new row.

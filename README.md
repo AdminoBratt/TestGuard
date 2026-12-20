@@ -128,6 +128,22 @@ cargo install --path .     # from a clone of this repo; puts testguard in ~/.car
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
   finding wherever testguard runs.
 
+## Fixer agent
+
+When testguard blocks, a second agent can do the fixing. `.claude/agents/testguard-fixer.md`
+is a Claude Code subagent that runs `testguard check`, restores each weakened test from the
+base branch, and changes the code until the tests pass. It never edits a restored test, never
+approves, and stops to ask you when it thinks a finding was meant. Copy it into your repo:
+
+```bash
+mkdir -p .claude/agents && cp path/to/testguard/.claude/agents/testguard-fixer.md .claude/agents/
+```
+
+Then ask Claude Code to "use the testguard-fixer agent". It has no special power: the Stop
+hook above checks its result with the same rules, so a fixer that weakens a test is sent back
+like any other agent. `scripts/fixer_demo.sh <empty-dir>` builds a small repo where an agent
+commented out a failing assertion and runs the fixer on it.
+
 ## Approving a change you meant
 
 Sometimes a test change is right: a feature was removed, a test was rewritten. Run this

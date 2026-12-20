@@ -1,5 +1,5 @@
 ---
-title: "ADR 0032: gitoxide for repo open, merge base, base files and config"
+title: "ADR 0033: gitoxide for repo open, merge base, base files and config"
 type: decision
 tags: [note, agent-safety, rust]
 aliases: [gitoxide spike, gix]
@@ -9,7 +9,7 @@ source: "[[2026-12-20-gitoxide-spike]]"
 status: seed
 ---
 
-# ADR 0032: gitoxide for repo open, merge base, base files and config
+# ADR 0033: gitoxide for repo open, merge base, base files and config
 
 ## Context
 
@@ -30,11 +30,13 @@ untracked files), `ls-files --ignored`, and the rare `grep`, `check-attr`, `hash
 ## Numbers
 
 Windows 10, Ryzen 5 3600X, Defender on, 48 full repos, `scripts/hook_time.py`, 2026-12-20.
+PRs 71 and 72 added two `rev-parse` calls to find the base and `--no-replace-objects` to every
+git call, which cost main about 40 ms; the gix path pays neither, so the gap grew.
 
 | | main | this change |
 | --- | --- | --- |
-| Median, from Git Bash | 196-206 ms | 150-151 ms |
-| Slowest, from Git Bash | 369-372 ms | 330-331 ms |
+| Median, from Git Bash | 196-206 ms (244 ms after PRs 71 and 72) | 150-154 ms |
+| Slowest, from Git Bash | 369-372 ms (426 ms after PRs 71 and 72) | 330-334 ms |
 | Median / slowest, from PowerShell (`cmd\\git.exe`) | 208 / 380 ms | 157 / 332 ms |
 | Clean release build (12 threads) | 22.8 s | 43.3 s |
 | Binary | 6.7 MB | 15.7 MB |
@@ -55,8 +57,8 @@ Windows 10, Ryzen 5 3600X, Defender on, 48 full repos, `scripts/hook_time.py`, 2
 - With several merge bases (criss-cross merges) gix may pick another one than git. Not tested.
 - git refuses a repo owned by another user; gix opens it, and the git calls that remain
   still refuse.
-- A `git replace` that makes history loop blocked on main and passes here. A plain replace
-  ref passes on both ([[blind-spots]]).
+- The base is a branch before a tag of the same name, and replace objects are off, as in
+  PRs 71 and 72; `tests/cli.rs` runs that test against this code too.
 - Also checked the same on both: sparse checkout, filters in `config.worktree` and in
   included files, system-level LFS config, shallow clone, linked worktree,
   `--assume-unchanged`, packed objects.

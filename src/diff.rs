@@ -11,14 +11,15 @@ use std::path::Path;
 use std::process::Command;
 
 /// `.git/config` never shows in a diff, so an agent can point `core.fsmonitor` at a script that
-/// tells git nothing changed. Every git call turns it off.
-const NO_FSMONITOR: [&str; 2] = ["-c", "core.fsmonitor=false"];
+/// tells git nothing changed. `git replace` swaps an object for another one locally, so the base
+/// could be made to read as something else. Every git call turns both off.
+const GIT_FLAGS: [&str; 3] = ["-c", "core.fsmonitor=false", "--no-replace-objects"];
 
 /// Runs git in `dir` and returns what it printed, or an error that says what failed.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .current_dir(dir)
-        .args(NO_FSMONITOR)
+        .args(GIT_FLAGS)
         .args(args)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
@@ -50,7 +51,7 @@ fn lf(text: String) -> String {
     }
 }
 
-/// The base side of every file, read in-process with gitoxide (ADR 0032). Each path is
+/// The base side of every file, read in-process with gitoxide (ADR 0033). Each path is
 /// remembered, as helpers are often read more than once.
 struct Blobs<'r> {
     repo: &'r gix::Repository,
@@ -97,7 +98,10 @@ impl Blobs<'_> {
     }
 }
 
-/// `git merge-base HEAD <base>`.
+/// `git merge-base HEAD <base>`, resolved as `merge_base` in git's own terms: a branch or remote
+/// branch of that name wins over a tag, and once one exists it is the only candidate, so
+/// sharing no history with HEAD is an error, never a fall back to a tag. Anything else (a
+/// commit, `HEAD~3`) is read as written.
 fn merge_base<'r>(repo: &'r gix::Repository, base: &str) -> Result<gix::Commit<'r>, String> {
     let failed = |e: &dyn std::fmt::Display| format!("no merge base of HEAD and `{base}`: {e}");
     let commit = |spec: &str| {
@@ -109,8 +113,16 @@ fn merge_base<'r>(repo: &'r gix::Repository, base: &str) -> Result<gix::Commit<'
             .map_err(|e| failed(&e))?;
         Ok::<_, String>(commit.id)
     };
+    let spec = ["refs/heads/", "refs/remotes/"]
+        .iter()
+        .map(|prefix| format!("{prefix}{base}"))
+        .find(|full| {
+            repo.try_find_reference(full.as_str())
+                .is_ok_and(|r| r.is_some())
+        })
+        .unwrap_or_else(|| base.to_string());
     let id = repo
-        .merge_base(commit("HEAD")?, commit(base)?)
+        .merge_base(commit("HEAD")?, commit(&spec)?)
         .map_err(|e| failed(&e))?;
     let id = id.ok_or_else(|| failed(&"they share no history"))?;
     repo.find_commit(id.detach()).map_err(|e| failed(&e))
@@ -249,7 +261,7 @@ fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String
     let out = Command::new("git")
         .current_dir(root)
         .env("GIT_INDEX_FILE", &copy)
-        .args(NO_FSMONITOR)
+        .args(GIT_FLAGS)
         .args(["diff", "--name-status", "--no-renames", "-z", merge_base])
         .output();
     let _ = std::fs::remove_file(&copy);
@@ -336,8 +348,14 @@ pub fn changed_files(
     base: &str,
     git_state: bool,
 ) -> Result<(Vec<ChangedFile>, Vec<Finding>), String> {
-    let repo = gix::discover_with_environment_overrides(".")
-        .map_err(|e| format!("could not open the git repository: {e}"))?;
+    // Replace objects off, as `--no-replace-objects` does for every git call (GIT_FLAGS): a
+    // `git replace` must not change what the base reads as.
+    let repo = gix::discover_with_environment_overrides_opts(
+        ".",
+        Default::default(),
+        gix::open::Options::default().cli_overrides(["core.useReplaceRefs=false"]),
+    )
+    .map_err(|e| format!("could not open the git repository: {e}"))?;
     // gix gives paths relative to the current folder; the git calls below run in the top level.
     let absolute = |path: &Path| {
         std::path::absolute(path).map_err(|e| format!("could not resolve {}: {e}", path.display()))
@@ -818,7 +836,7 @@ fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
 fn git_grep(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
     let out = Command::new("git")
         .current_dir(root)
-        .args(NO_FSMONITOR)
+        .args(GIT_FLAGS)
         .args(["grep", "-l", "-z"])
         .args(args)
         .output()

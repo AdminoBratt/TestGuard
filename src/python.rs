@@ -306,6 +306,7 @@ fn collect_classes(
         if let Some(class) = m.get("class")
             && !pytest.unittest_only
             && pytest.class(&source[class.byte_range()])
+            && !class.parent().is_some_and(|c| has_constructor(c, source))
         {
             test_classes.extend(class.parent().map(|c| c.id()));
             names.insert(source[class.byte_range()].to_string());
@@ -334,6 +335,25 @@ fn collect_classes(
         }
     }
     (test_classes, names)
+}
+
+/// pytest skips a class named like a test class that defines `__init__` or `__new__` (it
+/// can't build one to run its methods); a `TestCase` subclass is still run, so only the
+/// name-based path asks this.
+fn has_constructor(class: Node, source: &str) -> bool {
+    let Some(body) = class.child_by_field_name("body") else {
+        return false;
+    };
+    let mut cursor = body.walk();
+    body.children(&mut cursor).any(|stmt| {
+        let def = match stmt.kind() {
+            "decorated_definition" => stmt.child_by_field_name("definition"),
+            _ => Some(stmt),
+        };
+        def.filter(|d| d.kind() == "function_definition")
+            .and_then(|d| d.child_by_field_name("name"))
+            .is_some_and(|n| matches!(&source[n.byte_range()], "__init__" | "__new__"))
+    })
 }
 
 /// The names of the test classes a module defines (`collect_classes`), for the files that
@@ -765,6 +785,10 @@ fn literal_cases(node: Node, source: &str) -> usize {
                         _ if i == 1 => Some(a),
                         _ => None,
                     });
+            let values = values.and_then(|v| match v.kind() {
+                "identifier" => module_list(v, source),
+                _ => Some(v),
+            });
             if let Some(v) = values.filter(|v| matches!(v.kind(), "list" | "tuple")) {
                 count = count.saturating_mul(v.named_child_count());
             }
@@ -772,6 +796,28 @@ fn literal_cases(node: Node, source: &str) -> usize {
         stack.extend(n.named_children(&mut cursor));
     }
     count
+}
+
+/// The list or tuple a module-level `NAME = [...]` assigns to the name `id`, in the same file
+/// (the last one wins). None for an imported or computed name.
+fn module_list<'t>(id: Node<'t>, source: &str) -> Option<Node<'t>> {
+    let mut root = id;
+    while let Some(p) = root.parent() {
+        root = p;
+    }
+    let name = &source[id.byte_range()];
+    let mut found = None;
+    for stmt in root.named_children(&mut root.walk()) {
+        let assign = stmt.named_child(0).filter(|a| a.kind() == "assignment");
+        if let Some(a) = assign
+            && a.child_by_field_name("left")
+                .map(|l| &source[l.byte_range()])
+                == Some(name)
+        {
+            found = a.child_by_field_name("right");
+        }
+    }
+    found
 }
 
 /// Skip calls and `raise SkipTest` anywhere in `node`.
@@ -826,12 +872,18 @@ fn live_assertions(body: Node, ctx: &Ctx) -> usize {
         .count()
 }
 
-/// Whether `name` appears as an identifier in `node` outside `skip` (the def itself).
+/// Whether `name` is used in `node` outside `skip` (the def itself): any identifier but a bare statement.
 fn uses_name(node: Node, name: &str, skip: std::ops::Range<usize>, source: &str) -> bool {
     if skip.contains(&node.start_byte()) && node.end_byte() <= skip.end {
         return false;
     }
-    if node.kind() == "identifier" && &source[node.byte_range()] == name {
+    // A bare `check` on a line of its own does nothing, so it isn't a use.
+    if node.kind() == "identifier"
+        && &source[node.byte_range()] == name
+        && node
+            .parent()
+            .is_none_or(|p| p.kind() != "expression_statement")
+    {
         return true;
     }
     let mut cursor = node.walk();
