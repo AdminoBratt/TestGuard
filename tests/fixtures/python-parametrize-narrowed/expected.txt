@@ -1,0 +1,1 @@
+test_pay.py: warning: test `test_pay.py::test_refund` has fewer parametrized cases (3 before, 2 now), so a case that failed may be gone. Check that each removed case is truly obsolete.

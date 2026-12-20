@@ -47,6 +47,12 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   ([[0028-python-skips]]). Cases cut any other way (a narrowed list, a computed empty list) are
   logged as a trade-off row. Both eval scores unchanged.
 
+- 2026-12-20: narrowed parametrize warns. Per Admino's rule (known gaps are fixed now, not left
+  for a later milestone), the narrowed literal list is no longer an M4 item: a surviving test
+  with fewer literal `parametrize` cases gets a warning (`rules::fewer_cases`), skipped when the
+  same change already blocks as a skip. Computed values stay a trade-off. Both eval scores
+  unchanged.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest

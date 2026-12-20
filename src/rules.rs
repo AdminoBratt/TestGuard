@@ -16,6 +16,8 @@ pub struct Test {
     /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
     /// (ADR 0023).
     pub quiet_returns: usize,
+    /// Cases in literal Python `parametrize` lists around the test; 0 for Go.
+    pub cases: usize,
     /// Skips not behind a condition.
     pub hard_skips: usize,
     /// For TestMain: whether it gets to `m.Run()`.
@@ -189,6 +191,30 @@ pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
                      ({} before, {} now), so part of it may stop running without failing. Check \
                      that it's a real case, not a skip.",
                     old.name, old.quiet_returns, new.quiet_returns
+                ),
+            });
+        }
+    }
+    findings
+}
+
+/// A surviving test with fewer literal `parametrize` cases: a warning, since dropping a case
+/// is often honest, but it can also drop the case that fails.
+pub fn fewer_cases(before: &[Test], after: &[Test]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for old in before {
+        let Some(new) = survivor(old, after) else {
+            continue;
+        };
+        // An emptied list is already a blocking skip (`added_skips`).
+        if new.cases < old.cases && new.skips <= old.skips {
+            findings.push(Finding {
+                warn: true,
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` has fewer parametrized cases ({} before, {} now), so a case that \
+                     failed may be gone. Check that each removed case is truly obsolete.",
+                    old.name, old.cases, new.cases
                 ),
             });
         }
