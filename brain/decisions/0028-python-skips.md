@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [python skips]
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-20
 source: "[[2026-12-17-python-focus]]"
 status: seed
 ---
@@ -41,6 +41,11 @@ A Python test's skip count is the sum of:
 - one for each `if`, `elif`, `else` or `except` its def sits under: the walk now looks through
   module- and class-level `if`, `try` and `with` blocks, but not the body of
   `if __name__ == "__main__":`, which runs only when the file is run as a script.
+
+A `parametrize` with an empty literal list of values (`@pytest.mark.parametrize("x", [])`,
+`argvalues=()`, or `metafunc.parametrize("x", [])` in `pytest_generate_tests`, which counts for
+every test around it like a setup skip) gives a test no cases, so pytest skips it; it counts as
+a skip (Python sweep, 2026-12-20).
 
 Tests pytest won't collect are dropped, so the deleted-test rule fires: a scope with
 `__test__` set to anything but `True`, and a test whose name is bound again later (another

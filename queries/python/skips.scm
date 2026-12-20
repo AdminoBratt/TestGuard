@@ -46,3 +46,18 @@
 (if_statement
   condition: [(false) (none) (integer)] @literal
   consequence: (block) @dead)
+
+; `metafunc.parametrize("x", [])` in `pytest_generate_tests`, or any `parametrize` call with
+; an empty literal list of values: the tests get no cases, so pytest skips them.
+(call
+  function: (attribute attribute: (identifier) @name)
+  arguments: [
+    (argument_list . (_) . [(list) (tuple)] @empty)
+    (argument_list
+      (keyword_argument
+        name: (identifier) @key
+        value: [(list) (tuple)] @empty)
+      (#eq? @key "argvalues"))
+  ]
+  (#eq? @name "parametrize")
+  (#match? @empty "^[\\[(]\\s*[\\])]$")) @skip

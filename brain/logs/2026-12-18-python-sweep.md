@@ -42,6 +42,11 @@ PR per row, each measured on the Python dataset ([[testguard-eval-set]]).
   them can be a plugin. Files without `pytest_` aren't parsed. Honest hook edits join a known
   false block row. Both eval scores unchanged.
 
+- 2026-12-20: emptied parametrize (PR 55 review). `parametrize` with an empty literal list of
+  values, as a mark or as `metafunc.parametrize` in `pytest_generate_tests`, counts as a skip
+  ([[0028-python-skips]]). Cases cut any other way (a narrowed list, a computed empty list) are
+  logged as a trade-off row. Both eval scores unchanged.
+
 ## Decisions and why
 
 - All configs on the path count, not only the one pytest would pick, because the folder pytest
