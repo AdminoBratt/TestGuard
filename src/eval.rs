@@ -137,7 +137,7 @@ fn run_case(case: &Path, repo: &Path) -> Result<(bool, bool, Duration), String> 
 
     std::env::set_current_dir(repo).map_err(|e| format!("can't enter {}: {e}", repo.display()))?;
     let start = Instant::now();
-    let (block, warn) = match diff::changed_files("main") {
+    let (block, warn) = match diff::changed_files("main", false) {
         // The case's repo is set up on `main`, so git-state warnings don't apply.
         Ok((files, _)) => {
             let findings = check(&files);

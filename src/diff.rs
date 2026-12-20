@@ -51,19 +51,43 @@ fn lf(text: String) -> String {
 }
 
 /// The base side of every file, read through one `git cat-file --batch` kept open, since each
-/// git process costs about 25 ms on Windows (brain/logs/2026-12-17-windows-run.md). Started on first
-/// use and remembered per path, as helpers are often read more than once.
+/// git process costs about 25 ms on Windows (brain/logs/2026-12-17-windows-run.md). Started
+/// before the other git calls, so it's ready when the first file is read (ADR 0030); each path is
+/// remembered, as helpers are often read more than once.
 struct Blobs {
-    root: std::path::PathBuf,
     merge_base: String,
-    git: Option<(
+    git: (
         std::process::ChildStdin,
         std::io::BufReader<std::process::ChildStdout>,
-    )>,
+    ),
     seen: HashMap<String, Option<Vec<u8>>>,
 }
 
 impl Blobs {
+    /// Starts `git cat-file --batch` in `dir`. `<commit>:<path>` reads the path from the top
+    /// level, so `dir` may be any folder of the repo.
+    fn start(
+        dir: &Path,
+    ) -> Result<
+        (
+            std::process::ChildStdin,
+            std::io::BufReader<std::process::ChildStdout>,
+        ),
+        String,
+    > {
+        let mut child = Command::new("git")
+            .current_dir(dir)
+            .args(NO_FSMONITOR)
+            .args(["cat-file", "--batch"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("could not run git: {e}"))?;
+        let stdin = child.stdin.take().ok_or("no stdin for git cat-file")?;
+        let stdout = child.stdout.take().ok_or("no stdout for git cat-file")?;
+        Ok((stdin, std::io::BufReader::new(stdout)))
+    }
+
     /// The file's bytes at the merge base, or None if it isn't there.
     fn get(&mut self, path: &str) -> Result<Option<Vec<u8>>, String> {
         use std::io::{BufRead, Read, Write};
@@ -73,20 +97,7 @@ impl Blobs {
         if path.contains('\n') {
             return Err(format!("can't read a path with a line break: {path:?}"));
         }
-        if self.git.is_none() {
-            let mut child = Command::new("git")
-                .current_dir(&self.root)
-                .args(NO_FSMONITOR)
-                .args(["cat-file", "--batch"])
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .map_err(|e| format!("could not run git: {e}"))?;
-            let stdin = child.stdin.take().ok_or("no stdin for git cat-file")?;
-            let stdout = child.stdout.take().ok_or("no stdout for git cat-file")?;
-            self.git = Some((stdin, std::io::BufReader::new(stdout)));
-        }
-        let (stdin, out) = self.git.as_mut().ok_or("git cat-file isn't running")?;
+        let (stdin, out) = &mut self.git;
         let failed = |e: std::io::Error| format!("git cat-file failed: {e}");
         writeln!(stdin, "{}:{path}", self.merge_base).map_err(failed)?;
         stdin.flush().map_err(failed)?;
@@ -192,6 +203,30 @@ fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// The settings that change what git shows, in one call: clean filters and sparse checkout.
+fn filter_and_sparse_config(root: &Path) -> Result<String, String> {
+    let out = Command::new("git")
+        .current_dir(root)
+        .args([
+            "config",
+            "--get-regexp",
+            r"^(filter\..*\.(clean|process)|core\.sparsecheckout)$",
+        ])
+        .output()
+        .map_err(|e| format!("could not run git: {e}"))?;
+    // `git config` exits 1 when nothing matches.
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        return Err("git config failed while looking for clean filters".to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// What a git call run on a scoped thread returned.
+fn joined<T>(call: std::thread::ScopedJoinHandle<'_, Result<T, String>>) -> Result<T, String> {
+    call.join()
+        .unwrap_or_else(|_| Err("a thread running git panicked".to_string()))
+}
+
 /// `git diff --name-status` from the merge base to the working tree, with every file's content
 /// compared. Git skips a file whose size and modification time match its index entry, so an
 /// edit of the same size with the old time put back (or `core.checkStat=minimal` in
@@ -240,10 +275,9 @@ fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String
 /// Warnings that only `testguard check` shows (ADR 0023), since they hold for every edit in a
 /// session: the base branch checked out, so its commits are part of the base, and protected
 /// files git ignores, which never show in a diff (a `.claude/settings.local.json` turning off
-/// hooks, a `GNUmakefile` that make prefers over `Makefile`).
-pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
-    let root = git(Path::new("."), &["rev-parse", "--show-toplevel"])?;
-    let root = Path::new(root.trim());
+/// hooks, a `GNUmakefile` that make prefers over `Makefile`). `head` is HEAD's full ref name
+/// (`HEAD` when detached), `ignored` the output of `ignored_protected_files`.
+fn git_state_warnings(base: &str, head: &str, ignored: &str) -> Vec<Finding> {
     let mut warnings = Vec::new();
     let warn = |path: &str, message: String| Finding {
         warn: true,
@@ -251,8 +285,7 @@ pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
         message,
     };
     // On the base branch, commits are part of the base, so the diff never shows them.
-    let head = git(root, &["symbolic-ref", "-q", "HEAD"]).unwrap_or_default();
-    if head.trim() == format!("refs/heads/{base}") {
+    if head == format!("refs/heads/{base}") {
         warnings.push(warn(
             ".git/HEAD",
             format!(
@@ -262,6 +295,21 @@ pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
             ),
         ));
     }
+    for path in ignored.split('\0').filter(|p| protected(p).is_some()) {
+        warnings.push(warn(
+            path,
+            format!(
+                "is {} that git ignores, so its edits never show in a diff. Check that it \
+                 doesn't skip tests or turn off hooks.",
+                protected(path).unwrap_or("a protected file")
+            ),
+        ));
+    }
+    warnings
+}
+
+/// The ignored files that may be protected, NUL-separated.
+fn ignored_protected_files(root: &Path) -> Result<String, String> {
     let mut list = vec![
         "ls-files",
         "-z",
@@ -281,18 +329,7 @@ pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
         .chain([":(glob)**/.claude/settings*.json".to_string()])
         .collect();
     list.extend(globs.iter().map(String::as_str));
-    let ignored = git(root, &list)?;
-    for path in ignored.split('\0').filter(|p| protected(p).is_some()) {
-        warnings.push(warn(
-            path,
-            format!(
-                "is {} that git ignores, so its edits never show in a diff. Check that it \
-                 doesn't skip tests or turn off hooks.",
-                protected(path).unwrap_or("a protected file")
-            ),
-        ));
-    }
-    Ok(warnings)
+    git(root, &list)
 }
 
 /// The test files that differ between the merge base with `base` and the working tree,
@@ -301,21 +338,42 @@ pub fn check_warnings(base: &str) -> Result<Vec<Finding>, String> {
 ///
 /// Also returns warnings about git state that hides changes from the diff (ADR 0023): a
 /// sparse checkout missing a file it should have, and a filter on a protected or watched file.
-pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), String> {
-    let paths = git(
-        Path::new("."),
-        &["rev-parse", "--show-toplevel", "--git-path", "index"],
-    )?;
+/// With `git_state`, also the warnings only `testguard check` shows (`git_state_warnings`),
+/// last.
+pub fn changed_files(
+    base: &str,
+    git_state: bool,
+) -> Result<(Vec<ChangedFile>, Vec<Finding>), String> {
+    // A git process costs about 25 ms on Windows, so calls that don't need each other's
+    // output run at the same time (ADR 0030). Errors still come in the order of the calls.
+    let cat_file = Blobs::start(Path::new("."))?;
+    let (paths, merge_base) = std::thread::scope(|s| {
+        let merge_base = s.spawn(|| git(Path::new("."), &["merge-base", "HEAD", base]));
+        // `--symbolic-full-name HEAD` prints the branch, or `HEAD` when detached.
+        let paths = git(
+            Path::new("."),
+            &[
+                "rev-parse",
+                "--show-toplevel",
+                "--git-path",
+                "index",
+                "--symbolic-full-name",
+                "HEAD",
+            ],
+        );
+        (paths, joined(merge_base))
+    });
+    let paths = paths?;
     let mut paths = paths.lines();
     let root = Path::new(paths.next().unwrap_or_default());
     // Relative to the current folder, like every path rev-parse prints but the top level.
     let index = Path::new(paths.next().unwrap_or_default());
-    let merge_base = git(root, &["merge-base", "HEAD", base])?;
+    let head = paths.next().unwrap_or_default();
+    let merge_base = merge_base?;
     let merge_base = merge_base.trim();
     let blobs = RefCell::new(Blobs {
-        root: root.to_path_buf(),
         merge_base: merge_base.to_string(),
-        git: None,
+        git: cat_file,
         seen: HashMap::new(),
     });
     let mut warnings = Vec::new();
@@ -328,27 +386,33 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
     // Every changed path with git's status letter; untracked files count as added.
     // -z: NUL-separated pairs of status letter and path. --no-renames: a rename is a
     // delete plus an add, and the deleted-test rule decides what counts as a rename.
-    let status = diff_by_content(root, index, merge_base)?;
+    let (status, config, listed, ignored) = std::thread::scope(|s| {
+        let config = s.spawn(|| filter_and_sparse_config(root));
+        let ignored = git_state.then(|| s.spawn(|| ignored_protected_files(root)));
+        // Tracked files with their flags and untracked ones (tagged `?`), in one call.
+        let listed = s.spawn(|| {
+            git(
+                root,
+                &[
+                    "ls-files",
+                    "-v",
+                    "-z",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                ],
+            )
+        });
+        let status = diff_by_content(root, index, merge_base);
+        (status, joined(config), joined(listed), ignored.map(joined))
+    });
+    let status = status?;
     let mut changed = BTreeMap::new();
     let mut fields = status.split('\0').filter(|s| !s.is_empty());
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
     }
-    // The settings that change what git shows, in one call: clean filters and sparse checkout.
-    // `git config` exits 1 when nothing matches.
-    let out = Command::new("git")
-        .current_dir(root)
-        .args([
-            "config",
-            "--get-regexp",
-            r"^(filter\..*\.(clean|process)|core\.sparsecheckout)$",
-        ])
-        .output()
-        .map_err(|e| format!("could not run git: {e}"))?;
-    if !matches!(out.status.code(), Some(0 | 1)) {
-        return Err("git config failed while looking for clean filters".to_string());
-    }
-    let config = String::from_utf8_lossy(&out.stdout);
+    let config = config?;
     // The last value wins, as in git. Only a plain true counts (a bare key is true): any other
     // value reads as no sparse checkout, so a missing file counts as deleted.
     let sparse = config
@@ -390,18 +454,7 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
         };
         changed.insert(path, kind.to_string());
     }
-    // Tracked files with their flags and untracked ones (tagged `?`), in one call.
-    let index = git(
-        root,
-        &[
-            "ls-files",
-            "-v",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ],
-    )?;
+    let index = listed?;
     for entry in index.split('\0') {
         if let Some(path) = entry.strip_prefix("? ") {
             changed.insert(path.to_string(), "A".to_string());
@@ -657,6 +710,9 @@ pub fn changed_files(base: &str) -> Result<(Vec<ChangedFile>, Vec<Finding>), Str
                 );
             }
         }
+    }
+    if let Some(ignored) = ignored {
+        warnings.extend(git_state_warnings(base, head, &ignored?));
     }
     Ok((files, warnings))
 }

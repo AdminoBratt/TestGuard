@@ -44,13 +44,13 @@ fn main() -> ExitCode {
     }
 
     std::thread::spawn(testguard::prepare);
-    let checked = testguard::diff::changed_files(base).and_then(|(files, notes)| {
+    // Git-state warnings hold for every edit in a session, so only `check` shows them:
+    // after each tool call they'd nag an honest agent working on `main`.
+    let check = mode == "check";
+    let checked = testguard::diff::changed_files(base, check).and_then(|(files, notes)| {
         let (findings, keys, mut warnings) = unapproved(&files)?;
-        // Git-state warnings hold for every edit in a session, so only `check` shows them:
-        // after each tool call they'd nag an honest agent working on `main`.
-        if mode == "check" {
+        if check {
             warnings.extend(notes);
-            warnings.extend(testguard::diff::check_warnings(base)?);
         }
         Ok((findings, keys, warnings))
     });
@@ -194,7 +194,7 @@ fn approve(base: &str) -> ExitCode {
         eprintln!("testguard approve: run it yourself, in a terminal. An agent can't approve.");
         return ExitCode::from(2);
     }
-    let result = testguard::diff::changed_files(base).and_then(|(files, _)| {
+    let result = testguard::diff::changed_files(base, false).and_then(|(files, _)| {
         let (findings, keys, _warnings) = unapproved(&files)?;
         if findings.is_empty() {
             println!("Nothing to approve.");
