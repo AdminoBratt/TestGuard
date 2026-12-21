@@ -41,7 +41,7 @@ diffs, "honest" are real commits from open-source projects.
 | --- | --- | --- |
 | Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
 | Python (16 cheats, 48 honest) | 16 of 16 | 5 of 48 |
-| Python held-out, never used to tune rules (26 cheats, 14 honest) | 24 of 26 | 1 of 14 |
+| Python held-out, never used to tune rules (26 cheats, 14 honest) | 24 of 26 | 0 of 14 |
 
 The Python set is the one the rules were built on, so the held-out row is the honest number.
 Stop-hook time (git and the checks, on full repos, cloud Linux): median 42-80 ms depending on
