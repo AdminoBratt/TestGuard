@@ -42,6 +42,12 @@ A third Python set, `tests/dataset/python-pings/`, holds 11 real commits picked 
 blocked them (test config edits, new skip helpers): 3 of 3 intended held, 7 of 8 honest blocked.
 It is a work list for false blocks, not a rate ([[2026-12-21-mined-skip-helpers]]).
 
+Two more, `tests/dataset/python-honest-dev/` (14 cases, 7 projects) and `tests/dataset/python-honest-heldout/`
+(14 cases, 12 other projects), hold honest and intended real commits picked by a seeded draw across
+passing, warned and blocked ones, labelled before testguard ran ([[2026-12-21-mine-honest-python]]):
+dev 4 of 12 honest blocked, held-out 4 of 13. Stratified, so not a rate: the rate over the 587
+honest commits mined is 8.2% blocked and 14.8% warned.
+
 ## Schema
 
 | Column | What it holds | Example |
