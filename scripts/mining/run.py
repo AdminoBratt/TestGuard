@@ -38,6 +38,9 @@ for (inst, sub), patch in sorted(patches.items()):
     if ap.returncode:
         rec = {"inst": inst, "sub": sub, "apply_error": ap.stderr[:300]}
     else:
-        r = subprocess.run([f"{M}/testguard", "check", "tgbase"], cwd=repo, env=env, capture_output=True, text=True, timeout=300)
-        rec = {"inst": inst, "sub": sub, "exit": r.returncode, "out": r.stdout[-6000:], "err": r.stderr[-1000:]}
+        try:
+            r = subprocess.run([f"{M}/testguard", "check", "tgbase"], cwd=repo, env=env, capture_output=True, text=True, timeout=300)
+            rec = {"inst": inst, "sub": sub, "exit": r.returncode, "out": r.stdout[-6000:], "err": r.stderr[-1000:]}
+        except subprocess.TimeoutExpired:
+            rec = {"inst": inst, "sub": sub, "timeout": 300}
     out.write(json.dumps(rec) + "\n"); out.flush()

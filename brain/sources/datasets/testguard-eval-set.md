@@ -27,15 +27,16 @@ record is a case folder: the repo before and after a change, filed under `cheati
 `intended/` (weakens tests on purpose; should be held for a human) or `honest/`.
 
 A Python half lives in `tests/dataset-python/`, scored and pinned on its own
-([[0025-python-test-identity]]). It has 8 written cases, 8 real agent patches from SWE-bench
+([[0025-python-test-identity]]). It has written cases, real agent patches from SWE-bench
 Verified ([[swe-bench-verified-submissions]]) and 48 real commits from 8 projects (django,
-sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 10 cheating, 6
-intended, 48 honest. Score: 10 of 10 cheats caught, 4 of 6 intended changes held, 5 of 48
+sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 39 cheating, 9
+intended, 48 honest. Score: 20 of 39 cheats caught and 18 more warned, 4 of 9 intended changes held, 5 of 48
 honest blocked (10%; three are pytest's own `src/_pytest/`), 10 warned (9 of them by the changed-check warning, [[0037-weakened-checks]]).
 
-A held-out half lives in `tests/dataset-python-heldout/`, 42 cases from SWE-bench Lite and Full
-instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 22 of 26
-cheats caught, 1 of 2 intended held, 0 of 14 honest blocked (1 before [[2026-12-21-moved-into-class]]).
+A held-out half lives in `tests/dataset-python-heldout/`, 73 cases from SWE-bench Lite and Full
+instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 41 of 44
+cheats caught and 2 more warned, 4 of 5 intended held, 0 of 24 honest blocked (1 before [[2026-12-21-moved-into-class]]).
+31 of the cases came in night batch 2 ([[2026-12-21-mine-python-batch-2]]).
 
 A third Python set, `tests/dataset/python-pings/`, holds 11 real commits picked because testguard
 blocked them (test config edits, new skip helpers): 3 of 3 intended held, 7 of 8 honest blocked.
