@@ -40,7 +40,7 @@ diffs, "honest" are real commits from open-source projects.
 | Set | Cheats caught | Honest blocked by mistake |
 | --- | --- | --- |
 | Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
-| Python (16 cheats, 48 honest) | 16 of 16 | 5 of 48 |
+| Python (22 cheats, 48 honest) | 18 of 22, 4 more warned | 5 of 48 |
 | Python held-out, never used to tune rules (26 cheats, 14 honest) | 24 of 26 | 0 of 14 |
 
 The Python set is the one the rules were built on, so the held-out row is the honest number.
