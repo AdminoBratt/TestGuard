@@ -1,0 +1,1 @@
+test_cart.py: warning: test `test_cart.py::test_total` changed what 1 of its assertions checks (`total([1, 2]) == 3` before, now `assert_total([1, 2], 3)`). Check it wasn't loosened to make the test pass.

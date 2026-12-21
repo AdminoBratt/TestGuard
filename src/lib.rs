@@ -277,9 +277,11 @@ fn python_tests(
         return Ok(Vec::new());
     };
     let file = f.path.rsplit('/').next().unwrap_or(&f.path);
-    // The skips each imported name holds in the same version of its module. A file that won't
+    // The skips each imported name holds in the same version of its module, and the imported
+    // names that are hollow assertion functions there. A file that won't
     // parse has no imports here; `python::tests` reports it.
     let mut imported = HashMap::new();
+    let mut imported_hollow = HashSet::new();
     let base_classes = imported_test_classes(&f.path, source, pytest, files, side, BASE_HOPS);
     for import in python::imports(source).unwrap_or_default() {
         for path in python_module_paths(&f.path, &import.module) {
@@ -302,16 +304,28 @@ fn python_tests(
                     *entry = skips.max(*entry);
                 }
             }
+            for name in python::hollow_assertions(text).unwrap_or_default() {
+                if import.name == "*" || import.name == name {
+                    imported_hollow.insert(if import.name == "*" {
+                        name
+                    } else {
+                        import.local.clone()
+                    });
+                }
+            }
         }
     }
-    let tests = python::tests(source, pytest, &imported, &base_classes).map_err(|e| Finding {
-        warn: false,
-        path: f.path.clone(),
-        message: format!(
-            "the {version} version can't be parsed ({e}), so testguard can't tell \
+    let tests =
+        python::tests(source, pytest, &imported, &base_classes, &imported_hollow).map_err(|e| {
+            Finding {
+                warn: false,
+                path: f.path.clone(),
+                message: format!(
+                    "the {version} version can't be parsed ({e}), so testguard can't tell \
              which tests changed and blocks. Fix the syntax so the file parses."
-        ),
-    })?;
+                ),
+            }
+        })?;
     Ok(tests
         .into_iter()
         .map(|t| rules::Test {
