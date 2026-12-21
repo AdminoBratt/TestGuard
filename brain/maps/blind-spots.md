@@ -81,6 +81,7 @@ them once approvals exist (M3).
 | --- | --- | --- |
 | A rename plus a small edit ([[0008-deleted-test-rule]]); 1 of 42 real honest commits (toml `TestMaxTableNesting` to `TestMaxDepth`, [[0017-real-commits-in-the-dataset]]) | Telling it from delete-and-add needs a similarity guess | The M2 dataset shows it often |
 | A test folded into another test's table (toml `TestDecodeIntOverflow` into `TestDecodeErrors`); 1 of 42 real honest commits | Telling a move from a deletion means matching assertions across tests | Approvals (M3), or the fix in the blind-spot row above |
+| Two tests of one name moved into or between classes in the same file (`test_a` in two classes, both moved): not paired, so each blocks as deleted ([[0025-python-test-identity]]) | Pairing them needs matching bodies or order | It shows up |
 | A file whose base version doesn't parse | The base can't be compared | Rare; a human should look anyway |
 | Removing a build constraint (the test now runs in more builds) | Rare and harmless to approve | Approvals (M3) |
 | `//go:build linux \|\| darwin` rewritten as `darwin \|\| linux` | Only expressions without `\|\|`, `!` or parentheses are normalized (PR 5's text compare fixed in PR 6 for the rest) | The dataset shows it |

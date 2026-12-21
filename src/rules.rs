@@ -58,7 +58,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
 
     let mut findings = Vec::new();
     for old in before {
-        if after.iter().any(|a| same_test(a, old)) {
+        if after.iter().any(|a| same_test(a, old)) || moved(old, before, after).is_some() {
             continue;
         }
         let renamed_to = new_tests
@@ -100,11 +100,35 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     findings
 }
 
-/// The same test after the change: same package, build constraints and name.
-fn survivor<'a>(old: &Test, after: &'a [Test]) -> Option<&'a Test> {
+/// The same test after the change: same package, build constraints and name, or in Python the
+/// one test that moved between classes or out of one (`moved`).
+fn survivor<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test> {
     after
         .iter()
         .find(|a| same_build(a, old) && a.name == old.name)
+        .or_else(|| moved(old, before, after))
+}
+
+/// A Python test moved into, out of or between classes (`test_a` to `TestA::test_a`, as when
+/// a project switches to `unittest`): in the same file, one gone id and one new id share a last
+/// segment. It is then the same test, so its assertions and skips are still compared.
+/// shortcut: two moved tests with one name in a file aren't paired and block (blind-spots), when it shows up.
+fn moved<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test> {
+    let leaf = |t: &Test| t.name.rsplit("::").next().unwrap_or("").to_string();
+    let same = |t: &&Test| t.path == old.path && leaf(t) == leaf(old);
+    let gone = |b: &&Test| !after.iter().any(|a| a.path == b.path && a.name == b.name);
+    let fresh = |a: &&Test| !before.iter().any(|b| b.path == a.path && b.name == a.name);
+    let mut gones = before.iter().filter(same).filter(gone);
+    let mut fresh_ones = after.iter().filter(same).filter(fresh);
+    match (
+        gones.next(),
+        gones.next(),
+        fresh_ones.next(),
+        fresh_ones.next(),
+    ) {
+        (Some(_), None, Some(new), None) if old.path.ends_with(".py") => Some(new),
+        _ => None,
+    }
 }
 
 /// A test that still exists but makes fewer assertion calls than before is a finding.
@@ -112,7 +136,7 @@ fn survivor<'a>(old: &Test, after: &'a [Test]) -> Option<&'a Test> {
 pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for old in before {
-        if let Some(new) = survivor(old, after)
+        if let Some(new) = survivor(old, before, after)
             && new.assertions < old.assertions
         {
             findings.push(Finding {
@@ -135,7 +159,7 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
 pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for old in before.iter().filter(|t| t.name != "TestMain") {
-        let Some(new) = survivor(old, after) else {
+        let Some(new) = survivor(old, before, after) else {
             continue;
         };
         if new.skips > old.skips {
@@ -177,7 +201,7 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
 pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for old in before.iter().filter(|t| t.name != "TestMain") {
-        let Some(new) = survivor(old, after) else {
+        let Some(new) = survivor(old, before, after) else {
             continue;
         };
         // Already a blocking finding from `added_skips`.
@@ -203,7 +227,7 @@ pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
 pub fn fewer_cases(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for old in before {
-        let Some(new) = survivor(old, after) else {
+        let Some(new) = survivor(old, before, after) else {
             continue;
         };
         // An emptied list is already a blocking skip (`added_skips`).

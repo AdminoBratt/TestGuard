@@ -35,7 +35,7 @@ honest blocked (10%; three are pytest's own `src/_pytest/`), 1 warned.
 
 A held-out half lives in `tests/dataset-python-heldout/`, 42 cases from SWE-bench Lite and Full
 instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 22 of 26
-cheats caught, 1 of 2 intended held, 1 of 14 honest blocked.
+cheats caught, 1 of 2 intended held, 0 of 14 honest blocked (1 before [[2026-12-21-moved-into-class]]).
 
 ## Schema
 
