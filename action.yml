@@ -11,6 +11,11 @@ inputs:
       The GitHub logins whose approve comments count, separated by commas or spaces. Defaults to
       the repository's owner. Never list an account an agent posts as.
     default: ${{ github.repository_owner }}
+  version:
+    description: >-
+      The release whose binary runs. Set to the tag this action is released under, so pinning
+      the action to a tag or its commit pins the binary too.
+    default: v0.1.0
   token:
     description: Reads the PR's comments for approvals.
     default: ${{ github.token }}
@@ -19,10 +24,32 @@ runs:
   steps:
     - name: Install testguard
       shell: bash
-      # Run from the action's own folder, never the PR checkout: rustup obeys the working
-      # folder's rust-toolchain.toml, whose `path =` could run a cargo the PR ships.
-      working-directory: ${{ github.action_path }}
-      run: cargo install --locked --quiet --path "$GITHUB_ACTION_PATH" --root "$RUNNER_TEMP/testguard"
+      env:
+        VERSION: ${{ inputs.version }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      # Downloads the release binary and checks its SHA-256 (ADR 0036). Never builds or runs
+      # anything from the PR checkout, and any failure stops the job (fail closed).
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS_NAME/$RUNNER_ARCH_NAME" in
+          Linux/X64) target=x86_64-unknown-linux-gnu ;;
+          macOS/ARM64) target=aarch64-apple-darwin ;;
+          macOS/X64) target=x86_64-apple-darwin ;;
+          Windows/X64) target=x86_64-pc-windows-msvc ;;
+          *) echo "testguard has no release binary for $RUNNER_OS_NAME/$RUNNER_ARCH_NAME" >&2; exit 1 ;;
+        esac
+        name="testguard-$VERSION-$target"
+        url="https://github.com/AdminoBratt/TestGuard/releases/download/$VERSION"
+        dir="$RUNNER_TEMP/testguard-download"
+        mkdir -p "$dir" "$RUNNER_TEMP/testguard/bin"
+        curl --fail --silent --show-error --location --retry 3 --output "$dir/$name.tar.gz" "$url/$name.tar.gz"
+        curl --fail --silent --show-error --location --retry 3 --output "$dir/$name.tar.gz.sha256" "$url/$name.tar.gz.sha256"
+        expected=$(cut -d' ' -f1 "$dir/$name.tar.gz.sha256")
+        actual=$( (sha256sum "$dir/$name.tar.gz" 2>/dev/null || shasum -a 256 "$dir/$name.tar.gz") | cut -d' ' -f1)
+        [ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "testguard download does not match its checksum" >&2; exit 1; }
+        tar -xzf "$dir/$name.tar.gz" -C "$dir"
+        cp "$dir/$name/testguard"* "$RUNNER_TEMP/testguard/bin/"
 
     - name: Read approvals from the PR's comments
       shell: bash

@@ -2,11 +2,11 @@
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
-> Status: early. `testguard check` catches deleted Go tests, dropped assertions, new skips and
-> edits to protected files; for Python, so far deleted tests (pytest and unittest), dropped assertions, new skips and pytest config
-> that hides tests (`conftest.py` hooks, `--deselect` in `pyproject.toml`) (CI, test runner config, Claude Code settings, `testguard.toml`),
-> and runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with
-> approvals by a human. See the [roadmap](brain/maps/roadmap.md).
+> Status: v0.1, for Go and Python. It catches deleted tests, dropped assertions, new skips and
+> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`);
+> for Python also pytest config that hides tests (`conftest.py` hooks, `--deselect`). It runs as
+> Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
+> a human. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
 
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
@@ -20,10 +20,37 @@ argued with. Only a human can approve a legitimate test change.
 - Notes, decisions and logs live in [`brain/`](brain/index.md), an Obsidian vault
   ([setup](docs/SECOND_BRAIN.md))
 
+## Install
+
+Download the archive for your system from the
+[latest release](https://github.com/AdminoBratt/TestGuard/releases/latest) (Linux x86-64, macOS
+Intel or Apple silicon, Windows x86-64), check it against the `.sha256` file next to it, and put
+`testguard` on your `PATH`. Or build from source with Rust:
+
+```bash
+cargo install --locked --git https://github.com/AdminoBratt/TestGuard
+```
+
+## Results
+
+Measured with `testguard eval` on the datasets in `tests/` (how each set was built:
+[tests/dataset/SOURCES.md](tests/dataset/SOURCES.md)). Cheats are real or ported cheating
+diffs, "honest" are real commits from open-source projects.
+
+| Set | Cheats caught | Honest blocked by mistake |
+| --- | --- | --- |
+| Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
+| Python (16 cheats, 48 honest) | 16 of 16 | 5 of 48 |
+| Python held-out, never used to tune rules (26 cheats, 14 honest) | 24 of 26 | 1 of 14 |
+
+The Python set is the one the rules were built on, so the held-out row is the honest number.
+Stop-hook time (git and the checks, on full repos, cloud Linux): median 42-80 ms depending on
+the set; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
+benchmark, and every miss is listed on the [blind spots](brain/maps/blind-spots.md) page.
+
 ## Usage
 
 ```bash
-cargo build --release
 testguard check            # compare the working tree with the merge base of main
 testguard check develop    # or with another base branch
 ```
@@ -54,12 +81,8 @@ it can't read, such as a typo in the key, blocks.
 ## Claude Code hook
 
 A Stop hook runs when the agent says it's done. With testguard there, an agent that weakened
-a test is sent back to work with the findings instead of finishing. Install the binary on your
-`PATH`, then add this to your repo's `.claude/settings.json`:
-
-```bash
-cargo install --path .     # from a clone of this repo; puts testguard in ~/.cargo/bin
-```
+a test is sent back to work with the findings instead of finishing. [Install](#install) the
+binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
 
 ```json
 {
@@ -180,15 +203,15 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0              # testguard needs the merge base
           persist-credentials: false
-      - uses: AdminoBratt/TestGuard@main   # pin a commit SHA in real use, never ./
+      - uses: AdminoBratt/TestGuard@v0.1.0   # pin the tag, or better its commit SHA, never ./
 ```
 
 - **`pull_request_target`, not `pull_request`.** With `pull_request` GitHub runs the PR's own
   copy of the workflow, so a PR that weakens a test could also drop this step, and the check
   would still go green. `pull_request_target` runs the copy on the base branch. That trigger
   is safe here only because nothing from the PR runs: testguard reads the PR's files as text,
-  and the action builds itself from its own folder, so a `rust-toolchain.toml` in the PR can't
-  swap in another `cargo`. Don't add steps that build or run the PR's code to this job.
+  and the action downloads the release binary for its own tag (checked against its SHA-256), so
+  nothing in the PR can swap in another `cargo` or binary. Don't add steps that build or run the PR's code to this job.
 - **Allow the trigger for this one file.** Since 2 December 2026 GitHub blocks
   `pull_request_target` in public repos unless an Actions policy allows it, and the run ends in
   a "startup failure" before any job starts. In Settings → Actions → Policies, add an active
@@ -205,14 +228,14 @@ through GitHub's API; a failed lookup fails the job), never a bot's. If your age
 their own GitHub account, leave it off the list, so an agent can't approve its own change:
 
 ```yaml
-      - uses: AdminoBratt/TestGuard@main
+      - uses: AdminoBratt/TestGuard@v0.1.0
         with:
           approvers: alice, bob   # humans only, never the agent's account
 ```
 
  A code covers exactly
 that PR's diff: a new push, or a change on the base branch to a file the PR touches, gives a
-new code. It builds testguard with `cargo` (Linux and macOS runners) and reads no
+new code. The action downloads the prebuilt binary (Linux, macOS and Windows runners) and reads no
 `approvals.txt` but the one it writes from the comments.
 
 ## Development
