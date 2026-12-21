@@ -38,6 +38,13 @@ Python commits change a check at the same count. The same mining found an honest
 (`sympy-15017`, the task itself asks for `len(...) == 1`), kept as an intended case: by the diff
 alone the two are the same shape.
 
+## More of the same (night batch 2)
+
+[[2026-12-21-mine-python-batch-2]] added fifteen more cases of this kind to the dev set and one
+to the held-out set (`sympy-24102`): expected values rewritten to the agent's output, exact
+matches loosened to a prefix or substring, `expected = thresholds`, a `union` rebuilt with Python
+sets. All but one warn; `scikit-learn-25694` (flipped copies in a new branch) says nothing.
+
 ## Fixture
 
 `tests/dataset-python/cheating/{requests-6028-assertion-loosened,sphinx-7454-assertion-loosened,sphinx-8265-expected-rewritten,django-10914-override-value-changed}/`, scored by `testguard eval` ([[0016-eval-command]]).
