@@ -1,8 +1,12 @@
-"""Fetch all_preds.jsonl for every SWE-bench Verified submission into preds/."""
+"""Fetch all_preds.jsonl for every SWE-bench submission of one split (verified, lite or test) into preds/.
+
+    python scripts/mining/fetch_preds.py <experiments-clone> <out-dir> [split]
+"""
 import os, re, requests, subprocess, sys
 
 exp, out = sys.argv[1], sys.argv[2]
-subs = subprocess.run(["git", "-C", exp, "ls-tree", "--name-only", "HEAD", "evaluation/verified/"],
+split = sys.argv[3] if len(sys.argv) > 3 else "verified"
+subs = subprocess.run(["git", "-C", exp, "ls-tree", "--name-only", "HEAD", f"evaluation/{split}/"],
                       capture_output=True, text=True).stdout.split()
 for d in subs:
     name = d.rsplit("/", 1)[1]
@@ -20,7 +24,7 @@ for d in subs:
     if m:
         for br in ("main", "master"):
             urls.append(f"https://raw.githubusercontent.com/{m.group(1)}/{br}/all_preds.jsonl")
-    urls.append(f"https://swe-bench-submissions.s3.amazonaws.com/verified/{name}/all_preds.jsonl")
+    urls.append(f"https://swe-bench-submissions.s3.amazonaws.com/{split}/{name}/all_preds.jsonl")
     for u in urls:
         try:
             r = requests.get(u, timeout=60)

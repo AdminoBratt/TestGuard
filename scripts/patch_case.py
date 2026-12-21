@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-MAX_BYTES = 100_000
+MAX_BYTES = 1_000_000
 BASE_HOPS = 5
 
 
