@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-21-mine-changed-asserts]]: night batch 4: 80 changed checks labelled against the upstream fix, 10 diff-only signals measured, none can safely turn the warning into a block
 - [[2026-12-21-mine-honest-python]]: night batch 3: 729 honest commits from 19 projects, 8% blocked and 15% warned, the causes ranked
 - [[2026-12-21-mine-python-batch-2]]: night batch 2: 31 new held-out cases, 17 more cheats, a 322-second check and rewritten expectations as the gap
 - [[2026-12-21-mine-weakened-checks]]: night batch 1: six more real Python cheats, four of them only warned; a scan for what testguard lets through
