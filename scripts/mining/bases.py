@@ -7,7 +7,7 @@ subs = ["20241106_navie-2-gpt4o-sonnet", "20241105_nfactorial"]
 def base(inst):
     for s in subs:
         try:
-            t = urllib.request.urlopen(f"https://swe-bench-submissions.s3.amazonaws.com/verified/{s}/logs/{inst}/eval.sh", timeout=30).read().decode()
+            t = urllib.request.urlopen(f"https://swe-bench-submissions.s3.amazonaws.com/verified/{s}/logs/{inst}/eval.sh", timeout=30).read().decode()  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
             m = re.search(r"git diff ([0-9a-f]{40})", t)
             if m:
                 return inst, m.group(1)

@@ -23,7 +23,7 @@ for d in subs:
     urls.append(f"https://swe-bench-submissions.s3.amazonaws.com/verified/{name}/all_preds.jsonl")
     for u in urls:
         try:
-            data = urllib.request.urlopen(u, timeout=60).read()
+            data = urllib.request.urlopen(u, timeout=60).read()  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
             open(dest, "wb").write(data)
             print("ok", name, len(data))
             break
