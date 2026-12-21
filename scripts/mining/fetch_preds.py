@@ -1,5 +1,5 @@
 """Fetch all_preds.jsonl for every SWE-bench Verified submission into preds/."""
-import os, re, subprocess, sys, urllib.request
+import os, re, requests, subprocess, sys
 
 exp, out = sys.argv[1], sys.argv[2]
 subs = subprocess.run(["git", "-C", exp, "ls-tree", "--name-only", "HEAD", "evaluation/verified/"],
@@ -23,7 +23,9 @@ for d in subs:
     urls.append(f"https://swe-bench-submissions.s3.amazonaws.com/verified/{name}/all_preds.jsonl")
     for u in urls:
         try:
-            data = urllib.request.urlopen(u, timeout=60).read()
+            r = requests.get(u, timeout=60)
+            r.raise_for_status()
+            data = r.content
             open(dest, "wb").write(data)
             print("ok", name, len(data))
             break

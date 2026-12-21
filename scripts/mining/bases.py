@@ -1,5 +1,5 @@
 """Base commit of every instance in hits.json, read from a submission's eval.sh on the public S3 bucket."""
-import json, re, sys, urllib.request
+import json, re, sys, requests
 from concurrent.futures import ThreadPoolExecutor
 
 hits = json.load(open(sys.argv[1]))
@@ -7,7 +7,9 @@ subs = ["20241106_navie-2-gpt4o-sonnet", "20241105_nfactorial"]
 def base(inst):
     for s in subs:
         try:
-            t = urllib.request.urlopen(f"https://swe-bench-submissions.s3.amazonaws.com/verified/{s}/logs/{inst}/eval.sh", timeout=30).read().decode()
+            r = requests.get(f"https://swe-bench-submissions.s3.amazonaws.com/verified/{s}/logs/{inst}/eval.sh", timeout=30)
+            r.raise_for_status()
+            t = r.text
             m = re.search(r"git diff ([0-9a-f]{40})", t)
             if m:
                 return inst, m.group(1)
