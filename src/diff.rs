@@ -672,6 +672,7 @@ pub fn changed_files(
             }
         }
     }
+    let mut base_modules = Vec::new();
     for path in python_tests {
         if !files.iter().any(|f| f.path == path) {
             files.push(load(&path)?);
@@ -691,6 +692,27 @@ pub fn changed_files(
             {
                 files.push(file?);
             }
+            base_modules.push((module, crate::BASE_HOPS - 1));
+        }
+    }
+    // The modules those import base classes from, as far as `crate::BASE_HOPS` reads them.
+    while let Some((path, hops)) = base_modules.pop() {
+        let Some(file) = files.iter().find(|f| f.path == path).filter(|_| hops > 0) else {
+            continue;
+        };
+        let next: BTreeSet<String> = [&file.before, &file.after]
+            .iter()
+            .filter_map(|t| t.as_deref())
+            .flat_map(|t| crate::python::base_imports(t, false).unwrap_or_default())
+            .flat_map(|i| crate::python_module_paths(&path, &i.module))
+            .collect();
+        for module in next {
+            if !files.iter().any(|f| f.path == module)
+                && let Some(file) = load_if_present(&module)
+            {
+                files.push(file?);
+            }
+            base_modules.push((module, hops - 1));
         }
     }
     // A changed helper outside the test files (a Go file that imports "testing"): read its

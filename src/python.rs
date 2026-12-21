@@ -357,12 +357,38 @@ fn has_constructor(class: Node, source: &str) -> bool {
 }
 
 /// The names of the test classes a module defines (`collect_classes`), for the files that
-/// import them as base classes.
-pub fn test_class_names(source: &str, pytest: &Names) -> Result<HashSet<String>, String> {
+/// import them as base classes; `base_classes` are the test classes it imports in turn.
+pub fn test_class_names(
+    source: &str,
+    pytest: &Names,
+    base_classes: &HashSet<String>,
+) -> Result<HashSet<String>, String> {
     let tree = parse(source)?;
     let query = TESTS.as_ref().map_err(|e| e.clone())?;
     let found = matches(query, tree.root_node(), source);
-    Ok(collect_classes(&found, source, pytest, &HashSet::new()).1)
+    Ok(collect_classes(&found, source, pytest, base_classes).1)
+}
+
+/// The imports of a module that can make one of its classes a test class: a name used as a
+/// plain base (`class MigrateTests(MigrationTestBase)`), and `*` if `star`.
+pub fn base_imports(source: &str, star: bool) -> Result<Vec<Import>, String> {
+    let tree = parse(source)?;
+    let query = TESTS.as_ref().map_err(|e| e.clone())?;
+    let bases: HashSet<&str> = matches(query, tree.root_node(), source)
+        .iter()
+        .filter_map(|m| m.get("any_base"))
+        .map(|b| &source[b.byte_range()])
+        .collect();
+    Ok(imports(source)?
+        .into_iter()
+        .filter(|i| {
+            if i.name == "*" {
+                star
+            } else {
+                bases.contains(i.local.as_str())
+            }
+        })
+        .collect())
 }
 
 /// The tests in one Python test file: `test*` functions at module level or in test classes,

@@ -1,0 +1,1 @@
+tests/migrations/test_commands.py: test `test_commands.py::MigrateTests::test_migrate_initial_false` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.

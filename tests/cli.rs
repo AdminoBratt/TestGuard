@@ -146,6 +146,41 @@ fn check_follows_a_python_skip_helper_into_an_unchanged_test_file() {
 }
 
 #[test]
+fn check_follows_a_base_class_chain_through_unchanged_modules() {
+    // Django's shape: the test class's base is imported from a module whose own base is
+    // imported from a third, and only the third names `TestCase`.
+    let test = "from .test_base import MigrationTestBase\n\n\nclass MigrateTests(MigrationTestBase):\n    def test_a(self):\n        self.assertTrue(1)\n\n    def test_b(self):\n        self.assertTrue(1)\n";
+    let dir = repo(
+        "py-base-chain",
+        &[
+            (
+                "tests/migrations/base.py",
+                "from django.test import TransactionTestCase\n\n\nclass BaseTests(TransactionTestCase):\n    pass\n",
+            ),
+            (
+                "tests/migrations/test_base.py",
+                "from .base import BaseTests\n\n\nclass MigrationTestBase(BaseTests):\n    pass\n",
+            ),
+            ("tests/migrations/test_commands.py", test),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let after = test.split("\n\n    def test_b").next().unwrap();
+    fs::write(
+        dir.join("tests/migrations/test_commands.py"),
+        format!("{after}\n"),
+    )
+    .unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("test `test_commands.py::MigrateTests::test_b` was deleted")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_reads_helpers_from_unchanged_files_in_the_folder() {
     let helpers =
         "package pay\n\nimport \"testing\"\n\nfunc needsDB(t *testing.T) { t.Skip(\"no db\") }\n";
