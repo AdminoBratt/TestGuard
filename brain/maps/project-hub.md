@@ -24,6 +24,8 @@ project tied to my AI-security-lab work.
 
 ## Status
 
+**Weekly auto-mine** (from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run opens a PR of unlabelled candidates; Admino only checks labels the run marks unsure.
+
 **Current focus:** Python (M5), then the v0.1 release. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Next: fix the relative-import base-class gap, label the leftover SWE-bench Verified hits, mine AIDev on my home PC, the README demo GIF and numbers, then the release. M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.

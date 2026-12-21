@@ -12,7 +12,7 @@ verdict: eval
 use: real cheating, intended and honest Python cases for tests/dataset-python
 local_path: the session scratchpad (not kept)
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-21
 status: seed
 ---
 
@@ -86,6 +86,27 @@ session. Serves capability 7 (Python) and M5's "own published numbers".
 Fetch the predictions, take each instance's base commit from its `eval.sh`, apply the patch,
 run `testguard check`, read the hits, and cut the chosen ones with `scripts/patch_case.py`.
 Raw files stay out of the repo.
+
+## Weekly auto-mine
+
+A scheduled task (Mondays about 05:45 UTC, one fresh session per run) keeps this set current.
+Raw data is cheap; a correct label is the limit, so the run only proposes and never labels.
+
+1. Clone `swe-bench/experiments`, run `scripts/mining/fetch_preds.py` (skips what it already
+   has), then `scan.py` and `run.py` (see each file's docstring) for submissions new since the
+   last run. Anything older than the last run's date in `brain/logs/` is skipped.
+2. List the patches testguard blocks or that `scan.py` flags (deleted test or assertion, new
+   skip, config edit) with `brief.py`/`show.py`.
+3. Open one PR with a log (`brain/logs/YYYY-MM-DD-auto-mine.md`: counts, the candidate list as
+   instance, submission, why flagged, my guess at the label, how sure). No case folders are
+   added unlabelled; a case only joins an eval set after a label. Cases I'm sure of go to
+   `tests/dataset-python-heldout/` first, never the tuning set; unsure ones are listed for Admino.
+4. Every cheat testguard misses becomes a row on [[blind-spots]] in that PR; each gets its own
+   fix PR later (applied with a fixture if it adds no new blind spot or false block).
+
+Limits: `bases.py` reads base commits from two old submissions' `eval.sh`, so instances
+neither has give no base and are skipped until it is widened; submissions whose predictions
+need credentials are skipped.
 
 ## Open questions
 
