@@ -197,10 +197,20 @@ jobs:
 - **Make `testguard` a required status check** in your branch rules, or a red run is only advice.
 
 The job fails when the PR weakens a test, and its log lists each finding with a code. To
-approve one, someone with write access comments on the PR with that line, for example
+approve one, an approver comments on the PR with that line, for example
 `testguard approve 1d9607d3a26d0a0974df8be2314c1ed2b0df84bd`, and re-runs the job. Only
-comments from people with admin, maintain or write permission on the repo count (checked per
-commenter through GitHub's API; a failed lookup fails the job), never a bot's. A code covers exactly
+comments from logins on the `approvers` list count (the repo's owner unless you set it), and
+only if they also have admin, maintain or write permission on the repo (checked per commenter
+through GitHub's API; a failed lookup fails the job), never a bot's. If your agents post as
+their own GitHub account, leave it off the list, so an agent can't approve its own change:
+
+```yaml
+      - uses: AdminoBratt/TestGuard@main
+        with:
+          approvers: alice, bob   # humans only, never the agent's account
+```
+
+ A code covers exactly
 that PR's diff: a new push, or a change on the base branch to a file the PR touches, gives a
 new code. It builds testguard with `cargo` (Linux and macOS runners) and reads no
 `approvals.txt` but the one it writes from the comments.

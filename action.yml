@@ -6,6 +6,11 @@ inputs:
   base:
     description: The branch to compare with. Defaults to the pull request's base branch.
     default: ""
+  approvers:
+    description: >-
+      The GitHub logins whose approve comments count, separated by commas or spaces. Defaults to
+      the repository's owner. Never list an account an agent posts as.
+    default: ${{ github.repository_owner }}
   token:
     description: Reads the PR's comments for approvals.
     default: ${{ github.token }}
@@ -25,6 +30,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         PR: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
+        APPROVERS: ${{ inputs.approvers }}
       run: |
         set -euo pipefail
         # The approvals store testguard reads, in the runner's temp folder, never in the repo.
@@ -38,8 +44,12 @@ runs:
             | .body | split("\n")[]
             | select(test("^testguard approve [0-9a-f]{40}([0-9a-f]{24})?\\s*$"))
             | "\($who) \(.)"' > "$RUNNER_TEMP/testguard-approval-comments"
-          # Only people with write access to this repo count; a lookup that fails stops the job.
+          # Only listed approvers count, so an agent's own account with write access can't
+          # approve its own change (ADR 0035). Logins are case-insensitive; none listed, none count.
+          approvers=" $(printf '%s' "$APPROVERS" | tr ',\n\t' '   ' | tr '[:upper:]' '[:lower:]') "
+          # And they still need write access to this repo; a lookup that fails stops the job.
           while read -r who _ _ code; do
+            case "$approvers" in *" ${who,,} "*) ;; *) continue ;; esac
             permission=$(gh api "repos/$REPO/collaborators/$who/permission" --jq .permission)
             case "$permission" in
               admin|maintain|write) echo "$code" >> "$store" ;;

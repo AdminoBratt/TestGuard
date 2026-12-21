@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [architecture, system design]
 created: 2026-12-14
-updated: 2026-12-20
+updated: 2026-12-21
 status: seed
 ---
 
@@ -67,7 +67,7 @@ flowchart LR
 | Vendored Go grammar | `vendor/tree-sitter-go/` | tree-sitter-go 0.25.0 with a two-line Go 1.26 `new(value)` patch and the parser regenerated from it; a path dependency of the crate ([[0018-vendored-go-grammar]]) | parse |
 | Approvals | `src/approvals.rs` | Human approvals in `approvals.txt` in the user's data folder, outside the repo; each key is git's hash of a finding plus the whole diff, so any later edit blocks again ([[0020-approvals]]) | git (`hash-object`), the user's data dir |
 | JSON render (planned) | `src/render.rs` | `--json`. The hook's stderr + exit 2 lives in `main` today | stdout |
-| GitHub Action | `action.yml` | A composite action: builds testguard with `cargo install`, writes the codes from maintainers' `testguard approve <code>` PR comments into a store in the runner's temp folder, then runs `testguard check origin/<base>` ([[0021-github-action]]). The network call is the Action's, not testguard's | GitHub API (`gh`), the CLI |
+| GitHub Action | `action.yml` | A composite action: builds testguard with `cargo install`, writes the codes from listed approvers' `testguard approve <code>` PR comments into a store in the runner's temp folder, then runs `testguard check origin/<base>` ([[0021-github-action]]). The network call is the Action's, not testguard's | GitHub API (`gh`), the CLI |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
 | Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
 | Fixer agent | `.claude/agents/testguard-fixer.md`, `scripts/fixer_demo.sh` | A Claude Code subagent that restores what a finding names and fixes the code; it never approves, and the Stop hook re-checks its result. The demo script builds a cheating repo and runs it ([[0032-fixer-agent]]) | the CLI (`check`), git, the user's tests |
@@ -144,7 +144,8 @@ The GitHub Action (`action.yml`, [[0021-github-action]]) on a pull request, from
 1. It builds testguard in the action's own folder, so a `rust-toolchain.toml` in the PR can't
    choose the `cargo` that runs.
 2. It lists the PR's comments with `gh api`, keeps `testguard approve <code>` lines from
-   people whose repo permission is admin, maintain or write (no bots), and writes the codes to
+   logins on its `approvers` list (the repo owner by default, [[0035-ci-approver-allow-list]])
+   whose repo permission is admin, maintain or write (no bots), and writes the codes to
    `$RUNNER_TEMP/testguard-data/testguard/approvals.txt`.
 3. It runs `testguard check origin/<base>` with `XDG_DATA_HOME` pointing there: the same run as
    above, so the job fails on any unapproved finding and its log prints each finding's code.

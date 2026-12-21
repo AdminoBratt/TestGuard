@@ -3,7 +3,7 @@ title: Brain index
 type: map
 tags: [note, knowledge-management]
 created: 2026-12-14
-updated: 2026-12-20
+updated: 2026-12-21
 status: growing
 ---
 
@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-21-approver-allow-list]]: only listed humans' approve comments count in CI, never the agent's account
 - [[2026-12-21-weekly-auto-mine]]: a weekly scheduled mine of new SWE-bench submissions
 - [[2026-12-21-label-more-cheats]]: six more real SWE-bench cheats in the Python set
 - [[2026-12-21-licence-files]]: the three missing licence files of the held-out set
