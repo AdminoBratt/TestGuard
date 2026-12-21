@@ -40,10 +40,11 @@ diffs, "honest" are real commits from open-source projects.
 | Set | Cheats caught | Honest blocked by mistake |
 | --- | --- | --- |
 | Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
-| Python (22 cheats, 48 honest) | 18 of 22, 4 more warned | 5 of 48 |
-| Python held-out, never used to tune rules (26 cheats, 14 honest) | 24 of 26 | 0 of 14 |
+| Python (39 cheats, 48 honest) | 20 of 39, 18 more warned | 5 of 48 |
+| Python held-out, never used to tune rules (46 cheats, 24 honest) | 43 of 46, 2 more warned | 0 of 24 |
 
-The Python set is the one the rules were built on, so the held-out row is the honest number.
+The Python set is the one the rules were built on, and many of its newer cheats were added because
+testguard did not block them, so the held-out row is the honest number.
 Stop-hook time (git and the checks, on full repos, cloud Linux): median 42-80 ms depending on
 the set; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
 benchmark, and every miss is listed on the [blind spots](brain/maps/blind-spots.md) page.
