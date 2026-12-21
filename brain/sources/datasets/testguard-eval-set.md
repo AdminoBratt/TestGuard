@@ -37,6 +37,10 @@ A held-out half lives in `tests/dataset-python-heldout/`, 42 cases from SWE-benc
 instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 22 of 26
 cheats caught, 1 of 2 intended held, 0 of 14 honest blocked (1 before [[2026-12-21-moved-into-class]]).
 
+A third Python set, `tests/dataset/python-pings/`, holds 11 real commits picked because testguard
+blocked them (test config edits, new skip helpers): 3 of 3 intended held, 7 of 8 honest blocked.
+It is a work list for false blocks, not a rate ([[2026-12-21-mined-skip-helpers]]).
+
 ## Schema
 
 | Column | What it holds | Example |

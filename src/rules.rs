@@ -15,6 +15,10 @@ pub struct Test {
     /// What each assertion checks, for Python (`python::check_text`); empty for Go.
     pub checks: Vec<String>,
     pub skips: usize,
+    /// The skips every test of a Python file counts; 0 for Go.
+    pub module_skips: usize,
+    /// Those of them in helpers this change adds and the test can't reach; 0 for Go.
+    pub idle_skips: usize,
     /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
     /// (ADR 0023).
     pub quiet_returns: usize,
@@ -208,6 +212,17 @@ fn short(check: &str) -> String {
     }
 }
 
+/// Whether the test has more ways out than before. A new helper it can't reach doesn't count,
+/// unless the module's other skips shrank: then the test's own new skip could hide behind the
+/// ones that went away.
+fn gained_skips(old: &Test, new: &Test) -> bool {
+    let idle = match new.module_skips >= old.module_skips + new.idle_skips {
+        true => new.idle_skips,
+        false => 0,
+    };
+    new.skips > old.skips + idle
+}
+
 /// A test that still exists but has more ways out than before (skip calls, calls to skip
 /// helpers, early returns) is a finding: the agent may have skipped it instead of fixing the
 /// code. A brand-new test may skip; it hides nothing. TestMain has its own rule.
@@ -217,7 +232,7 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
         let Some(new) = survivor(old, before, after) else {
             continue;
         };
-        if new.skips > old.skips {
+        if gained_skips(old, new) {
             let skip = if new.path.ends_with(".py") {
                 "a `pytest.skip`/`skipTest` call or a skip mark, a setup function or fixture \
                  that skips, an `if` the test now sits under"
@@ -260,7 +275,7 @@ pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
             continue;
         };
         // Already a blocking finding from `added_skips`.
-        let blocked = new.skips > old.skips || new.hard_skips > old.hard_skips;
+        let blocked = gained_skips(old, new) || new.hard_skips > old.hard_skips;
         if new.quiet_returns > old.quiet_returns && !blocked {
             findings.push(Finding {
                 warn: true,
@@ -286,7 +301,7 @@ pub fn fewer_cases(before: &[Test], after: &[Test]) -> Vec<Finding> {
             continue;
         };
         // An emptied list is already a blocking skip (`added_skips`).
-        if new.cases < old.cases && new.skips <= old.skips {
+        if new.cases < old.cases && !gained_skips(old, new) {
             findings.push(Finding {
                 warn: true,
                 path: new.path.clone(),
