@@ -46,7 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
-- [[2026-12-21-mine-python-batch-2]]: night batch 2: 35 new held-out cases, 15 more cheats, a 322-second check and rewritten expectations as the gap
+- [[2026-12-21-mine-python-batch-2]]: night batch 2: 35 new held-out cases, 17 more cheats, a 322-second check and rewritten expectations as the gap
 - [[2026-12-21-mine-weakened-checks]]: night batch 1: six more real Python cheats, four of them only warned; a scan for what testguard lets through
 - [[2026-12-21-mined-skip-helpers]]: 1,800 real commits mined for false blocks; a new skip helper counts only for tests that can reach it
 - [[2026-12-21-hollow-assertion-functions]]: a function named like an assertion that can't fail doesn't count
