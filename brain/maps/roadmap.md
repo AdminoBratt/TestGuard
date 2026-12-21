@@ -234,6 +234,33 @@ the hooks, approvals and the Action, with published numbers.
   recorded demo ([[2026-12-16-recorded-stop-hook-session]]), and the measured Go and Python
   numbers with how they were measured.
 
+**Gaps the plan missed (review, 2026-12-21, [[2026-12-21-v0-1-gap-review]]).**
+
+- **The crate name `testguard` is taken on crates.io** (another project, a test sandbox,
+  since 2026-11-22). Either publish as `testguard-cli` with the binary still named
+  `testguard`, or skip crates.io for v0.1: `cargo install --git
+  https://github.com/AdminoBratt/TestGuard` works today, vendored Go grammar included. My call.
+- **The packaged crate would be too big:** the tracked files outside `brain/` and `docs/` are
+  about 16.5 MB (14 MB of it `tests/`), over crates.io's 10 MB limit. If we publish,
+  `Cargo.toml` needs an `include` list (`src/`, `queries/`, the grammar, licences, README).
+- **The Action compiles testguard from source on every run** (`cargo install` in
+  `action.yml`, with rustup fetching the pinned 1.100.1 toolchain): minutes per PR for every
+  user. Once release binaries exist it should download the binary for the tag it's pinned to,
+  checked against a published SHA-256.
+- **The README isn't a first user's page yet:** the Status paragraph is garbled (the protected
+  file list sits inside the Python sentence), install means cloning the repo, the Action
+  example pins `@main`, and there are no measured numbers or demo. The release plan's README
+  refresh covers this; it should also say plainly what isn't caught yet ([[blind-spots]]).
+- **Small first-user files:** a `SECURITY.md` (how to report a way to sneak past testguard),
+  a short `CHANGELOG.md` for the release notes, and `rust-version` in `Cargo.toml`.
+- **Marketplace:** the `name: testguard` in `action.yml` must be unique on the Marketplace and
+  must not match another GitHub user or organization; not checked yet (GitHub's site is out
+  of reach from the cloud). Adding `branding` (icon, color) makes the listing look finished.
+  Publishing needs two-factor auth on my account.
+- **Windows hook time** is about 150 ms against the 100 ms goal, and the "Done when" below
+  doesn't require it. Default: ship v0.1 with the real Windows number in the README and keep
+  under 100 ms as the v1.0 goal, unless I say otherwise.
+
 **Done when:** the `v0.1.0` tag has binaries for the three systems, `cargo install testguard`
 works from a clean machine, the Action is on the Marketplace, and the README shows the install
 line, the demo and the real numbers.
@@ -260,11 +287,11 @@ session (rule in the repo's `CLAUDE.md`).
 | M4 v0.3 More rules + `--json` | On hold (2026-12-17) | After Python (M5) |
 | M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (16 of 16 cheats caught, 11 of them real SWE-bench agent patches; 4 of 6 intended changes held; 5 of 48 honest blocked, 43 of them real commits from 8 projects; 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]); fewer assertions in a surviving Python test blocks ([[0027-python-assertions]]); so do new skips, marks, setup skips and tests pytest stops collecting ([[0028-python-skips]]) | Held-out set done ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked); Python blind-spot sweep, row by row (step 1 of the v0.1 release plan above), starting with the base-class miss it found; then label all SWE-bench hits and mine AIDev on my PC |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
-| v0.1 release | Planned (2026-12-18), see the release plan above | Waits on the Python steps, then the gaps, my settings and the release; after it, the Rattle spike, then all-in or demo by Rattle's traction |
+| v0.1 release | Planned (2026-12-18), see the release plan above | Step 1 (Python), the Windows CI job and the fixer are done; next the release PR (release workflow, `Cargo.toml` metadata, the Action downloading the binary, README) and the gaps found 2026-12-21; after it, the Rattle spike, then all-in or demo by Rattle's traction |
 
 **Current focus:** Python (M5), then the v0.1 release. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Next: fix the relative-import base-class gap, label the rest of the SWE-bench Verified hits ([[2026-12-21-label-more-cheats]] did six; about 90 hits left, many of them overwritten-test duplicates), mine AIDev on my home PC, the README demo GIF and numbers, then the release. M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
 
-**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, a crates.io token and the Marketplace agreement. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, decide crates.io (the name `testguard` is taken there), a crates.io token if we publish, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
