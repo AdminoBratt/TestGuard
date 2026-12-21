@@ -2,6 +2,11 @@
 name = "testguard"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
+description = "Stops AI coding agents from making tests pass by weakening the tests"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/AdminoBratt/TestGuard"
+readme = "README.md"
 
 [dependencies]
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "revision", "index"] }

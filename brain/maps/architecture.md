@@ -67,11 +67,11 @@ flowchart LR
 | Vendored Go grammar | `vendor/tree-sitter-go/` | tree-sitter-go 0.25.0 with a two-line Go 1.26 `new(value)` patch and the parser regenerated from it; a path dependency of the crate ([[0018-vendored-go-grammar]]) | parse |
 | Approvals | `src/approvals.rs` | Human approvals in `approvals.txt` in the user's data folder, outside the repo; each key is git's hash of a finding plus the whole diff, so any later edit blocks again ([[0020-approvals]]) | git (`hash-object`), the user's data dir |
 | JSON render (planned) | `src/render.rs` | `--json`. The hook's stderr + exit 2 lives in `main` today | stdout |
-| GitHub Action | `action.yml` | A composite action: builds testguard with `cargo install`, writes the codes from listed approvers' `testguard approve <code>` PR comments into a store in the runner's temp folder, then runs `testguard check origin/<base>` ([[0021-github-action]]). The network call is the Action's, not testguard's | GitHub API (`gh`), the CLI |
+| GitHub Action | `action.yml` | A composite action: downloads the release binary for its version and checks its SHA-256 ([[0036-release-binaries-and-action-download]]), writes the codes from listed approvers' `testguard approve <code>` PR comments into a store in the runner's temp folder, then runs `testguard check origin/<base>` ([[0021-github-action]]). The network call is the Action's, not testguard's | GitHub API (`gh`), the CLI |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
 | Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
 | Fixer agent | `.claude/agents/testguard-fixer.md`, `scripts/fixer_demo.sh` | A Claude Code subagent that restores what a finding names and fixes the code; it never approves, and the Stop hook re-checks its result. The demo script builds a cheating repo and runs it ([[0032-fixer-agent]]) | the CLI (`check`), git, the user's tests |
-| CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans`, and `testguard` (the Action on this repo's own PRs, pinned to a merged commit, [[0021-github-action]]) | GitHub |
+| CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans`, `release` (binaries on a `v*` tag), and `testguard` (the Action on this repo's own PRs, pinned to a merged commit, [[0021-github-action]]) | GitHub |
 
 ## Boundaries that matter
 
@@ -141,8 +141,8 @@ MCP write tool, ...) writes into the store: a normalized path ending in
 The GitHub Action (`action.yml`, [[0021-github-action]]) on a pull request, from a
 `pull_request_target` workflow (the base branch's copy) that checks out the PR head as data:
 
-1. It builds testguard in the action's own folder, so a `rust-toolchain.toml` in the PR can't
-   choose the `cargo` that runs.
+1. It downloads the release binary for its own version and checks its SHA-256, so nothing in
+   the PR chooses the binary that runs ([[0036-release-binaries-and-action-download]]).
 2. It lists the PR's comments with `gh api`, keeps `testguard approve <code>` lines from
    logins on its `approvers` list (the repo owner by default, [[0035-ci-approver-allow-list]])
    whose repo permission is admin, maintain or write (no bots), and writes the codes to

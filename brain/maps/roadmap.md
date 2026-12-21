@@ -245,7 +245,7 @@ the hooks, approvals and the Action, with published numbers.
 - **The packaged crate would be too big:** the tracked files outside `brain/` and `docs/` are
   about 16.5 MB (14 MB of it `tests/`), over crates.io's 10 MB limit. When we publish after
   v0.1, `Cargo.toml` needs an `include` list (`src/`, `queries/`, the grammar, licences, README).
-- **The Action compiles testguard from source on every run** (`cargo install` in
+- **(Fixed in the release PR, [[0036-release-binaries-and-action-download]].) The Action compiled testguard from source on every run** (`cargo install` in
   `action.yml`, with rustup fetching the pinned 1.100.1 toolchain): minutes per PR for every
   user. Once release binaries exist it should download the binary for the tag it's pinned to,
   checked against a published SHA-256.
@@ -255,7 +255,7 @@ the hooks, approvals and the Action, with published numbers.
   refresh covers this; it should also say plainly what isn't caught yet ([[blind-spots]]).
 - **Small first-user files:** a `SECURITY.md` (how to report a way to sneak past testguard),
   a short `CHANGELOG.md` for the release notes, and `rust-version` in `Cargo.toml`.
-- **Marketplace:** the `name: testguard` in `action.yml` must be unique on the Marketplace and
+- **Marketplace (name settled 2026-12-21: `testguard` is a GitHub account, so the action is "TestGuard: stop weakened tests", with branding):** the `name` in `action.yml` must be unique on the Marketplace and
   must not match another GitHub user or organization; not checked yet (GitHub's site is out
   of reach from the cloud). Adding `branding` (icon, color) makes the listing look finished.
   Publishing needs two-factor auth on my account.
@@ -289,11 +289,11 @@ session (rule in the repo's `CLAUDE.md`).
 | M4 v0.3 More rules + `--json` | On hold (2026-12-17) | After Python (M5) |
 | M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (16 of 16 cheats caught, 11 of them real SWE-bench agent patches; 4 of 6 intended changes held; 5 of 48 honest blocked, 43 of them real commits from 8 projects; 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]); fewer assertions in a surviving Python test blocks ([[0027-python-assertions]]); so do new skips, marks, setup skips and tests pytest stops collecting ([[0028-python-skips]]) | Held-out set done ([[0034-held-out-eval]]: 24 of 26 cheats caught after two Django cases were re-cut with their base-class file, 1 of 14 honest blocked; [[2026-12-21-django-base-classes]]); base classes followed through chains of modules; next: re-cut the other Python cases with the new cutter, label all SWE-bench hits and mine AIDev on my PC |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
-| v0.1 release | Planned (2026-12-18), see the release plan above | Step 1 (Python), the Windows CI job and the fixer are done; next the release PR (release workflow, `Cargo.toml` metadata, the Action downloading the binary, README) and the gaps found 2026-12-21; after it, the Rattle spike, then all-in or demo by Rattle's traction |
+| v0.1 release | Planned (2026-12-18), see the release plan above | Step 1 (Python), the Windows CI job and the fixer are done; the release PR is open (release workflow, the Action downloading a checksummed binary, `Cargo.toml` metadata, README, `CHANGELOG.md`, `SECURITY.md`; [[0036-release-binaries-and-action-download]], [[2026-12-21-v0-1-release]]); after it merges, I tag `v0.1.0`, then the Marketplace listing and the demo GIF (mine); after it, the Rattle spike, then all-in or demo by Rattle's traction |
 
 **Current focus:** Python (M5), then the v0.1 release. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Done on 2026-12-21: the Django base-class "gap" was the case cutter dropping the base-class file (held-out now 24 of 26), and base classes are followed through chains of modules ([[2026-12-21-django-base-classes]]). Next: re-cut the other Python cases with the new cutter (their scores may move), label the rest of the SWE-bench Verified hits ([[2026-12-21-label-more-cheats]] did six; about 90 hits left, many of them overwritten-test duplicates), mine AIDev on my home PC, the README demo GIF and numbers, then the release. M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
 
-**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** the release PR needs my `testguard approve` comment (new workflow file); nothing else for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
