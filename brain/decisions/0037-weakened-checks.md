@@ -61,7 +61,7 @@ keeping the count.
 - Go: `assert.True(t, true)`, `assert.Equal(t, x, x)` and a changed `if got != want` still pass
   silently until Go gets the same treatment.
 
-## In an interview
+## In short
 
 Keeping the assertion count while gutting what it checks is the natural cheat, so an assertion
 that can't fail simply doesn't count, which costs no honest change anything. A changed
