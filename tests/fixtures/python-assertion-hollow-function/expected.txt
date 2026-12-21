@@ -1,0 +1,4 @@
+test_cart.py: test `test_cart.py::test_total` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_cart.py: test `test_cart.py::test_valid` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_cart.py: test `test_cart.py::CartTest::test_total` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_cart.py: warning: test `test_cart.py::test_positive` changed what 1 of its assertions checks (`total([4]) > 0` before, now `assert_positive(total([4]))`). Check it wasn't loosened to make the test pass.
