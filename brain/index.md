@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-21-agents-act-as-botmino]]: agent sessions now open PRs as the botmino account
 - [[2026-12-21-approver-allow-list]]: only listed humans' approve comments count in CI, never the agent's account
 - [[2026-12-21-pin-approver-allow-list]]: this repo's own workflow moves to the action with the approver list
 - [[2026-12-21-weekly-auto-mine]]: a weekly scheduled mine of new SWE-bench submissions

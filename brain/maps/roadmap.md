@@ -264,7 +264,7 @@ session (rule in the repo's `CLAUDE.md`).
 
 **Current focus:** Python (M5), then the v0.1 release. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Next: fix the relative-import base-class gap, label the rest of the SWE-bench Verified hits ([[2026-12-21-label-more-cheats]] did six; about 90 hits left, many of them overwritten-test duplicates), mine AIDev on my home PC, the README demo GIF and numbers, then the release. M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
 
-**Blocked on:** nothing for code. Things only I can do: approve the PR that moves `.github/workflows/testguard.yml` onto the action with the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]; until it merges the `botmino` agent account's approve comments would still count, so `botmino` waits), and before the release, a crates.io token and the Marketplace agreement. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, a crates.io token and the Marketplace agreement. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
