@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [imported skips, python imports]
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-21
 source: "[[2026-12-18-python-sweep]]"
 status: seed
 ---
@@ -43,6 +43,11 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
   from a module where it is a test class (`Test*`, a `TestCase` subclass, or a subclass of
   one there) is a test class here too, so deleting one of its tests blocks. It used to pass
   (the row on [[blind-spots]]).
+- (2026-12-21) The base class is followed through a chain of modules, up to five
+  (`BASE_HOPS`): Django's `RadioSelectTest(ChoiceWidgetTest)` gets `TestCase` two files away.
+  Past the test file only the imports a class uses as its base are read, never `import *`
+  ([[2026-12-21-django-base-classes]]). In Rust it is a plain recursive function with a hop
+  count, which also ends an import cycle, instead of a visited set to thread through.
 
 ## Why
 
@@ -57,7 +62,8 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
 - Honest edits that add a skip-holding name to a helper (`needs_gpu`) used by many tests block each
   of them, as a new skip helper in a test file already does ([[blind-spots]]).
 - The eval dataset can't show it for xarray 01e7d9b: the case folder holds only the touched test
-  file, not the module with the mark.
+  file, not the module with the mark. Since 2026-12-21 `scripts/patch_case.py` also keeps the
+  modules a test class takes its base from; skip-holding modules are still left out.
 
 ## In an interview
 

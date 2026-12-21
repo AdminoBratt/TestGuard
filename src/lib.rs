@@ -216,6 +216,51 @@ pub fn python_module_paths(path: &str, module: &str) -> Vec<String> {
         .collect()
 }
 
+/// How many modules away an imported base class is followed: Django's
+/// `RadioSelectTest(ChoiceWidgetTest)` -> `ChoiceWidgetTest(WidgetTest)` -> `WidgetTest(SimpleTestCase)`
+/// is two. It also ends an import cycle.
+pub const BASE_HOPS: usize = 5;
+
+/// The names `path` imports that are test classes in their module (`side`'s version), through
+/// a chain of such imports up to `hops` modules long (`python::base_imports`).
+fn imported_test_classes(
+    path: &str,
+    source: &str,
+    pytest: &python::Names,
+    files: &[ChangedFile],
+    side: fn(&ChangedFile) -> &Option<String>,
+    hops: usize,
+) -> HashSet<String> {
+    let mut out = HashSet::new();
+    if hops == 0 {
+        return out;
+    }
+    // `*` only from the test file itself: a package's `__init__.py` star-imports half the
+    // package, and reading all of it on every hop made a check on Django 4.5 times slower.
+    let star = hops == BASE_HOPS;
+    for import in python::base_imports(source, star).unwrap_or_default() {
+        for module in python_module_paths(path, &import.module) {
+            let Some(text) = files
+                .iter()
+                .find(|m| m.path == module)
+                .and_then(|m| side(m).as_deref())
+            else {
+                continue;
+            };
+            let bases = imported_test_classes(&module, text, pytest, files, side, hops - 1);
+            // A module that won't parse fails the test run on import anyway.
+            for name in python::test_class_names(text, pytest, &bases).unwrap_or_default() {
+                if import.name == "*" {
+                    out.insert(name);
+                } else if import.name == name {
+                    out.insert(import.local.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// One version of a Python test file's tests. Each is named by its pytest node id with the
 /// file (`test_pay.py::TestPay::test_refund`): Python tests are unique per file, while the
 /// rules match tests by folder, as Go's packages are.
@@ -234,7 +279,7 @@ fn python_tests(
     // The skips each imported name holds in the same version of its module. A file that won't
     // parse has no imports here; `python::tests` reports it.
     let mut imported = HashMap::new();
-    let mut base_classes = HashSet::new();
+    let base_classes = imported_test_classes(&f.path, source, pytest, files, side, BASE_HOPS);
     for import in python::imports(source).unwrap_or_default() {
         for path in python_module_paths(&f.path, &import.module) {
             let Some(text) = files
@@ -245,15 +290,6 @@ fn python_tests(
                 continue;
             };
             // A module that won't parse fails the test run on import anyway.
-            for name in python::test_class_names(text, pytest).unwrap_or_default() {
-                if import.name == "*" || import.name == name {
-                    base_classes.insert(if import.name == "*" {
-                        name
-                    } else {
-                        import.local.clone()
-                    });
-                }
-            }
             for (name, skips) in python::exported_skips(text).unwrap_or_default() {
                 if import.name == "*" || import.name == name {
                     let local = if import.name == "*" {

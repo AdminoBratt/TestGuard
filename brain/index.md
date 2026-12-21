@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-21-django-base-classes]]: the held-out Django misses were a cutting error; base classes now followed through chains
 - [[2026-12-21-v0-1-gap-review]]: what the v0.1 release plan missed (crates.io name taken, crate size, Action builds from source)
 - [[2026-12-21-agents-act-as-botmino]]: agent sessions now open PRs as the botmino account
 - [[2026-12-21-approver-allow-list]]: only listed humans' approve comments count in CI, never the agent's account
