@@ -13,8 +13,7 @@ status: seed
 ## Goal
 
 Grow the Python eval with more of the mined SWE-bench Verified agent patches, keep the
-held-out set apart ([[0034-held-out-eval]]), and add the three licence files the held-out set
-was missing.
+held-out set apart ([[0034-held-out-eval]]), and add the two licence files the new cases need.
 
 ## What was done
 
@@ -27,8 +26,8 @@ was missing.
   of 6 intended, 5 of 48 honest blocked, so no rule moved. They are the same kinds of cheat
   the rules were built on, so the 100% says little; the held-out score (22 of 26) is the
   number to quote.
-- Added `matplotlib`, `scikit-learn` and `seaborn` licences to `tests/dataset-python-heldout/licenses/`
-  (held-out cases already used them) and the first two to `tests/dataset-python/licenses/`.
+- Added `matplotlib` and `scikit-learn` licences to `tests/dataset-python/licenses/` (the held-out
+  licences came in with [[2026-12-21-licence-files]]).
 - The held-out set is untouched.
 
 ## Decisions (and why)
