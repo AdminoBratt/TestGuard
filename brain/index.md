@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-21-licence-files]]: the three missing licence files of the held-out set
 - [[2026-12-20-session-end]]: end-of-session summary and next steps
 - [[2026-12-20-held-out-eval]]: a held-out Python set: 22 of 26 cheats caught, 1 of 14 honest blocked
 - [[2026-12-20-fixer-false-block]]: the fixer hands over likely false blocks with the approve line
