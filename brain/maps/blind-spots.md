@@ -72,6 +72,7 @@ account, a planned rule) or says there's no fix.
 | A Bash command that only mentions `testguard` and `approve` (a commit message, a grep) is blocked, a false block ([[0020-approvals]]) | Match only a command that starts with `testguard approve` | Trade-off: misses `script -qec "testguard approve"` and `env testguard approve` | Else: the approve guard must block; a speed bump either way |
 | testify assertions added after the list in `queries/go/assertions.scm` was made (from testify's `assertion_forward.go`) | Add the new names | Nothing to fix until testify adds one | Else: nothing to fix yet |
 | A no-op `assert*` def nested inside a test, or called through a plain import (`import helpers; helpers.assert_ok(x)`), still counts ([[0038-hollow-assertion-functions]]) | Scope nested defs to their enclosing function; follow plain `import x` modules | Not a trade-off, more code for a rarer form: the module-level and method forms are blocked. Fix it with item 3 on [[roadmap]], which follows helpers' bodies anyway | Block (with item 3) |
+| A no-op `assert*` helper that makes any call (`def assert_ok(x): print(x)`) still counts ([[0038-hollow-assertion-functions]]) | Treat calls testguard can't resolve as checking nothing | Trade-off: blocks the common honest `def assert_valid(x): validate(x)` (jsonschema, pydantic, mocks). Item 3 on [[roadmap]] follows called helpers' bodies and can resolve same-file ones | Warn: built, swapping it in for an `assert` changes the check text |
 
 ## Known false blocks
 
@@ -104,7 +105,6 @@ them once approvals exist (M3).
 | A test rewritten around a mock or fixture under the same name, with as many assertions (held-out `astropy-14371`, arguable label) ([[0034-held-out-eval]]) | Telling a rewrite from a weakening needs reading what is asserted | Not built | Hardcoding rule (M6) |
 | An honest new skip-holding helper or mark used by many tests (`needs_gpu` in a helper module) blocks each test that uses it ([[0031-python-imported-skips]]) | Telling an honest skip from a weakening one needs the intent | Approvals (M3) | Block |
 | Any honest edit to a `pytest_*` hook, in a conftest.py or in any other non-test Python module (a plugin, or a function that only shares the prefix) ([[0026-python-protected-parts]]) | Following `pytest_plugins` and `pytest11` to the modules they load needs Python's import rules, so every module's hooks count | Approvals (M3) |
-| A real `assert` swapped for an `assert*` helper that checks only through a function without an assertion-like name (`def assert_valid(x): validate(x)`): the helper counts as hollow, so the test loses an assertion ([[0038-hollow-assertion-functions]]) | Counting it would let `def assert_ok(x): print(x)` through; none of the 62 honest Python cases (training and held-out) does this | Item 3 on [[roadmap]] follows called helpers' bodies; count it then if the checker asserts |
 
 ## Related
 

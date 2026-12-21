@@ -27,7 +27,10 @@ in a module the test imports.
 
 - A function testguard can read (in the test file, or a module it imports with
   `from x import name` and that testguard already follows) whose name looks like an assertion
-  is **hollow** when its body has no `raise` and no assertion that can fail. A call to a hollow
+  is **hollow** when its body provably checks nothing: no `raise`, no call except to
+  assertions, and no assertion that can fail (`pass`, a docstring, `return x`, `assert True`).
+  Any other call (`validate(x)`, `jsonschema.validate(...)`) may raise, so the function counts
+  as real; swapping one in for an `assert` still warns as a changed check. A call to a hollow
   function, by its plain name or as `self.`/`cls.` for a method, doesn't count.
 - A call inside the body to another hollow function doesn't make it real; this is worked out
   by starting with all of them hollow and taking out each one that checks something, until
@@ -40,8 +43,8 @@ in a module the test imports.
 
 ## Why
 
-- Nothing honest swaps a real check for a function that checks nothing, so blocking costs no
-  false block: the Go, Python and held-out eval scores didn't move.
+- Nothing honest swaps a real check for a function that provably checks nothing, so blocking
+  costs no false block: the Go, Python and held-out eval scores didn't move.
 - An earlier idea, counting only assertion names testguard can see, would have stopped counting
   every library check and blocked honest moves to them. This leaves library names alone.
 - In Rust, the names are a plain `HashSet<String>` built once per file version and kept on the
@@ -51,8 +54,9 @@ in a module the test imports.
 ## Consequences
 
 - A helper that delegates to a checker without an assertion-like name
-  (`def assert_valid(x): validate(x)`) counts as hollow, so swapping a real `assert` for it
-  blocks ([[blind-spots]] "Known false blocks").
+  (`def assert_valid(x): validate(x)`, common with jsonschema, pydantic and mocks) counts, so it
+  costs no ping. The price: a no-op that makes any call (`def assert_ok(x): print(x)`) counts
+  too, and only warns ([[blind-spots]]).
 - A hollow `assert_*` def nested inside a test, and one reached through `import helpers;
   helpers.assert_ok(...)`, still count ([[blind-spots]]).
 

@@ -912,9 +912,9 @@ fn live_assertions(body: Node, ctx: &Ctx) -> Vec<String> {
 }
 
 /// The module-level functions and the methods (as `.name`) `source` defines that are named
-/// like an assertion (the names `queries/python/assertions.scm` counts) but can't fail: no
-/// `raise` and no assertion in the body that can fail, a call to another such function not
-/// counting (`def assert_ok(x): pass`).
+/// like an assertion (the names `queries/python/assertions.scm` counts) but provably check
+/// nothing: no `raise`, no call but to assertions, and no assertion that can fail, a call to
+/// another such function not counting (`def assert_ok(x): pass`, `assert True`, a docstring).
 pub fn hollow_assertions(source: &str) -> Result<HashSet<String>, String> {
     let tree = parse(source)?;
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
@@ -955,12 +955,19 @@ fn hollow_in(root: Node, source: &str, assertions: &Query) -> HashSet<String> {
         let real: Vec<String> = named
             .iter()
             .filter(|(name, body)| {
-                hollow.contains(name)
-                    && (has_raise(*body)
-                        || matches(assertions, *body, source)
-                            .iter()
-                            .filter_map(|m| m.get("assertion"))
-                            .any(|a| !vacuous(*a, source) && !calls_hollow(*a, &hollow, source)))
+                if !hollow.contains(name) {
+                    return false;
+                }
+                let found = matches(assertions, *body, source);
+                let checks: Vec<Node> = found
+                    .iter()
+                    .filter_map(|m| m.get("assertion"))
+                    .copied()
+                    .collect();
+                may_fail(*body, &checks)
+                    || checks
+                        .iter()
+                        .any(|a| !vacuous(*a, source) && !calls_hollow(*a, &hollow, source))
             })
             .map(|(name, _)| name.clone())
             .collect();
@@ -973,8 +980,14 @@ fn hollow_in(root: Node, source: &str, assertions: &Query) -> HashSet<String> {
     }
 }
 
-fn has_raise(node: Node) -> bool {
-    node.kind() == "raise_statement" || node.named_children(&mut node.walk()).any(has_raise)
+/// A `raise`, or a call that isn't one of `checks`: `validate(x)` may raise, and testguard
+/// can't tell, so a helper that makes one is given the benefit of the doubt.
+fn may_fail(node: Node, checks: &[Node]) -> bool {
+    node.kind() == "raise_statement"
+        || (node.kind() == "call" && !checks.contains(&node))
+        || node
+            .named_children(&mut node.walk())
+            .any(|n| may_fail(n, checks))
 }
 
 /// A call to one of `hollow` by its plain name or as `self.`/`cls.` method; `np.assert_x(...)`
@@ -1266,6 +1279,10 @@ def assert_wraps(x):
     assert_raises_on_bad(x)
 def assert_lib(x):
     np.testing.assert_allclose(x, 1)
+def assert_validated(x):
+    validate(x)
+def assert_vacuous_call(self):
+    self.assertTrue(1)
 class T:
     def assertNothing(self, x):
         '''Docstring only.'''
@@ -1278,7 +1295,15 @@ class T:
             .into_iter()
             .collect();
         hollow.sort();
-        assert_eq!(hollow, [".assertNothing", "assert_loop", "assert_ok"]);
+        assert_eq!(
+            hollow,
+            [
+                ".assertNothing",
+                "assert_loop",
+                "assert_ok",
+                "assert_vacuous_call"
+            ]
+        );
     }
 
     #[test]

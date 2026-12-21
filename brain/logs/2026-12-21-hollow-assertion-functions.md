@@ -24,8 +24,8 @@ false blocks on either Python set.
   assertion. Gutting an imported `assert_*` helper blocks every caller the same way.
 - Fixtures: `python-assertion-hollow-function` (a module function, one calling another hollow
   one, a gutted imported helper, a docstring-only method) and
-  `python-assertion-function-honest` (a real helper that calls `pytest.fail`, and a library
-  `np.testing` call, only warn as a changed check).
+  `python-assertion-function-honest` (a real helper that calls `pytest.fail`, one that calls
+  `validate(x)`, and a library `np.testing` call: only warnings for the changed checks).
 - Eval: Go, Python training and held-out scores unchanged (16 of 16 and 24 of 26 cheats caught;
   5 of 48 and 0 of 14 honest blocked).
 
@@ -34,11 +34,15 @@ false blocks on either Python set.
 - Nested defs are left out: a Flask route named `fail` inside one test in the training set
   would otherwise have stopped `self.fail(...)` counting elsewhere in the file.
 - Library names still count by name; only names testguard can read can be hollow.
+- Block only when the body provably checks nothing (no call but to assertions, no `raise`):
+  `def assert_valid(x): validate(x)` is likely common in real code (jsonschema, pydantic,
+  mocks), so it counts and only warns, at the price of `def assert_ok(x): print(x)` warning
+  instead of blocking ([[blind-spots]]).
 
 ## Open questions / next steps
 
 - Next: item 3, checks hidden in a helper (Python counts the asserts of called helpers). It
-  also covers the two new [[blind-spots]] rows from this change.
+  also covers the new [[blind-spots]] rows from this change.
 
 ## Connections
 
