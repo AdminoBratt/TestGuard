@@ -26,6 +26,12 @@ commas or spaces, compared without case. It defaults to the repository's owner. 
 counts only when its author is on the list **and** still has admin, maintain or write
 permission. An empty list approves nothing (fail closed, [[0001-fail-closed]]).
 
+An edited comment never counts (its `updated_at` differs from `created_at`). Anyone with write
+access can edit another person's comment, and GitHub's REST API still names the original
+author, so without this `botmino` could rewrite an old comment of an approver to hold its own
+code (found in PR 79's review). An approver who edits their own approve comment posts a new
+one instead.
+
 The list lives in the workflow file, which `pull_request_target` reads from the base branch and
 which is itself a protected file, so a PR can't add its own author to it. Not in
 `testguard.toml`: the action reads that from the PR's checkout.

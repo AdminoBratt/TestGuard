@@ -31,9 +31,12 @@ def approved(tmp_path, approvers):
                 if s["name"] == "Read approvals from the PR's comments")
     comments = [
         {"user": {"login": who, "type": "Bot" if who.endswith("[bot]") else "User"},
-         "body": f"testguard approve {code}"}
+         "body": f"testguard approve {code}", "created_at": "t1", "updated_at": "t1"}
         for who, code in CODES.items()
     ]
+    # An approver's comment that someone with write access edited to hold another code.
+    comments.append({"user": {"login": "AdminoBratt", "type": "User"},
+                     "body": f"testguard approve {'e' * 40}", "created_at": "t1", "updated_at": "t2"})
     (tmp_path / "comments.json").write_text(json.dumps(comments))
     (tmp_path / "bin").mkdir()
     gh = tmp_path / "bin" / "gh"

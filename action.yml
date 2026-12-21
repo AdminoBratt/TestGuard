@@ -39,8 +39,10 @@ runs:
         : > "$store"
         if [ -n "$PR" ]; then
           # "<login> testguard approve <code>" for each approval line a person (not a bot) wrote.
+          # Edited comments never count: anyone with write access can edit another's comment,
+          # and the author shown stays the original one (ADR 0035).
           gh api "repos/$REPO/issues/$PR/comments?per_page=100" --paginate --jq '.[]
-            | select(.user.type == "User") | .user.login as $who
+            | select(.user.type == "User" and .created_at == .updated_at) | .user.login as $who
             | .body | split("\n")[]
             | select(test("^testguard approve [0-9a-f]{40}([0-9a-f]{24})?\\s*$"))
             | "\($who) \(.)"' > "$RUNNER_TEMP/testguard-approval-comments"

@@ -41,3 +41,9 @@ Admino made `botmino` a write collaborator for agents to post as. Make sure its
 
 - [[0021-github-action]]: the action this changes
 - [[roadmap]]: the pin bump is under "Blocked on"
+
+## Review fix
+
+PR 79's review found that anyone with write access can edit another person's comment while the
+API still names the original author, so `botmino` could have rewritten an old approve comment of
+Admino's. Edited comments now never count ([[0035-ci-approver-allow-list]]), with a test case.
