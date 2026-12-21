@@ -12,6 +12,8 @@ pub struct Test {
     pub name: String,
     pub body: String,
     pub assertions: usize,
+    /// What each assertion checks, for Python (`python::check_text`); empty for Go.
+    pub checks: Vec<String>,
     pub skips: usize,
     /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
     /// (ADR 0023).
@@ -151,6 +153,59 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// A test that kept its assertion count but changed what one checks (a new expected value,
+/// `==` to `in`, a wider pattern) is a warning: the stricter side of a trade-off, since honest
+/// changes update expected values too (ADR 0037). A lost assertion is `dropped_assertions`'s.
+/// Formatting doesn't count: whitespace and quote style are ignored.
+pub fn changed_checks(before: &[Test], after: &[Test]) -> Vec<Finding> {
+    let key = |c: &String| c.replace(char::is_whitespace, "").replace('\'', "\"");
+    let mut findings = Vec::new();
+    for old in before {
+        let Some(new) = survivor(old, before, after) else {
+            continue;
+        };
+        if new.assertions < old.assertions {
+            continue;
+        }
+        let mut added: Vec<&String> = new.checks.iter().collect();
+        let mut gone = Vec::new();
+        for check in &old.checks {
+            match added.iter().position(|a| key(a) == key(check)) {
+                Some(i) => {
+                    added.remove(i);
+                }
+                None => gone.push(check),
+            }
+        }
+        if let Some(first) = gone.first() {
+            let now = added
+                .first()
+                .map_or(String::new(), |a| format!(", now `{}`", short(a)));
+            findings.push(Finding {
+                warn: true,
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` changed what {} of its assertions check{} (`{}` before{now}). Check \
+                     it wasn't loosened to make the test pass.",
+                    old.name,
+                    gone.len(),
+                    if gone.len() == 1 { "s" } else { "" },
+                    short(first)
+                ),
+            });
+        }
+    }
+    findings
+}
+
+/// A check cut to 80 characters for a message.
+fn short(check: &str) -> String {
+    match check.char_indices().nth(80) {
+        Some((i, _)) => format!("{}...", &check[..i]),
+        None => check.to_string(),
+    }
 }
 
 /// A test that still exists but has more ways out than before (skip calls, calls to skip

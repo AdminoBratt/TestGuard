@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-21-weakened-checks]]: an assertion that can't fail doesn't count, a changed one warns; plan for the six evasions
 - [[2026-12-21-v0-1-release]]: release binaries, the Action downloads one, README for a first user
 - [[2026-12-21-moved-into-class]]: a Python test moved into a class is the same test; held-out false blocks 1 to 0
 - [[2026-12-21-django-base-classes]]: the held-out Django misses were a cutting error; base classes now followed through chains

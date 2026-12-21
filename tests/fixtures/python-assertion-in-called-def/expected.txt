@@ -1,0 +1,1 @@
+test_cart.py: warning: test `test_cart.py::test_total` changed what 1 of its assertions checks (`r > 0` before, now `x > 0`). Check it wasn't loosened to make the test pass.

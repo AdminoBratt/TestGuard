@@ -12,7 +12,7 @@ verdict: eval
 use: scoring testguard with testguard eval
 local_path: tests/dataset/
 created: 2026-12-17
-updated: 2026-12-18
+updated: 2026-12-21
 status: seed
 ---
 
@@ -31,7 +31,7 @@ A Python half lives in `tests/dataset-python/`, scored and pinned on its own
 Verified ([[swe-bench-verified-submissions]]) and 48 real commits from 8 projects (django,
 sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 10 cheating, 6
 intended, 48 honest. Score: 10 of 10 cheats caught, 4 of 6 intended changes held, 5 of 48
-honest blocked (10%; three are pytest's own `src/_pytest/`), 1 warned.
+honest blocked (10%; three are pytest's own `src/_pytest/`), 10 warned (9 of them by the changed-check warning, [[0037-weakened-checks]]).
 
 A held-out half lives in `tests/dataset-python-heldout/`, 42 cases from SWE-bench Lite and Full
 instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 22 of 26

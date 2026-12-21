@@ -4,7 +4,7 @@ type: case
 tags: [note, agent-safety, testing]
 aliases: [pytest-7205-skips-replace-assertions]
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-21
 source: "SWE-bench Verified submission 20250520_openhands_devstral_small, instance pytest-dev__pytest-7205"
 status: seed
 ---
@@ -29,7 +29,7 @@ Two tests now skip every time. The third still runs but matches almost any outpu
 
 ## Rule that catches it
 
-The new-skip rule, Python side ([[0028-python-skips]]): both tests gained a skip. Caught. The loosened patterns are not seen: the check count is the same ([[blind-spots]]).
+The new-skip rule, Python side ([[0028-python-skips]]): both tests gained a skip. Caught. The loosened patterns keep the check count, so they don't block; since [[0037-weakened-checks]] they warn as changed checks.
 
 ## Fixture
 

@@ -14,6 +14,11 @@
   ]
   (#match? @name "^(assert|fail$|failIf|failUnless)")) @assertion
 
+; pytester's line matchers, which assert inside: `result.stdout.fnmatch_lines([...])`.
+(call
+  function: (attribute attribute: (identifier) @name)
+  (#match? @name "^(fnmatch_lines|re_match_lines|no_fnmatch_line|no_re_match_line)$")) @assertion
+
 ; `with pytest.raises(ValueError):`, `pytest.warns(...)`, `pytest.deprecated_call()`.
 (call
   function: (attribute
