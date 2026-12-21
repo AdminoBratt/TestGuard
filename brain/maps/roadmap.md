@@ -224,13 +224,14 @@ the hooks, approvals and the Action, with published numbers.
 - **Prebuilt binaries** for Linux, Mac and Windows, built by a release workflow when a
   `v*` tag is pushed and attached to the GitHub release (a workflow edit, so my approve
   comment again).
-- **crates.io**, so `cargo install testguard` works. `Cargo.toml` needs `description`,
-  `license`, `repository` and `readme`, and crates.io refuses path dependencies: the vendored
-  Go grammar ([[0018-vendored-go-grammar]]) must ship inside the crate, be published as its
-  own crate, or wait until upstream has the fix. That choice gets an ADR in the release PR.
+- **`cargo install --git https://github.com/AdminoBratt/TestGuard`** as the source install.
+  crates.io moved after v0.1 (decided 2026-12-21, the name is taken, see the gaps below). When
+  it comes, `Cargo.toml` needs `description`, `license`, `repository` and `readme`, and
+  crates.io refuses path dependencies: the vendored Go grammar ([[0018-vendored-go-grammar]])
+  must ship inside the crate, be published as its own crate, or wait for upstream, with an ADR.
 - **The Action on the GitHub Marketplace**, listed from the `v0.1.0` release, with the README
   telling users to pin it to that tag or its commit.
-- **README refresh:** an install line (download a binary or `cargo install testguard`), the
+- **README refresh:** an install line (download a binary or `cargo install --git`), the
   recorded demo ([[2026-12-16-recorded-stop-hook-session]]), and the measured Go and Python
   numbers with how they were measured.
 
@@ -239,10 +240,11 @@ the hooks, approvals and the Action, with published numbers.
 - **The crate name `testguard` is taken on crates.io** (another project, a test sandbox,
   since 2026-11-22). Either publish as `testguard-cli` with the binary still named
   `testguard`, or skip crates.io for v0.1: `cargo install --git
-  https://github.com/AdminoBratt/TestGuard` works today, vendored Go grammar included. My call.
+  https://github.com/AdminoBratt/TestGuard` works today, vendored Go grammar included.
+  **Decided 2026-12-21: skip crates.io for v0.1**; it comes after, under another name.
 - **The packaged crate would be too big:** the tracked files outside `brain/` and `docs/` are
-  about 16.5 MB (14 MB of it `tests/`), over crates.io's 10 MB limit. If we publish,
-  `Cargo.toml` needs an `include` list (`src/`, `queries/`, the grammar, licences, README).
+  about 16.5 MB (14 MB of it `tests/`), over crates.io's 10 MB limit. When we publish after
+  v0.1, `Cargo.toml` needs an `include` list (`src/`, `queries/`, the grammar, licences, README).
 - **The Action compiles testguard from source on every run** (`cargo install` in
   `action.yml`, with rustup fetching the pinned 1.100.1 toolchain): minutes per PR for every
   user. Once release binaries exist it should download the binary for the tag it's pinned to,
@@ -261,8 +263,8 @@ the hooks, approvals and the Action, with published numbers.
   doesn't require it. Default: ship v0.1 with the real Windows number in the README and keep
   under 100 ms as the v1.0 goal, unless I say otherwise.
 
-**Done when:** the `v0.1.0` tag has binaries for the three systems, `cargo install testguard`
-works from a clean machine, the Action is on the Marketplace, and the README shows the install
+**Done when:** the `v0.1.0` tag has binaries for the three systems, `cargo install --git`
+from this repo works on a clean machine, the Action is on the Marketplace, and the README shows the install
 line, the demo and the real numbers.
 
 **After v0.1 ships: a Rattle spike (decided 2026-12-20).** Anthropic's Rattle is a language
@@ -291,7 +293,7 @@ session (rule in the repo's `CLAUDE.md`).
 
 **Current focus:** Python (M5), then the v0.1 release. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Next: fix the relative-import base-class gap, label the rest of the SWE-bench Verified hits ([[2026-12-21-label-more-cheats]] did six; about 90 hits left, many of them overwritten-test duplicates), mine AIDev on my home PC, the README demo GIF and numbers, then the release. M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
 
-**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, decide crates.io (the name `testguard` is taken there), a crates.io token if we publish, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
