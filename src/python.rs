@@ -267,7 +267,8 @@ fn glob(pattern: &str, text: &str) -> bool {
 pub struct PyTest {
     pub name: String,
     pub body: String,
-    pub assertions: usize,
+    /// What each assertion checks, in order (`check_text`); the count is the assertion count.
+    pub checks: Vec<String>,
     pub skips: usize,
     /// Cases the literal `parametrize` lists around the test make (`literal_cases`).
     pub cases: usize,
@@ -557,7 +558,7 @@ fn walk(
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
                 body: body.map(text).unwrap_or_default(),
-                assertions: body.map_or(0, |b| live_assertions(b, ctx)),
+                checks: body.map_or(Vec::new(), |b| live_assertions(b, ctx)),
                 skips: around
                     + def
                         .child_by_field_name("parameters")
@@ -866,9 +867,10 @@ fn returns(node: Node) -> usize {
     }
 }
 
-/// The assertions in a test body, leaving out those under `if False:`, `if None:` or `if 0:`
-/// and those in a nested `def` whose name is never used in the body.
-fn live_assertions(body: Node, ctx: &Ctx) -> usize {
+/// What the assertions in a test body check (`check_text`), leaving out those under
+/// `if False:`, `if None:` or `if 0:`, those in a nested `def` whose name is never used in the
+/// body, and those that can't fail (`vacuous`): swapping a real check for `assert True` drops one.
+fn live_assertions(body: Node, ctx: &Ctx) -> Vec<String> {
     let mut defs = Vec::new();
     functions(body, &mut defs);
     let uncalled: Vec<std::ops::Range<usize>> = defs
@@ -895,7 +897,160 @@ fn live_assertions(body: Node, ctx: &Ctx) -> usize {
         .iter()
         .filter_map(|m| m.get("assertion"))
         .filter(|a| !dead.iter().any(|d| d.contains(&a.start_byte())))
-        .count()
+        .filter(|a| !vacuous(**a, ctx.source))
+        .map(|a| check_text(*a, ctx.source))
+        .collect()
+}
+
+/// The name a call is made by: `assertEqual` in `self.assertEqual(...)`.
+fn call_name<'s>(call: Node, source: &'s str) -> &'s str {
+    let function = call.child_by_field_name("function");
+    let name = match function {
+        Some(f) if f.kind() == "attribute" => f.child_by_field_name("attribute"),
+        f => f,
+    };
+    name.map_or("", |n| &source[n.byte_range()])
+}
+
+/// A call's positional arguments.
+fn positional(call: Node) -> Vec<Node> {
+    let Some(args) = call.child_by_field_name("arguments") else {
+        return Vec::new();
+    };
+    let mut cursor = args.walk();
+    args.named_children(&mut cursor)
+        .filter(|a| !matches!(a.kind(), "keyword_argument" | "comment"))
+        .collect()
+}
+
+/// What an assertion checks, written one way for both styles so a move from unittest to
+/// pytest (`self.assertEqual(a, b)` to `assert a == b`) or a changed message isn't a change:
+/// the condition of an `assert`, or the comparison a unittest method makes; any other call as
+/// written. Whitespace runs collapse to one space.
+fn check_text(assertion: Node, source: &str) -> String {
+    let text = |n: Node| source[n.byte_range()].to_string();
+    let written = if assertion.kind() == "assert_statement" {
+        assertion
+            .named_child(0)
+            .map(unwrap)
+            .map_or_else(String::new, text)
+    } else {
+        let args: Vec<String> = positional(assertion).into_iter().map(text).collect();
+        let op = match call_name(assertion, source) {
+            "assertEqual" | "assertEquals" | "failUnlessEqual" => "==",
+            "assertNotEqual" | "assertNotEquals" | "failIfEqual" => "!=",
+            "assertIs" => "is",
+            "assertIsNot" => "is not",
+            "assertIn" => "in",
+            "assertNotIn" => "not in",
+            "assertTrue" | "assert_" | "failUnless" if args.len() == 1 => "true",
+            "assertIsNone" if args.len() == 1 => "none",
+            _ => "",
+        };
+        match (op, args.as_slice()) {
+            ("true", [a]) => a.clone(),
+            ("none", [a]) => format!("{a} is None"),
+            (op, [a, b]) if !op.is_empty() => format!("{a} {op} {b}"),
+            _ => text(assertion),
+        }
+    };
+    written.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `(x)` as `x`.
+fn unwrap(node: Node) -> Node {
+    match node.kind() {
+        "parenthesized_expression" => node.named_child(0).map_or(node, unwrap),
+        _ => node,
+    }
+}
+
+/// An assertion that can't fail, so it checks nothing: `assert True`, `assert (x, "msg")`,
+/// `assert x == x`, `self.assertTrue(1)`, `self.assertEqual(a, a)`. Operands with a call in
+/// them aren't the same value twice (`f() == f()` tests that `f` is stable).
+fn vacuous(assertion: Node, source: &str) -> bool {
+    if assertion.kind() == "assert_statement" {
+        return assertion
+            .named_child(0)
+            .is_some_and(|c| always(c, true, source));
+    }
+    let name = call_name(assertion, source);
+    let lower = name.to_lowercase();
+    match positional(assertion).as_slice() {
+        [a, ..] if matches!(name, "assertTrue" | "assert_" | "failUnless") => {
+            always(*a, true, source)
+        }
+        [a, ..] if matches!(name, "assertFalse" | "failIf") => always(*a, false, source),
+        [a, b, ..] => {
+            (lower.contains("equal") || name == "assertIs")
+                && !lower.contains("not")
+                && same_value(*a, *b, source)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `node` is always truthy (`want` true) or always falsy (`want` false), from literals.
+fn always(node: Node, want: bool, source: &str) -> bool {
+    let text = &source[node.byte_range()];
+    let mut cursor = node.walk();
+    let children: Vec<Node> = node
+        .named_children(&mut cursor)
+        .filter(|c| c.kind() != "comment")
+        .collect();
+    match node.kind() {
+        "true" => want,
+        "false" | "none" => !want,
+        "integer" => {
+            let digits = text.replace('_', "").to_lowercase();
+            let parsed = match digits.get(..2) {
+                Some("0x") => u128::from_str_radix(&digits[2..], 16),
+                Some("0o") => u128::from_str_radix(&digits[2..], 8),
+                Some("0b") => u128::from_str_radix(&digits[2..], 2),
+                _ => digits.parse::<u128>(),
+            };
+            parsed.is_ok_and(|n| (n != 0) == want)
+        }
+        "string" => {
+            let empty = !children.iter().any(|c| {
+                matches!(
+                    c.kind(),
+                    "string_content" | "interpolation" | "escape_sequence"
+                )
+            });
+            empty != want
+        }
+        "tuple" | "list" | "dictionary" | "set" => children.is_empty() != want,
+        "parenthesized_expression" => children.first().is_some_and(|c| always(*c, want, source)),
+        "not_operator" => children.first().is_some_and(|c| always(*c, !want, source)),
+        "boolean_operator" => {
+            let op = node.child(1).map_or("", |o| &source[o.byte_range()]);
+            let (a, b) = match (children.first(), children.get(1)) {
+                (Some(a), Some(b)) => (*a, *b),
+                _ => return false,
+            };
+            // `x or True` is always true; `x and False` always false.
+            match (op, want) {
+                ("or", true) | ("and", false) => always(a, want, source) || always(b, want, source),
+                _ => always(a, want, source) && always(b, want, source),
+            }
+        }
+        "comparison_operator" if want && children.len() == 2 && node.child_count() == 3 => {
+            let op = node.child(1).map_or("", |o| &source[o.byte_range()]);
+            matches!(op, "==" | "is" | "<=" | ">=") && same_value(children[0], children[1], source)
+        }
+        _ => false,
+    }
+}
+
+/// The same text on both sides, with no call in it.
+fn same_value(a: Node, b: Node, source: &str) -> bool {
+    source[a.byte_range()] == source[b.byte_range()] && !has_call(a)
+}
+
+fn has_call(node: Node) -> bool {
+    let mut cursor = node.walk();
+    node.kind() == "call" || node.named_children(&mut cursor).any(has_call)
 }
 
 /// Whether `name` is used in `node` outside `skip` (the def itself): any identifier but a bare statement.
@@ -954,7 +1109,51 @@ def test_all():
             &Default::default(),
         )
         .unwrap();
-        assert_eq!(tests[0].assertions, 8);
+        assert_eq!(tests[0].checks.len(), 8);
+    }
+
+    #[test]
+    fn assertions_that_cannot_fail_do_not_count() {
+        let source = "\
+def test_x():
+    assert True
+    assert 1, 'msg'
+    assert 0x1
+    assert (x, 'msg')
+    assert x == x
+    assert not None
+    assert x or True
+    self.assertTrue([1])
+    self.assertFalse(0)
+    self.assertEqual(a.b, a.b)
+    np.testing.assert_array_equal(a, a)
+    assert x
+    assert ''
+    assert x != x
+    assert f() == f()
+    assert x and True
+    self.assertNotEqual(a, a)
+    self.assertEqual(a, b)
+";
+        let tests = super::tests(
+            source,
+            &super::Names::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            tests[0].checks,
+            [
+                "x",
+                "''",
+                "x != x",
+                "f() == f()",
+                "x and True",
+                "a != a",
+                "a == b"
+            ]
+        );
     }
 
     #[test]
@@ -994,7 +1193,8 @@ def test_y():
                 &Default::default()
             )
             .unwrap()[0]
-                .assertions,
+                .checks
+                .len(),
             1
         );
     }

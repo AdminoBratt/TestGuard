@@ -26,7 +26,7 @@ project tied to my AI-security-lab work.
 
 **Weekly auto-mine** (from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run opens a PR of unlabelled candidates; Admino only checks labels the run marks unsure.
 
-**Current focus:** cutting Python false blocks so testguard pings as rarely as possible (Admino, 2026-12-21; first fix in [[2026-12-21-moved-into-class]], held-out 0 of 14 blocked), then the v0.1 tag. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Base classes are now followed through chains of modules and the held-out set reads 24 of 26 ([[2026-12-21-django-base-classes]]). Next: re-cut the other Python cases with the new cutter, label the leftover SWE-bench Verified hits, mine AIDev on my home PC, the README demo GIF and numbers, then the release (the release PR is open, [[2026-12-21-v0-1-release]]). M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
+**Current focus:** closing the six cheapest evasions, one thread per item, in the order on [[roadmap]] ("Closing the six evasions"; item 1 done for Python in [[2026-12-21-weakened-checks]]), and cutting Python false blocks so testguard pings as rarely as possible (first fix in [[2026-12-21-moved-into-class]], held-out 0 of 14 blocked), then the v0.1 tag. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Base classes are now followed through chains of modules and the held-out set reads 24 of 26 ([[2026-12-21-django-base-classes]]). Next: re-cut the other Python cases with the new cutter, label the leftover SWE-bench Verified hits, mine AIDev on my home PC, the README demo GIF and numbers, then the release (the release PR is open, [[2026-12-21-v0-1-release]]). The rest of block-and-warn waits until after v0.1; Go's score stays pinned in CI.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.
@@ -43,5 +43,5 @@ This page doesn't repeat them.
 ## Open questions
 
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
-- For me: create a bot GitHub account for agents, and make `testguard` a required check in protect-main; before the release, a crates.io token and the Marketplace agreement.
+- For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is skipped for v0.1).
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.

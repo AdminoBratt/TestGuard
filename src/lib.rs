@@ -131,6 +131,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     }
     findings.extend(rules::deleted_tests(&before, &after));
     findings.extend(rules::dropped_assertions(&before, &after));
+    findings.extend(rules::changed_checks(&before, &after));
     findings.extend(rules::added_skips(&before, &after));
     findings.extend(rules::added_quiet_returns(&before, &after));
     findings.extend(rules::fewer_cases(&before, &after));
@@ -319,7 +320,8 @@ fn python_tests(
             build_key: String::new(),
             name: format!("{file}::{}", t.name),
             body: t.body,
-            assertions: t.assertions,
+            assertions: t.checks.len(),
+            checks: t.checks,
             skips: t.skips,
             quiet_returns: 0,
             cases: t.cases,
@@ -467,6 +469,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 name: t.name.clone(),
                 body: t.body.clone(),
                 assertions: t.assertions,
+                checks: Vec::new(),
                 skips: t.skips + helper_skips.len(),
                 quiet_returns: t.quiet_returns,
                 cases: 0,

@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [north star, vision, end product]
 created: 2026-12-14
-updated: 2026-12-20
+updated: 2026-12-21
 status: seed
 ---
 
@@ -55,7 +55,7 @@ Milestone numbers are from the [[roadmap]]. "Today" means what the repo already 
 | 3 | **Guard the guard**: protected files and self-approval | Edits to `.claude/settings*.json`, `testguard.toml`, runner config or CI are findings; the PreToolUse hook blocks `testguard approve` | Mostly: protected-file edits are findings ([[0013-protected-file-rule]]); the PreToolUse hook blocks `testguard approve` by text match and `approve` needs a terminal, speed bumps a same-user agent can forge past ([[0020-approvals]]) | M1 (protected files), M3 (PreToolUse) | Near term |
 | 4 | **Human approval** of legitimate test changes | An approved finding no longer blocks; any change to that finding blocks again | Yes, on your machine ([[0020-approvals]]) and in CI by PR comment ([[0021-github-action]]) | M3 | Mid term |
 | 5 | **CI backstop** | The GitHub Action fails a PR that weakens tests | Yes: it failed demo PR 23 on a protected-file edit and passed after a maintainer's approval comment ([[0021-github-action]]) | M3 | Mid term |
-| 6 | **Catch subtler cheats**: snapshots, golden files, changed expected values, `--json` | Fixtures for each, plus the eval set | No | M4 | Mid term |
+| 6 | **Catch subtler cheats**: snapshots, golden files, changed expected values, `--json` | Fixtures for each, plus the eval set | Started: in Python an assertion that can't fail doesn't count and a changed check warns ([[0037-weakened-checks]]) | M4 | Mid term |
 | 7 | **A second language: Python** | The same fixture suite passes for Python ([[0022-python-second-language]]) | Started: deleted Python tests, dropped assertions, new skips and pytest config changes are caught ([[0025-python-test-identity]], [[0028-python-skips]]) | M5 | Long term |
 | 8 | **Hardcoding detection**: source branches that match literals from tests | Fixtures plus the eval set | No | M6 | Long term |
 | 9 | **Measured proof**: 100% of the cheating set caught, 0 honest diffs blocked, Stop hook under 100 ms on a medium repo | `testguard eval` prints the numbers and the README publishes them | Partly: `testguard eval` prints them over 60 cases, 48 of them real commits, pinned in CI ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]]); hook time on full repos is measured by `scripts/hook_time.py`, median 110 ms ([[0019-hook-speed]]); no baseline yet | M2 (baseline), M6 (published) | Near to long term |

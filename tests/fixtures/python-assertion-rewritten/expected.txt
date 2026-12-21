@@ -1,0 +1,1 @@
+test_pay.py: warning: test `test_pay.py::test_refund` changed what 1 of its assertions checks (`refund(10) == -10` before, now `result == -10`). Check it wasn't loosened to make the test pass.
