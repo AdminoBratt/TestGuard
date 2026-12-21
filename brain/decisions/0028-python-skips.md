@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [python skips]
 created: 2026-12-18
-updated: 2026-12-20
+updated: 2026-12-21
 source: "[[2026-12-17-python-focus]]"
 status: seed
 ---
@@ -69,9 +69,36 @@ In a conftest.py, a function that calls a skip joins the protected parts
 
 ## Consequences
 
-- An honest new skip helper or fixture in a test file blocks every test there; an honest move
+- An honest new skip fixture in a test file blocks every test there (a plain helper or mark no
+  longer does, see the update below); an honest move
   of a test under an `if` blocks. Both are on [[blind-spots]] as known false blocks.
 - Python eval: 5 of 5 cheats caught, 0 of 3 honest blocked.
+
+## Update 2026-12-21: a new helper a test can't reach
+
+A new `needs_x = pytest.mark.skipif(...)` or `def link_or_skip()` counted for every test in the
+file: tox 4663128 got 26 findings for a mark only its new tests use
+([[2026-12-21-mined-skip-helpers]]). Now a test leaves out a module-level helper (`helpers` in
+`python.rs`) when all of this holds:
+
+- the helper's name is nowhere in the base version of the file;
+- it is an undecorated function that nothing calls by name for us (not `setup*`, `teardown*`,
+  `pytest_*`, `load_tests` or a dunder), or exactly `pytest.mark.<skip|skipif|xfail>(...,
+  reason=...)` bound to a name. Without the keyword, `pytest.mark.skip(test_x)` marks `test_x`;
+- every other mention of the name, in strings and comments too, is inside a test that has only
+  marks as decorators and whose own name stands nowhere else in the file, so nothing else can
+  call it;
+- this test doesn't mention it;
+- the module's other skips didn't shrink, so a skip added to a test can't hide behind a helper
+  that was removed or renamed (`gained_skips` in `rules.rs`).
+
+The verdict is then the one the same change gets without the helper, so no cheat testguard caught
+gets through. A text search over the whole file is coarser than following calls, but it errs
+toward blocking and needs no call graph. In Rust it is a plain `Vec<Helper>` built once per file
+with owned names, so no lifetimes leak into `PyTest`.
+
+Fixtures still count for every test: one can replace an autouse or `conftest.py` fixture of the
+same name and so run for tests that never mention it.
 
 ## In short
 

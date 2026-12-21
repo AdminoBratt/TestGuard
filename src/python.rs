@@ -270,8 +270,20 @@ pub struct PyTest {
     /// What each assertion checks, in order (`check_text`); the count is the assertion count.
     pub checks: Vec<String>,
     pub skips: usize,
+    /// The part of `skips` that every test of the file counts: module-level skips and marks,
+    /// and the skips of the module's functions.
+    pub module_skips: usize,
+    /// The part of `module_skips` in helpers this test can't reach, by name (`helpers`).
+    pub idle: Vec<(String, usize)>,
     /// Cases the literal `parametrize` lists around the test make (`literal_cases`).
     pub cases: usize,
+}
+
+/// A module-level skip helper or mark that only the tests mentioning it can reach.
+struct Helper {
+    name: String,
+    skips: usize,
+    mentions: Vec<usize>,
 }
 
 /// The queries and test definitions one walk of a file needs.
@@ -286,6 +298,7 @@ struct Ctx<'a> {
     imported: &'a HashMap<String, usize>,
     /// Module-level `test*` functions aren't tests (a file only unittest finds).
     unittest_only: bool,
+    helpers: Vec<Helper>,
     /// Functions named like assertions that can't fail (`hollow_assertions`), here or imported.
     hollow: HashSet<String>,
 }
@@ -424,7 +437,7 @@ pub fn tests(
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut hollow = hollow_in(root, source, assertions);
     hollow.extend(imported_hollow.iter().cloned());
-    let ctx = Ctx {
+    let mut ctx = Ctx {
         source,
         test_fns,
         test_classes,
@@ -433,11 +446,136 @@ pub fn tests(
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
         imported,
         unittest_only: pytest.unittest_only,
+        helpers: Vec::new(),
         hollow,
     };
+    ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
-    walk(root, "", (0, 1), &ctx, &mut tests);
+    let module_skips = walk(root, "", (0, 1), &ctx, &mut tests);
+    for test in &mut tests {
+        test.module_skips = module_skips;
+    }
     Ok(tests)
+}
+
+/// Where `name` stands as a whole word in `source`, in code, strings and comments alike.
+pub fn mentions(source: &str, name: &str) -> Vec<usize> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    source
+        .match_indices(name)
+        .map(|(at, _)| at)
+        .filter(|&at| !source[..at].ends_with(word) && !source[at + name.len()..].starts_with(word))
+        .collect()
+}
+
+/// The module's skip helpers that can't act on a test that doesn't mention them: an undecorated
+/// function nothing calls by name for us (not `setup_module`, a `pytest_*` hook or a dunder), or a
+/// plain `needs_x = pytest.mark.skipif(..., reason=...)`. Every mention outside the definition must
+/// be in a test, and nothing else in the file may mention that test, or it could be reached through
+/// it. Anything less sure isn't listed, so it counts for every test (ADR 0028).
+fn helpers(root: Node, ctx: &Ctx) -> Vec<Helper> {
+    let source = ctx.source;
+    let text = |node: Node| &source[node.byte_range()];
+    let mut statements = Vec::new();
+    flatten(root, source, 0, &mut statements);
+    let mut found: Vec<(Node, &str, usize)> = Vec::new();
+    for (statement, _) in statements {
+        if statement.kind() == "function_definition" && !ctx.test_fns.contains(&statement.id()) {
+            let (Some(name), Some(body)) = (
+                statement.child_by_field_name("name").map(text),
+                statement.child_by_field_name("body"),
+            ) else {
+                continue;
+            };
+            let called_for_us = ["setup", "setUp", "teardown", "tearDown", "pytest_", "__"]
+                .iter()
+                .any(|p| name.starts_with(p))
+                || name == "load_tests";
+            if !called_for_us {
+                let skips = skip_calls(ctx.skips, body, source) + imported_uses(body, ctx);
+                found.push((statement, name, skips));
+            }
+        } else if let Some(a) = statement.named_child(0)
+            && a.kind() == "assignment"
+            && let (Some(left), Some(right)) = (
+                a.child_by_field_name("left"),
+                a.child_by_field_name("right"),
+            )
+            && left.kind() == "identifier"
+            && !matches!(text(left), "pytestmark" | "__test__")
+            && plain_mark(right, ctx)
+        {
+            found.push((statement, text(left), 1));
+        }
+    }
+    found.retain(|(_, _, skips)| *skips > 0);
+    if found.is_empty() {
+        return Vec::new();
+    }
+
+    // Each test definition with its decorators, and whether only pytest can run it: just marks
+    // on it (a fixture can be named `test_x` too), and its name stands nowhere else.
+    let marks: Vec<&str> = found
+        .iter()
+        .filter(|(node, _, _)| node.kind() == "expression_statement")
+        .map(|(_, name, _)| *name)
+        .collect();
+    let mut defs = Vec::new();
+    functions(root, &mut defs);
+    let tests: Vec<std::ops::Range<usize>> = defs
+        .iter()
+        .filter(|d| ctx.test_fns.contains(&d.id()))
+        .filter_map(|d| {
+            let whole = d
+                .parent()
+                .filter(|p| p.kind() == "decorated_definition")
+                .unwrap_or(*d);
+            let only_marks = whole
+                .named_children(&mut whole.walk())
+                .filter(|c| c.kind() == "decorator")
+                .all(|c| {
+                    let mark = text(c).trim_start_matches('@');
+                    mark.starts_with("pytest.mark.") || marks.contains(&mark)
+                });
+            let name = d.child_by_field_name("name").map(text)?;
+            (only_marks && mentions(source, name).len() == 1).then(|| whole.byte_range())
+        })
+        .collect();
+    found
+        .into_iter()
+        .filter_map(|(node, name, skips)| {
+            let mut at = mentions(source, name);
+            at.retain(|m| !node.byte_range().contains(m));
+            let confined = at.iter().all(|m| tests.iter().any(|t| t.contains(m)));
+            confined.then(|| Helper {
+                name: name.to_string(),
+                skips,
+                mentions: at,
+            })
+        })
+        .collect()
+}
+
+/// `pytest.mark.skipif(..., reason=...)` and nothing more: one mark, called once. The keyword
+/// matters: `pytest.mark.skip(test_x)` marks `test_x` itself.
+fn plain_mark(value: Node, ctx: &Ctx) -> bool {
+    let text = |node: Node| &ctx.source[node.byte_range()];
+    value.kind() == "call"
+        && value.child_by_field_name("function").is_some_and(|f| {
+            matches!(
+                text(f),
+                "pytest.mark.skip" | "pytest.mark.skipif" | "pytest.mark.xfail"
+            )
+        })
+        && value.child_by_field_name("arguments").is_some_and(|args| {
+            args.named_children(&mut args.walk()).any(|a| {
+                a.kind() == "keyword_argument"
+                    && a.child_by_field_name("name").map(text) == Some("reason")
+            })
+        })
+        && matches(ctx.marks, value, ctx.source).len() == 1
+        && skip_calls(ctx.skips, value, ctx.source) == 0
+        && imported_uses(value, ctx) == 0
 }
 
 /// Collects the tests among `scope`'s statements, going into test classes only. A test's
@@ -445,13 +583,14 @@ pub fn tests(
 /// it: skip marks on its classes, `pytestmark`, skip calls in a setup function or fixture
 /// there, and one for each `if`, `elif`, `else` or `except` it sits under, since it may not
 /// be defined at all. `__test__ = False` switches a whole scope off, so its tests are gone.
+/// Returns the skips every test in the scope counts.
 fn walk(
     scope: Node,
     prefix: &str,
     (inherited, inherited_cases): (usize, usize),
     ctx: &Ctx,
     tests: &mut Vec<PyTest>,
-) {
+) -> usize {
     let source = ctx.source;
     let text = |node: Node| source[node.byte_range()].to_string();
     let mut statements = Vec::new();
@@ -498,7 +637,7 @@ fn walk(
                     matches(ctx.marks, r, source).len() + imported_uses(r, ctx)
                 });
                 match left.kind() {
-                    "identifier" if text(left) == "__test__" && !on => return,
+                    "identifier" if text(left) == "__test__" && !on => return scope_skips,
                     "identifier" => bindings.push((i, text(left))),
                     // `test_x.__test__ = False`
                     "attribute" => {
@@ -574,6 +713,13 @@ fn walk(
                     + body.map_or(0, |b| {
                         skip_calls(ctx.skips, b, source) + returns(b) + imported_uses(b, ctx)
                     }),
+                module_skips: 0,
+                idle: ctx
+                    .helpers
+                    .iter()
+                    .filter(|h| !h.mentions.iter().any(|m| wrapper.byte_range().contains(m)))
+                    .map(|h| (h.name.clone(), h.skips))
+                    .collect(),
                 cases,
             });
         } else if ctx.test_classes.contains(&def.id())
@@ -588,6 +734,7 @@ fn walk(
             );
         }
     }
+    scope_skips
 }
 
 /// The statements of a scope, looking through `if`, `try` and `with` blocks, each with how

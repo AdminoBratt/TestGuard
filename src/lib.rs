@@ -337,6 +337,17 @@ fn python_tests(
             assertions: t.checks.len(),
             checks: t.checks,
             skips: t.skips,
+            module_skips: t.module_skips,
+            // Only helpers this change adds: an old one is in the base's count too.
+            idle_skips: t
+                .idle
+                .iter()
+                .filter(|(name, _)| {
+                    let base = f.before.as_deref().unwrap_or_default();
+                    python::mentions(base, name).is_empty()
+                })
+                .map(|(_, skips)| skips)
+                .sum(),
             quiet_returns: 0,
             cases: t.cases,
             hard_skips: 0,
@@ -485,6 +496,8 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 assertions: t.assertions,
                 checks: Vec::new(),
                 skips: t.skips + helper_skips.len(),
+                module_skips: 0,
+                idle_skips: 0,
                 quiet_returns: t.quiet_returns,
                 cases: 0,
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),

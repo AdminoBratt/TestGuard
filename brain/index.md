@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-21-mined-skip-helpers]]: 1,800 real commits mined for false blocks; a new skip helper counts only for tests that can reach it
 - [[2026-12-21-hollow-assertion-functions]]: a function named like an assertion that can't fail doesn't count
 - [[2026-12-21-weakened-checks]]: an assertion that can't fail doesn't count, a changed one warns; plan for the six evasions
 - [[2026-12-21-v0-1-release]]: release binaries, the Action downloads one, README for a first user
