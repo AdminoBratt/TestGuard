@@ -213,11 +213,10 @@ the hooks, approvals and the Action, with published numbers.
 
 **3. My settings (only I can do these).**
 
-- Done: `testguard` is a required check on `main`, and agents have a bot account
-  ([[2026-12-21-agents-act-as-botmino]]).
-- Left: two-factor auth and the GitHub Marketplace agreement, needed to list the Action, and
-  turning on "Private vulnerability reporting" in the repo's security settings, or the report
-  link in `SECURITY.md` leads nowhere.
+- Done: `testguard` is a required check on `main`, agents have a bot account
+  ([[2026-12-21-agents-act-as-botmino]]), and private vulnerability reporting, which the link
+  in `SECURITY.md` needs, is on.
+- Left: two-factor auth and the GitHub Marketplace agreement, needed to list the Action.
 
 **4. Release v0.1.0.**
 
@@ -293,7 +292,7 @@ session (rule in the repo's `CLAUDE.md`).
 
 **Current focus:** cutting Python false blocks so testguard pings as rarely as possible (Admino, 2026-12-21; first fix in [[2026-12-21-moved-into-class]], held-out 0 of 14 blocked), then the v0.1 tag. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Done on 2026-12-21: the Django base-class "gap" was the case cutter dropping the base-class file (held-out now 24 of 26), and base classes are followed through chains of modules ([[2026-12-21-django-base-classes]]). Next: re-cut the other Python cases with the new cutter (their scores may move), label the rest of the SWE-bench Verified hits ([[2026-12-21-label-more-cheats]] did six; about 90 hits left, many of them overwritten-test duplicates), mine AIDev on my home PC, the README demo GIF and numbers, then the release. M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
 
-**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, the Marketplace agreement, two-factor auth, private vulnerability reporting (off today, so the link in `SECURITY.md` is dead), and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 

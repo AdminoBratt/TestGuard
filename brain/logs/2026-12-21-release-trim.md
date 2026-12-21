@@ -22,6 +22,8 @@ Read the whole repo before the `v0.1.0` tag and cut what a first visitor shouldn
   [[CONVENTIONS]]) and reworded the third audience on [[product-vision]].
 - [[roadmap]]: removed the outdated "Next real step" and the "Next step" recap, which repeated
   the Status table; marked the bot account, the required check and the release PR as done.
+- Found "Private vulnerability reporting" switched off, so the report link in `SECURITY.md` led
+  nowhere; the owner turned it on the same day.
 - `CLAUDE.md` no longer says agents post as the owner.
 
 ## Decisions (and why)
@@ -31,8 +33,6 @@ Read the whole repo before the `v0.1.0` tag and cut what a first visitor shouldn
 
 ## Open questions / next steps
 
-- Owner: turn on "Private vulnerability reporting" in the repo's security settings. It is off,
-  so the report link in `SECURITY.md` leads nowhere.
 - `requirements.txt` holds only comments, but `.github/workflows/tests.yml` installs it. Remove
   both together in the next workflow PR (the action pin bump after the tag).
 
