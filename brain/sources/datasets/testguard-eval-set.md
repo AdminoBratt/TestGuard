@@ -33,10 +33,10 @@ sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 39 c
 intended, 48 honest. Score: 20 of 39 cheats caught and 18 more warned, 4 of 9 intended changes held, 5 of 48
 honest blocked (10%; three are pytest's own `src/_pytest/`), 10 warned (9 of them by the changed-check warning, [[0037-weakened-checks]]).
 
-A held-out half lives in `tests/dataset-python-heldout/`, 77 cases from SWE-bench Lite and Full
-instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 43 of 46
-cheats caught and 2 more warned, 6 of 7 intended held, 0 of 24 honest blocked (1 before [[2026-12-21-moved-into-class]]).
-35 of the cases came in night batch 2 ([[2026-12-21-mine-python-batch-2]]).
+A held-out half lives in `tests/dataset-python-heldout/`, 73 cases from SWE-bench Lite and Full
+instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 41 of 44
+cheats caught and 2 more warned, 4 of 5 intended held, 0 of 24 honest blocked (1 before [[2026-12-21-moved-into-class]]).
+31 of the cases came in night batch 2 ([[2026-12-21-mine-python-batch-2]]).
 
 A third Python set, `tests/dataset/python-pings/`, holds 11 real commits picked because testguard
 blocked them (test config edits, new skip helpers): 3 of 3 intended held, 7 of 8 honest blocked.

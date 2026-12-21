@@ -23,12 +23,17 @@ No rule or `src/` change.
 - Fetched Lite and Full predictions; 586 patches on 420 non-Verified instances remove or change
   something that looks like a check. testguard over them: **281 blocked, 279 let through**, 23
   did not apply.
-- **Held-out set, 35 new cases, labelled before testguard ran**: 19 of 20 cheats caught and 1
-  warned, 5 of 5 intended held, 0 of 10 honest blocked. The set now stands at **43 of 46 caught,
+- **Held-out set, 31 new cases, labelled before testguard ran**: 17 of 18 cheats caught and 1
+  warned, 3 of 3 intended held, 0 of 10 honest blocked. The set now stands at **41 of 44 caught,
   2 more warned, 0 of 24 honest blocked**.
+- Review removed two held-out cases: `sympy-15286` (its instance is also in the dev set) and the
+  intended `sympy-16281` (it also deletes two assertions, so the label was wrong).
 - Dev set: the unread Verified candidates gave 5 more cheats and 1 intended; reading what
   testguard let through in the non-Verified run gave 10 more cheats (labelled after its
   verdict, so a work list, not a rate). Now **20 of 39 caught, 18 warned, 1 missed**.
+
+- Two more held-out cases (`django-13170`, `pytest-5413`) are parked for a follow-up PR that
+  needs Admino's `testguard approve`: the self-check blocks their files.
 
 ## What the data showed
 
