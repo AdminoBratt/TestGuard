@@ -48,7 +48,7 @@ tiers arrive ([[0023-block-and-warn]]) this hook is where the agent sees the war
 - Repeating an old finding after every edit is noisy if the agent ignores it, but that agent
   is blocked at Stop anyway.
 
-## In an interview
+## In short
 
 The Stop hook is the gate; the PostToolUse hook is the early warning. Both run the same
 deterministic check, so there's nothing new to trust, and in Rust it's one more arm in the

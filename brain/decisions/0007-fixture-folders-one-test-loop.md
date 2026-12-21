@@ -50,7 +50,7 @@ the agent sees, which is part of the product.
 - Running testguard on this repo flags its own fixture files, which are test files on purpose.
   An ignore list arrives with `testguard.toml` in M1.
 
-## In an interview
+## In short
 
 Each case is a folder with the code before, the code after, and the exact expected output,
 and one test runs them all, so adding a case is adding files, not code. The core is pure,

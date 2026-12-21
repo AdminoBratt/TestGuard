@@ -78,7 +78,7 @@ those at once needs no new crate, no cache and no daemon, and leaves every rule 
   `mingw64\bin\git.exe`, about 27 ms per call instead of 18 ms. `hook_time.py` ran from Git
   Bash, which finds the real one first.
 
-## In an interview
+## In short
 
 On Windows the hook spent most of its time waiting: nine git processes started one by one at
 about 25 ms each, and one 100 KB test file kept a single core busy after the rest were done.

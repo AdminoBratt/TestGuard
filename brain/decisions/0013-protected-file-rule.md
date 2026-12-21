@@ -72,7 +72,7 @@ honest config work, but those edits are rare next to code edits and approvals wi
 - This repo's own CI edits would block too, so the planned ignore list in `testguard.toml`
   matters before testguard checks itself.
 
-## In an interview
+## In short
 
 testguard treats the files that decide *whether* tests run (CI, the Makefile, Claude Code's
 hook settings, its own config) as protected: any edit to one blocks until a human approves.

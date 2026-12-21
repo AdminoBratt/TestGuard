@@ -34,7 +34,7 @@ Go first.
 - The second language in M5 is Python, chosen 2026-12-17 ([[0022-python-second-language]]); C#
   and TypeScript are out of the plan.
 
-## In an interview
+## In short
 
 Go's test convention is fixed by the toolchain, which made it the cheapest language to get
 right first; the fuzzy part, counting assertions, is measured rather than assumed.

@@ -37,7 +37,7 @@ when a feature needs them (clap waits for `approve` and its flags, [[0014-stop-h
 - Each Rust-specific choice I make in a ticket gets a line in the ADR it belongs to, so I can
   defend it.
 
-## In an interview
+## In short
 
 A hook starts a new process every time, so startup cost matters, and tree-sitter's best
 bindings are Rust. It was also a deliberate way to learn Rust on a real problem.

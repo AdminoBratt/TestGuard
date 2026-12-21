@@ -52,7 +52,7 @@ to what testguard looks for. Output on the 48 full repos and both eval reports a
   the CPU), the per-test loop's queries on each test body, and the `Places` walk. On the git
   side, the process starts. The 100 ms gate needs git inside the process as well.
 
-## In an interview
+## In short
 
 I benchmarked each tree-sitter pattern alone and found that walking the tree, not matching,
 was the cost, so four separate queries meant four walks for little extra matching. I joined

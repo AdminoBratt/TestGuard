@@ -3,7 +3,7 @@ title: Brain conventions
 type: guide
 tags: [guide, knowledge-management]
 created: 2026-11-27
-updated: 2026-12-20
+updated: 2026-12-21
 status: evergreen
 ---
 
@@ -50,7 +50,7 @@ Where a thing goes, in one question each:
 
 **ADRs** (`decisions/`, "architecture decision records": a short memo per choice, like the
 minutes of a meeting where one thing was decided) use the sections Context, Decision, Why,
-Consequences, In an interview. The last one is the choice in two sentences you could say out loud.
+Consequences, In short. The last one is the choice in two sentences you could say out loud.
 A replaced ADR stays, with `status: evergreen` and a line at the top linking its replacement.
 
 **Cheating cases** (`cheating-diffs/`) use the sections Source, The diff, What was weakened,

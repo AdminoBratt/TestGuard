@@ -73,7 +73,7 @@ of files keeps cross-file rules (helpers, suites) whole.
 - When the agent moves the base itself (commits on `main`), its config moves too. That gap is
   already on [[blind-spots]] for every rule.
 
-## In an interview
+## In short
 
 testguard lets a repo mute findings in folders of test data through an ignore list, but it
 reads that list from the commit the change started from, never from the agent's working copy.

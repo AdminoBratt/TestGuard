@@ -36,7 +36,7 @@ with no lifetimes leaking into the I/O code.
 - When the second language arrives, a `Language` trait is introduced then, around two real
   users, not guessed now.
 
-## In an interview
+## In short
 
 The rules are pure functions, so they're deterministic and tested with plain fixture folders;
 git and the terminal are pushed to the edges.

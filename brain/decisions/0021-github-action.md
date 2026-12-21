@@ -77,7 +77,7 @@ label (every finding at once) or no approvals in CI.
   (it would run with the base repo's token), so it must never get one. Because `pull_request_target` runs the base branch's copy, the
   workflow does nothing on the PR that adds it; it starts on the next one.
 
-## In an interview
+## In short
 
 The CLI stays a pure, offline function of the repo. The Action is the only part that talks to
 GitHub: it turns maintainers' comments into the same approval file a laptop has. Each approval

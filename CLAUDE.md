@@ -43,7 +43,7 @@ Read this first in every session. It is the shortcut to the full picture.
   A `shortcut:` comment for a blind spot points there.
 - **The vault is updated in the same PR**, using the obsidian skills (`obsidian:obsidian-markdown`
   and friends) and the `/brain-*` commands: a new ADR in `brain/decisions/` for each
-  architecture choice, including why a Rust construct was chosen, with an "In an interview"
+  architecture choice, including why a Rust construct was chosen, with an "In short"
   section; a page in `brain/cheating-diffs/` for each real cheating case, plus its case folder
   in `tests/dataset/cheating/` (scored by `testguard eval`, ADR 0016).
 - `brain/private/` and `brain/.obsidian/` never go to git.
@@ -102,8 +102,7 @@ merge, and the builder never merges its own work.
 - **testguard checks its own PRs** (`.github/workflows/testguard.yml`, the action pinned to a
   merged commit). A PR that edits a protected file (a workflow, `.claude/settings*.json`,
   `testguard.toml`) fails it until Admino comments `testguard approve <code>` on the PR. Agents
-  never post that comment, even though they post as his account
-  ([blind spots](brain/maps/blind-spots.md)): ask him.
+  never post that comment ([blind spots](brain/maps/blind-spots.md)): ask him.
 
 ## Commands
 

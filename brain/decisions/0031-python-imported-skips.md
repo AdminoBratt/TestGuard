@@ -65,7 +65,7 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
   file, not the module with the mark. Since 2026-12-21 `scripts/patch_case.py` also keeps the
   modules a test class takes its base from; skip-holding modules are still left out.
 
-## In an interview
+## In short
 
 A skip doesn't have to be in the test file. testguard follows `from x import y` to the module,
 asks whether `y` skips, and counts it where the test uses it, reading the module before and

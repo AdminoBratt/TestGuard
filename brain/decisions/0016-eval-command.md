@@ -69,7 +69,7 @@ are most of its time, and which files git hands over decides what the rules can 
 - A missed case is a [[blind-spots]] row; when a rule starts catching it, the score moves and
   nothing else needs editing.
 
-## In an interview
+## In short
 
 testguard has its own scoring command: it replays labelled cheating and honest diffs through
 the same git path the Stop hook uses and prints the catch rate, the false-block rate and the

@@ -41,7 +41,7 @@ again in CI.
    human to run `testguard approve`." The agent cannot run `approve` itself.
 2. **A CI pipeline.** The GitHub Action runs `testguard check` on every PR, the backstop the
    agent can't touch from its session.
-3. **A recruiter or interviewer reading the repo.** The README shows a demo GIF and the real
+3. **A developer deciding whether to trust it.** The README shows a demo GIF and the real
    measured numbers on a published dataset of cheating and honest diffs.
 
 ## The capabilities, mapped to the roadmap

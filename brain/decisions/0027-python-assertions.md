@@ -51,7 +51,7 @@ leaves `test_x` with 0 assertions.
   replaces a real `assert`; logged on [[blind-spots]].
 - A weaker check at the same count (`assert x` for `assert x == 5`) is M4's work, as for Go.
 
-## In an interview
+## In short
 
 Python has no single assertion API, so I count by shape and by name: the assert statement,
 anything called assert* or fail (and the old failIf/failUnless), and pytest's context managers. A cheat has to remove one of

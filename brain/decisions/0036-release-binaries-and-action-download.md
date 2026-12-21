@@ -48,7 +48,7 @@ dependency. A cross-build on one macOS runner avoids a second, deprecated Intel 
   matching and a mismatching checksum.
 - Not done: Linux arm64 and musl builds, signing, the crates.io publish.
 
-## In an interview
+## In short
 
 I removed a build-from-source step that cost every user minutes per PR and replaced it with a
 checksummed binary download, tested with a fake `curl`. It fails closed: if the binary can't

@@ -36,7 +36,7 @@ change: if the agent changes the test again, the hash changes and it blocks agai
 - The PreToolUse hook is a speed bump, not a wall; the real wall is that the agent's session
   shouldn't have write access to the data dir. Protected-file rules cover the hook config.
 
-## In an interview
+## In short
 
 The thing being guarded can't hold the key. Approvals sit where the agent can't write, and
 each one is pinned to an exact change by a hash.

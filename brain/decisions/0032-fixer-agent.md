@@ -61,7 +61,7 @@ signs off its own work.
   one when a user asks.
 - A demo GIF of the run for the README needs a real terminal recording (Admino's PC).
 
-## In an interview
+## In short
 
 testguard is the judge and the fixer is the worker, and the two never mix: the judge is
 deterministic Rust with no model in it, the worker is a model with no power to approve. Making

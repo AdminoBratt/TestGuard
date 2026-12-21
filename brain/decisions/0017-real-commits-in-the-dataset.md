@@ -56,7 +56,7 @@ without pretending a miss is right: a `MISSED` line says it's missed.
 - Labelling `intended` is a judgment. Each one says why in `SOURCES.md`.
 - Every rule change that moves a case updates `expected.txt`.
 
-## In an interview
+## In short
 
 testguard is scored on 48 real commits from 8 well-known Go projects, picked by a fixed rule,
 next to the cheats. Commits that weaken tests on purpose get their own label, so a correct

@@ -58,7 +58,7 @@ fixture guards against.
 - Replacing a strong check with a weak one at the same count passes. Expected-value changes
   are M4.
 
-## In an interview
+## In short
 
 testguard counts explicit failure calls per test, with tree-sitter patterns that live in a
 query file, and blocks when the count drops. It doesn't resolve types, so it is fast and

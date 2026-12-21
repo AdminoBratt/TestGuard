@@ -84,7 +84,7 @@ intended change for no way out for a cheating one; a stuck agent costs a keypres
 - The hook needs testguard on `PATH` and a base branch that exists; either missing blocks every
   stop, with the error on stderr.
 
-## In an interview
+## In short
 
 testguard plugs into Claude Code's Stop hook: when the agent says it's done, `testguard hook
 stop` diffs the project against the base branch and, if a test was weakened, exits 2 with the
