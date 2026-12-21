@@ -46,9 +46,9 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
-- [[2026-12-21-release-trim]]: whole-repo review before v0.1: outdated text trimmed, clearer section names
 - [[2026-12-21-v0-1-release]]: release binaries, the Action downloads one, README for a first user
 - [[2026-12-21-moved-into-class]]: a Python test moved into a class is the same test; held-out false blocks 1 to 0
+- [[2026-12-21-release-trim]]: whole-repo review before v0.1: outdated text trimmed, clearer section names
 - [[2026-12-21-django-base-classes]]: the held-out Django misses were a cutting error; base classes now followed through chains
 - [[2026-12-21-v0-1-gap-review]]: what the v0.1 release plan missed (crates.io name taken, crate size, Action builds from source)
 - [[2026-12-21-agents-act-as-botmino]]: agent sessions now open PRs as the botmino account
