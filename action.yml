@@ -1,4 +1,4 @@
-name: testguard
+name: 'TestGuard: stop weakened tests'
 description: >-
   Fails a pull request that weakens its tests. A maintainer approves one finding by commenting
   `testguard approve <code>` on the PR and re-running the job (ADR 0021).
@@ -19,6 +19,9 @@ inputs:
   token:
     description: Reads the PR's comments for approvals.
     default: ${{ github.token }}
+branding:
+  icon: shield
+  color: blue
 runs:
   using: composite
   steps:

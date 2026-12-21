@@ -255,7 +255,7 @@ the hooks, approvals and the Action, with published numbers.
   refresh covers this; it should also say plainly what isn't caught yet ([[blind-spots]]).
 - **Small first-user files:** a `SECURITY.md` (how to report a way to sneak past testguard),
   a short `CHANGELOG.md` for the release notes, and `rust-version` in `Cargo.toml`.
-- **Marketplace:** the `name: testguard` in `action.yml` must be unique on the Marketplace and
+- **Marketplace (name settled 2026-12-21: `testguard` is a GitHub account, so the action is "TestGuard: stop weakened tests", with branding):** the `name` in `action.yml` must be unique on the Marketplace and
   must not match another GitHub user or organization; not checked yet (GitHub's site is out
   of reach from the cloud). Adding `branding` (icon, color) makes the listing look finished.
   Publishing needs two-factor auth on my account.
