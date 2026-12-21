@@ -74,7 +74,7 @@ adds anything, and it needs only the standard library.
 - The eval's times now mean "the changed files only"; the hook-time number comes from
   `scripts/hook_time.py`.
 
-## In an interview
+## In short
 
 The Stop hook was ten times over its time budget on real repos, which the eval had hidden
 because its cases hold only the changed files. Profiling showed the same files parsed several

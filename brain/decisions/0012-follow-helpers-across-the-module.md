@@ -65,7 +65,7 @@ so the same diff still gives the same verdict on every machine.
 - A helper that takes an interface and lives in a file without `import "testing"` isn't
   followed. Logged on [[blind-spots]].
 
-## In an interview
+## In short
 
 testguard follows a test's helper calls through the whole Go module, using go.mod to find
 packages, and only through files that use the testing package, so it stays fast. If an agent

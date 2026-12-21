@@ -34,7 +34,7 @@ moment; passing silently costs trust in the whole tool.
   broken tests can't pass anyway.
 - Grammar gaps become false blocks, which the dataset in M2 will surface.
 
-## In an interview
+## In short
 
 A guard that fails open has a bypass built in. testguard treats "I can't tell" as "no".
 

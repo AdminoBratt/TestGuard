@@ -52,7 +52,7 @@ knew the defaults ([[0025-python-test-identity]]), so in a project that names it
 - A few more file reads per run: one existence check per config name per folder above a
   changed Python file.
 
-## In an interview
+## In short
 
 pytest lets a project say what a test looks like. testguard now reads those settings from the
 base branch's config and adds them to the defaults, so a renamed test convention can't hide a

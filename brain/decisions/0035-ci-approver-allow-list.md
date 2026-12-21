@@ -52,7 +52,7 @@ as default makes the common case (a personal repo) safe with no config. The chec
 - `tests/test_action_approvals.py` runs the step's own script against a fake `gh` and real
   `jq`, so the allow-list is tested where it lives.
 
-## In an interview
+## In short
 
 My agents have their own GitHub account with write access, so "anyone who can write" was no
 longer "a human". I switched CI approval to an explicit allow-list of human logins that

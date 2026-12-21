@@ -58,7 +58,7 @@ fuzzier (similar bodies) would need a threshold, which is a guess.
 - A test file whose base version doesn't parse also blocks, even though the agent can't fix
   the base. Rare, and a human should look anyway.
 
-## In an interview
+## In short
 
 A test is identified the way Go identifies it, package plus name, and a rename only counts
 if the body is identical, so there's no similarity threshold to argue with. Unparseable

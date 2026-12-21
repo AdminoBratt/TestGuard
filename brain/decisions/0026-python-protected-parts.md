@@ -71,7 +71,7 @@ file ([[0013-protected-file-rule]]). For Python that would block every honest ed
 - An honest edit to `tox.ini` or `pytest.ini` blocks until a human approves, as for a
   Makefile.
 
-## In an interview
+## In short
 
 I protected the part of the file that decides which tests run, not the whole file. A
 pyproject.toml is mostly package metadata, and blocking every version bump would teach people

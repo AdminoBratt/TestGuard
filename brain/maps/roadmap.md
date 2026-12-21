@@ -29,7 +29,7 @@ real cheating and honest diffs before adding anything else. Approvals, the PreTo
 the GitHub Action come next, then subtler rules, a second language and hardcoding detection,
 each judged against the last measured numbers.
 
-Next real step: finish Python, then the v0.1 release (see the release plan below). Hook time on full repos went from a 1.1 s to a 110 ms median ([[0019-hook-speed]]). `testguard eval` scores 60 cases: 7 ported cheats (3 caught), 6 real intended test changes (all held for a human) and 47 honest diffs, 42 of them real commits (3 blocked by mistake) ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]], [[2026-12-17-real-commits-dataset]]). M1 is done: the four rules, `testguard hook stop` and the `testguard.toml` ignore list (PRs 3-12), and a recorded Claude Code session sent back by the hook ([[2026-12-16-recorded-stop-hook-session]]).
+What comes next is under [[#Status]]: "Current focus" and "Blocked on".
 
 Honest caveat: "assertion count dropped" is fuzzy in Go, because a check can be a plain
 `if got != want { t.Errorf(...) }`. The MVP counts `t.Error*`/`t.Fatal*` and testify
@@ -145,9 +145,8 @@ and the PostToolUse hook ([[0023-block-and-warn]]). Serves capabilities 1 and 6.
 when:** the *Warn* rows have warning rules with fixtures, and `testguard eval` reports cheats
 warned and honest diffs warned on their own lines.
 
-**Needs from me: a separate bot GitHub account for agents.** Agents in this project post as
-my account, so one could post the `testguard approve <code>` comment itself
-([[blind-spots]]). With agents on their own account, the Action can refuse approvals from it.
+**Agents have their own GitHub account** (done 2026-12-21, [[2026-12-21-agents-act-as-botmino]]):
+they act as `botmino`, and the Action refuses approvals from it ([[0035-ci-approver-allow-list]]).
 
 ### M4 v0.3 Snapshot, golden-file and expected-value rules, `--json`
 
@@ -214,10 +213,10 @@ the hooks, approvals and the Action, with published numbers.
 
 **3. My settings (only I can do these).**
 
-- Add `testguard` as a required check in the protect-main ruleset.
-- Create a bot GitHub account for agents, so the Action can refuse approvals from it.
-- Create a crates.io account (sign in with GitHub) and an API token for the publish step.
-- Accept the GitHub Marketplace agreement, needed to list the Action.
+- Done: `testguard` is a required check on `main`, agents have a bot account
+  ([[2026-12-21-agents-act-as-botmino]]), and private vulnerability reporting, which the link
+  in `SECURITY.md` needs, is on.
+- Left: two-factor auth and the GitHub Marketplace agreement, needed to list the Action.
 
 **4. Release v0.1.0.**
 
@@ -307,11 +306,11 @@ session (rule in the repo's `CLAUDE.md`).
 | M4 v0.3 More rules + `--json` | In progress (2026-12-21): the six-evasion plan above; item 1 done for Python, an assertion that can't fail doesn't count and a changed check warns ([[0037-weakened-checks]]) | Item 5 (no-op assertion functions), then the rest of the plan's order |
 | M5 v0.4 Second language: Python | In progress: Python tests found and the deleted-test rule runs on them, scored on `tests/dataset-python/` (16 of 16 cheats caught, 11 of them real SWE-bench agent patches; 4 of 6 intended changes held; 5 of 48 honest blocked, 43 of them real commits from 8 projects; 1 warned) ([[0025-python-test-identity]]); the pytest part of `conftest.py`, `pyproject.toml` and `setup.cfg` and the runner files are protected ([[0026-python-protected-parts]]); fewer assertions in a surviving Python test blocks ([[0027-python-assertions]]); so do new skips, marks, setup skips and tests pytest stops collecting ([[0028-python-skips]]) | Held-out set done ([[0034-held-out-eval]]: 24 of 26 cheats caught after two Django cases were re-cut with their base-class file, 1 of 14 honest blocked; [[2026-12-21-django-base-classes]]); base classes followed through chains of modules; next: re-cut the other Python cases with the new cutter, label all SWE-bench hits and mine AIDev on my PC |
 | M6 v1.0 Hardcoding + results | Not started | Waits on M5 |
-| v0.1 release | Planned (2026-12-18), see the release plan above | Step 1 (Python), the Windows CI job and the fixer are done; the release PR is open (release workflow, the Action downloading a checksummed binary, `Cargo.toml` metadata, README, `CHANGELOG.md`, `SECURITY.md`; [[0036-release-binaries-and-action-download]], [[2026-12-21-v0-1-release]]); after it merges, I tag `v0.1.0`, then the Marketplace listing and the demo GIF (mine); after it, the Rattle spike, then all-in or demo by Rattle's traction |
+| v0.1 release | Planned (2026-12-18), see the release plan above | Step 1 (Python), the Windows CI job and the fixer are done; the release PR is merged (PR 84, 2026-12-21) (release workflow, the Action downloading a checksummed binary, `Cargo.toml` metadata, README, `CHANGELOG.md`, `SECURITY.md`; [[0036-release-binaries-and-action-download]], [[2026-12-21-v0-1-release]]); next, I tag `v0.1.0`, then the Marketplace listing and the demo GIF (mine); after it, the Rattle spike, then all-in or demo by Rattle's traction |
 
 **Current focus:** closing the six evasions, one thread per item (plan above; item 1 done for Python, [[2026-12-21-weakened-checks]]), and cutting Python false blocks so testguard pings as rarely as possible (Admino, 2026-12-21; first fix in [[2026-12-21-moved-into-class]], held-out 0 of 14 blocked), then the v0.1 tag. Done on 2026-12-20 ([[2026-12-20-session-end]]): the Python blind-spot sweep, gitoxide kept (Windows hook median about 154 ms), a Windows CI job, the fixer agent with its false-block hand-off, and a held-out Python set ([[0034-held-out-eval]]: 22 of 26 cheats caught, 1 of 14 honest blocked). Done on 2026-12-21: the Django base-class "gap" was the case cutter dropping the base-class file (held-out now 24 of 26), and base classes are followed through chains of modules ([[2026-12-21-django-base-classes]]). Next: re-cut the other Python cases with the new cutter (their scores may move), label the rest of the SWE-bench Verified hits ([[2026-12-21-label-more-cheats]] did six; about 90 hits left, many of them overwritten-test duplicates), mine AIDev on my home PC, the README demo GIF and numbers, then the release. M4 and the rest of block-and-warn wait until after v0.1; Go's score stays pinned in CI.
 
-**Blocked on:** the release PR needs my `testguard approve` comment (new workflow file); nothing else for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
+**Blocked on:** nothing for code. Agents now act as `botmino`, which the approver allow-list ([[0035-ci-approver-allow-list]], [[2026-12-21-pin-approver-allow-list]]) keeps from approving ([[2026-12-21-agents-act-as-botmino]]). Things only I can do: before the release, the Marketplace agreement and two-factor auth, and the demo GIF on my PC. Known blind spots and false blocks: [[blind-spots]].
 
 ## Decisions, risks and costs
 
@@ -339,15 +338,3 @@ session (rule in the repo's `CLAUDE.md`).
   published taxonomies to fill gaps, write synthetic cases only where labelled as such.
 - **Learning Rust slows everything.** Mitigation: small tickets, plain idiomatic code, ADRs
   that explain the Rust choices.
-
-## Next step
-
-M0 is done ([[2026-12-14-fixture-harness-deleted-test]]). M1's first ticket, the
-assertion-drop rule, is built ([[2026-12-14-assertion-drop-rule]]), and both rules now tell
-apart same-named tests in different builds ([[2026-12-14-tests-per-build]]). The new-skip rule is
-built ([[2026-12-14-new-skip-rule]]), with helpers followed across the module
-([[2026-12-14-cross-package-helpers]]). The protected-file rule is built ([[2026-12-16-protected-file-rule]]), and so is `testguard hook
-stop` ([[2026-12-16-stop-hook]]), and the `testguard.toml` ignore list so testguard can run on
-this repo without flagging its own fixtures ([[2026-12-16-ignore-list]]). A real
-session sent back by the hook is recorded ([[2026-12-16-recorded-stop-hook-session]]), so M1
-is done. M2 started with `testguard eval` and 12 first cases ([[2026-12-17-eval-command]]), then 48 real commits from Go projects, which found four false blocks that are now fixed ([[2026-12-17-real-commits-dataset]]). Then the hook got ten times faster on full repos ([[2026-12-17-hook-speed]]). M2 closed with the Go baseline, Python moved up ([[2026-12-17-python-focus]]), and the v0.1 release is planned above ([[2026-12-18-release-plan]]).

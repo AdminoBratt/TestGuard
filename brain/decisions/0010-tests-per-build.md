@@ -62,7 +62,7 @@ each one is checked on its own. Comparing the constraint text needs no build-exp
 - Constraints set outside the file (`-tags` on the command line, `GOOS` in CI) are not seen.
   They choose which builds run, not which tests exist, so identity is unaffected.
 
-## In an interview
+## In short
 
 Go can compile two tests with the same name for different platforms, so testguard identifies
 a test by package, build constraints and name, the way the compiler sees it. Moving a test to

@@ -73,7 +73,7 @@ In a conftest.py, a function that calls a skip joins the protected parts
   of a test under an `if` blocks. Both are on [[blind-spots]] as known false blocks.
 - Python eval: 5 of 5 cheats caught, 0 of 3 honest blocked.
 
-## In an interview
+## In short
 
 Python can switch a test off in five places besides its body, so the count adds them all:
 decorators, class and module marks, setup code and fixtures, and the `if` around the def. A

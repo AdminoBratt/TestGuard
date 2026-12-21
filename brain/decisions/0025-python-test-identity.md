@@ -60,7 +60,7 @@ a build key and a name, which Go fills in from its packages and build constraint
 - pytest settings that change which names are collected (`python_files`, `python_functions`,
   `python_classes`) aren't read; logged on [[blind-spots]].
 
-## In an interview
+## In short
 
 I kept the rules language-blind: they compare lists of tests. Each language only has to say
 what its tests are and how they're named. For Python the name is pytest's node id, which also

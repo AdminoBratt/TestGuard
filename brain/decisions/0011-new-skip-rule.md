@@ -100,7 +100,7 @@ existing skip from blocking.
 - More code in `parse.rs`, and the assertion query carries testify's list of assertion names,
   which grows only when testify adds one.
 
-## In an interview
+## In short
 
 testguard counts every way out of a test: skip calls, helpers that skip (by name, or by
 following calls across the folder), and returns that leave code unreachable. An existing test

@@ -41,7 +41,7 @@ now, and most public agent data is Python ([[2026-12-17-python-focus]]).
 - C# and TypeScript are out of the plan. Adding one later means new query files and fixtures,
   behind the same trait.
 
-## In an interview
+## In short
 
 I picked a language whose test conventions are fixed by the toolchain (Go) and then one where
 they're a library convention (pytest). Two is enough to show it generalizes, and the design

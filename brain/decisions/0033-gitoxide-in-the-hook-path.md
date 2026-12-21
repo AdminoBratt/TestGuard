@@ -84,7 +84,7 @@ Rust choices:
 - **`std::path::absolute`**, not `canonicalize`: gix gives paths relative to the current
   folder, and on Windows `canonicalize` returns `\\\\?\\` paths that git can't use.
 
-## In an interview
+## In short
 
 On Windows my hook spent its time starting git processes. I replaced the four that only read
 the repository with gitoxide, got 25% off the median with identical output on 48 real repos,

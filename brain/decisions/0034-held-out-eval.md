@@ -43,7 +43,7 @@ cheapest unseen data there is: same repos, same kind of agent edits, no new down
   reading were left out. It can still be used up: once a rule is tuned against it, it is a
   second practice set and a new held-out set has to be mined (AIDev is the next source).
 
-## In an interview
+## In short
 
 I tuned the rules on one set of agent patches and scored them on another I had never opened:
 84% of 26 cheats caught there against 100% on the set I built them on, so I report the

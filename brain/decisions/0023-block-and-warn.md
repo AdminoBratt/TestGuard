@@ -67,7 +67,7 @@ version this ADR keeps.
 - `testguard eval` prints `warned` for a case that only warns, and totals "warned on N more" for
   cheating and honest cases.
 
-## In an interview
+## In short
 
 Every rule here is a trade-off between missing cheats and blocking honest work. Instead of
 picking one side, the strict version warns and the loose version blocks: the human or a fixer

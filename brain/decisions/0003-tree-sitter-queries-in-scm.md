@@ -36,7 +36,7 @@ and strings; a real parser isn't.
 - Queries are loaded with `include_str!` so the binary stays a single file.
 - No `Language` trait until the second language arrives ([[0004-pure-core-io-at-the-edges]]).
 
-## In an interview
+## In short
 
 I parse code with a real parser, not regexes, and keep each language's rules as tree-sitter
 query files, so supporting a new language is mostly data.

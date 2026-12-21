@@ -90,7 +90,7 @@ Rust choices:
 - CI can't read a person's data folder, so the GitHub Action needs its own way to accept an
   approval (next M3 ticket).
 
-## In an interview
+## In short
 
 An approval is pinned to the exact diff by a cryptographic hash, so it can't be stretched to
 cover a later change, and the honest agent can't make one by accident. But an agent running as

@@ -57,7 +57,7 @@ read: a two-line grammar change and a pinned generator.
 - Grammar fixes upstream don't reach us until we update or drop the vendored copy.
 - Other Go syntax tree-sitter-go doesn't know still blocks. The dataset will show it.
 
-## In an interview
+## In short
 
 The Go parser didn't know a Go 1.26 feature, so testguard blocked valid code. Instead of
 loosening the rule that unreadable files block, I vendored the grammar with a two-line fix
