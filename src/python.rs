@@ -299,6 +299,8 @@ struct Ctx<'a> {
     /// Module-level `test*` functions aren't tests (a file only unittest finds).
     unittest_only: bool,
     helpers: Vec<Helper>,
+    /// Functions named like assertions that can't fail (`hollow_assertions`), here or imported.
+    hollow: HashSet<String>,
 }
 
 /// The test classes of a file, as the ids of their definitions and as names: pytest's
@@ -411,11 +413,13 @@ pub fn base_imports(source: &str, star: bool) -> Result<Vec<Import>, String> {
 /// `pytest` says which functions and classes pytest collects; `imported` maps each name the
 /// file imports to the skips it holds in its own module, and `base_classes` holds the names it
 /// imports that are test classes there, so a subclass of one is a test class too.
+/// `imported_hollow` holds the names it imports that are `hollow_assertions` in their module.
 pub fn tests(
     source: &str,
     pytest: &Names,
     imported: &HashMap<String, usize>,
     base_classes: &HashSet<String>,
+    imported_hollow: &HashSet<String>,
 ) -> Result<Vec<PyTest>, String> {
     let tree = parse(source)?;
     let root = tree.root_node();
@@ -430,16 +434,20 @@ pub fn tests(
         }
     }
     let (test_classes, _) = collect_classes(&found, source, pytest, base_classes);
+    let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
+    let mut hollow = hollow_in(root, source, assertions);
+    hollow.extend(imported_hollow.iter().cloned());
     let mut ctx = Ctx {
         source,
         test_fns,
         test_classes,
-        assertions: ASSERTIONS.as_ref().map_err(|e| e.clone())?,
+        assertions,
         skips: SKIPS.as_ref().map_err(|e| e.clone())?,
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
         imported,
         unittest_only: pytest.unittest_only,
         helpers: Vec::new(),
+        hollow,
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
@@ -1016,7 +1024,8 @@ fn returns(node: Node) -> usize {
 
 /// What the assertions in a test body check (`check_text`), leaving out those under
 /// `if False:`, `if None:` or `if 0:`, those in a nested `def` whose name is never used in the
-/// body, and those that can't fail (`vacuous`): swapping a real check for `assert True` drops one.
+/// body, and those that can't fail (`vacuous`, or a call to one of `ctx.hollow`): swapping a
+/// real check for `assert True` or `assert_ok(x)` with `def assert_ok(x): pass` drops one.
 fn live_assertions(body: Node, ctx: &Ctx) -> Vec<String> {
     let mut defs = Vec::new();
     functions(body, &mut defs);
@@ -1044,9 +1053,106 @@ fn live_assertions(body: Node, ctx: &Ctx) -> Vec<String> {
         .iter()
         .filter_map(|m| m.get("assertion"))
         .filter(|a| !dead.iter().any(|d| d.contains(&a.start_byte())))
-        .filter(|a| !vacuous(**a, ctx.source))
+        .filter(|a| !vacuous(**a, ctx.source) && !calls_hollow(**a, &ctx.hollow, ctx.source))
         .map(|a| check_text(*a, ctx.source))
         .collect()
+}
+
+/// The module-level functions and the methods (as `.name`) `source` defines that are named
+/// like an assertion (the names `queries/python/assertions.scm` counts) but provably check
+/// nothing: no `raise`, no call but to assertions, and no assertion that can fail, a call to
+/// another such function not counting (`def assert_ok(x): pass`, `assert True`, a docstring).
+pub fn hollow_assertions(source: &str) -> Result<HashSet<String>, String> {
+    let tree = parse(source)?;
+    let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
+    Ok(hollow_in(tree.root_node(), source, assertions))
+}
+
+fn hollow_in(root: Node, source: &str, assertions: &Query) -> HashSet<String> {
+    let mut defs = Vec::new();
+    functions(root, &mut defs);
+    let named: Vec<(String, Node)> = defs
+        .iter()
+        .filter_map(|d| {
+            let name = source[d.child_by_field_name("name")?.byte_range()].to_string();
+            let body = d.child_by_field_name("body")?;
+            let assertion_like = name.starts_with("assert")
+                || name == "fail"
+                || name.starts_with("failIf")
+                || name.starts_with("failUnless");
+            // A def inside a function (a Flask route `def fail()` in a test) is left out, since
+            // its name doesn't reach the rest of the file.
+            let mut up = d.parent();
+            while let Some(n) =
+                up.filter(|n| !matches!(n.kind(), "function_definition" | "class_definition"))
+            {
+                up = n.parent();
+            }
+            match up.map(|n| n.kind()) {
+                None => assertion_like.then_some((name, body)),
+                Some("class_definition") => assertion_like.then_some((format!(".{name}"), body)),
+                _ => None,
+            }
+        })
+        .collect();
+    // Start with all of them hollow and take out each that checks something, until none does;
+    // a name counts as real if any definition of it is.
+    let mut hollow: HashSet<String> = named.iter().map(|(n, _)| n.clone()).collect();
+    loop {
+        let real: Vec<String> = named
+            .iter()
+            .filter(|(name, body)| {
+                if !hollow.contains(name) {
+                    return false;
+                }
+                let found = matches(assertions, *body, source);
+                let checks: Vec<Node> = found
+                    .iter()
+                    .filter_map(|m| m.get("assertion"))
+                    .copied()
+                    .collect();
+                may_fail(*body, &checks)
+                    || checks
+                        .iter()
+                        .any(|a| !vacuous(*a, source) && !calls_hollow(*a, &hollow, source))
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        if real.is_empty() {
+            return hollow;
+        }
+        for name in real {
+            hollow.remove(&name);
+        }
+    }
+}
+
+/// A `raise`, or a call that isn't one of `checks`: `validate(x)` may raise, and testguard
+/// can't tell, so a helper that makes one is given the benefit of the doubt.
+fn may_fail(node: Node, checks: &[Node]) -> bool {
+    node.kind() == "raise_statement"
+        || (node.kind() == "call" && !checks.contains(&node))
+        || node
+            .named_children(&mut node.walk())
+            .any(|n| may_fail(n, checks))
+}
+
+/// A call to one of `hollow` by its plain name or as `self.`/`cls.` method; `np.assert_x(...)`
+/// is a library's, which testguard can't see, so it still counts.
+fn calls_hollow(assertion: Node, hollow: &HashSet<String>, source: &str) -> bool {
+    let Some(function) = assertion.child_by_field_name("function") else {
+        return false;
+    };
+    match function.kind() {
+        "identifier" => hollow.contains(call_name(assertion, source)),
+        "attribute" => {
+            function
+                .child_by_field_name("object")
+                .is_some_and(|o| matches!(&source[o.byte_range()], "self" | "cls"))
+                && hollow.contains(&format!(".{}", call_name(assertion, source)))
+        }
+        _ => false,
+    }
 }
 
 /// The name a call is made by: `assertEqual` in `self.assertEqual(...)`.
@@ -1254,6 +1360,7 @@ def test_all():
             &super::Names::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(tests[0].checks.len(), 8);
@@ -1287,6 +1394,7 @@ def test_x():
             &super::Names::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(
@@ -1299,6 +1407,48 @@ def test_x():
                 "x and True",
                 "a != a",
                 "a == b"
+            ]
+        );
+    }
+
+    #[test]
+    fn hollow_assertion_functions() {
+        let source = "\
+def assert_ok(x):
+    pass
+def assert_loop(x):
+    assert_ok(x)
+    assert True
+def assert_raises_on_bad(x):
+    if not x:
+        raise AssertionError(x)
+def assert_wraps(x):
+    assert_raises_on_bad(x)
+def assert_lib(x):
+    np.testing.assert_allclose(x, 1)
+def assert_validated(x):
+    validate(x)
+def assert_vacuous_call(self):
+    self.assertTrue(1)
+class T:
+    def assertNothing(self, x):
+        '''Docstring only.'''
+    def test_route(self):
+        def fail():
+            pass
+";
+        let mut hollow: Vec<String> = super::hollow_assertions(source)
+            .unwrap()
+            .into_iter()
+            .collect();
+        hollow.sort();
+        assert_eq!(
+            hollow,
+            [
+                ".assertNothing",
+                "assert_loop",
+                "assert_ok",
+                "assert_vacuous_call"
             ]
         );
     }
@@ -1323,6 +1473,7 @@ def test_y():
             &super::Names::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(tests[0].skips, 0);
@@ -1336,6 +1487,7 @@ def test_y():
             super::tests(
                 source,
                 &super::Names::default(),
+                &Default::default(),
                 &Default::default(),
                 &Default::default()
             )
@@ -1397,6 +1549,7 @@ def test_a():
             &super::Names::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
         )
         .unwrap()
         .into_iter()
@@ -1417,6 +1570,7 @@ def test_a():
             super::tests(
                 "def test_a(:\n",
                 &super::Names::default(),
+                &Default::default(),
                 &Default::default(),
                 &Default::default()
             )
@@ -1466,12 +1620,17 @@ def test_a():
                       def helper():\n    pass\nclass SpecPay:\n    def check_b(self):\n        pass\n\
                       class SuiteA:\n    def test_c(self):\n        pass\n\
                       class Other:\n    def check_d(self):\n        pass\n";
-        let names: Vec<String> =
-            super::tests(source, &pytest, &Default::default(), &Default::default())
-                .unwrap()
-                .into_iter()
-                .map(|t| t.name)
-                .collect();
+        let names: Vec<String> = super::tests(
+            source,
+            &pytest,
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
         assert_eq!(
             names,
             ["check_a", "it_works", "SpecPay::check_b", "SuiteA::test_c"]
