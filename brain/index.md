@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 Every log, newest first.
 
 - [[2026-12-22-config-edit-rule]]: config edits judged by setting: harmless ones pass, unclear ones warn; honest blocks on 2,287 mined config commits fall from 1,688 to 576, all 13 real loosening edits still block
+- [[2026-12-22-python-parse-cache]]: Python checks on big repos from 22 s to 1.6 s at the 90th percentile, same findings
 - [[2026-12-22-warn-on-source-cheats]]: item 2 of the six evasions: an always-true `__eq__`, a check for pytest and a commented special case in Python source warn; 7 of 36,229 honest commits do; other hardcoding still passes
 - [[2026-12-22-local-guard-bypass]]: item 6 of the six evasions: a commit on local `main` is checked until a remote has it, and `approve` refuses in the agent's shell
 - [[2026-12-22-label-unread-commits]]: night batch 9: all 557 remaining flagged commits read, 2 small weakenings (both blocked today) and 59 `intended`, none touching a helper; item 3 still recommended

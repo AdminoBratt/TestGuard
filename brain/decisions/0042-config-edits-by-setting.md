@@ -1,5 +1,5 @@
 ---
-title: "ADR 0041: config edits are judged setting by setting"
+title: "ADR 0042: config edits are judged setting by setting"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [config edit levels, pass warn block for config]
@@ -9,7 +9,7 @@ source: "[[2026-12-22-config-edit-rule]]"
 status: seed
 ---
 
-# ADR 0041: config edits are judged setting by setting
+# ADR 0042: config edits are judged setting by setting
 
 Status: accepted (Admino, 2026-12-22: safe edits pass, unclear ones warn, only edits that can
 switch tests off block). Narrows [[0013-protected-file-rule]] and [[0026-python-protected-parts]].
@@ -40,7 +40,8 @@ level. The file gets its worst setting's level.
   or a checkout `ref` where tests run; matrix `exclude`; a push or pull-request trigger removed
   or narrowed by `paths` or `types`; a skip-like name or `PYTEST_ADDOPTS` in any value; new
   commands in a tox env that had the test run from `[testenv]`; pytest settings outside a short
-  list; `fail_under`; and anything about testguard's own step.
+  list; a log or report written over a test or code file; an env list (`envlist`, `TOXENV`,
+  `[gh-actions]`) left with only lint envs; `fail_under`; and anything about testguard's own step.
 - **Warn**: all the rest. Python versions, dependency pins, other env vars, install commands, a
   new job, a different action or a branch as its version.
 - **Won't parse, or can be read two ways: block** ([[0001-fail-closed]]). That covers YAML tags,
@@ -49,7 +50,7 @@ level. The file gets its worst setting's level.
   another).
 - **A conftest hook that only prints or declares warns**: `pytest_report_header`,
   `pytest_terminal_summary` and `pytest_unconfigure` with no word for reaching into the run
-  (`config.option`, `session`, `exit`), and `pytest_addoption` or `pytest_configure` that only
+  (`config.option`, `session`, `exit`, `raise`), and `pytest_addoption` or `pytest_configure` that only
   gains options or markers. A changed default blocks: `--runslow` flipped to off skips tests.
   Warn, not pass, since a hook is code; other conftest edits warn too.
 

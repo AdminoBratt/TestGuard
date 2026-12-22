@@ -19,7 +19,7 @@ warnings comes next, in its own thread.
 
 ## What was done
 
-- **The rule** ([[0041-config-edits-by-setting]]): `src/config_edits.rs` parses GitHub workflows, tox,
+- **The rule** ([[0042-config-edits-by-setting]]): `src/config_edits.rs` parses GitHub workflows, tox,
   pytest and coverage config and judges each changed setting. `python::harmless_hook` does the
   conftest part.
 - **The cheats from PR 95's review are pinned** as Rust tests (`config_edits::tests`), next to about
@@ -42,6 +42,14 @@ warnings comes next, in its own thread.
   (looked at once, not tuned on), all 9 `intended` there still held. `python-pings` 7 to 4 of 8,
   `python-honest-dev` 5 to 4 of 13, `python-honest-heldout` 4 of 13, unchanged. Three Go `intended`
   commits no longer block (two version matrices, one linter action bump).
+
+- **The review of PR 105 found 7 holes, all closed, each with a test**: a `\` at the end of a comment
+  hid the `exit 0` below it, `log_file` pointed at a test, a table dropped from a poe or pixi
+  task list, a coverage limit dropped or a report written over a test, `raise SystemExit` and
+  `quit` in a summary hook, a new step that empties tests (`find -delete`, `cp`, `dd`, `tee`,
+  `shred`, `rsync`), and `GOFLAGS: -run=NONE`. Also closed: an env list left with only lint
+  envs, poe's `ignore_fail`, and a tox env name with nested braces. Re-measured after: the
+  numbers above didn't move. What still only warns is on [[blind-spots]].
 
 ## Decisions (and why)
 
@@ -72,6 +80,6 @@ warnings comes next, in its own thread.
 
 ## Connections
 
-- [[0041-config-edits-by-setting]]: the rule and why it's built this way
+- [[0042-config-edits-by-setting]]: the rule and why it's built this way
 - [[2026-12-22-mine-config-edits]]: the data it's built on
 - [[blind-spots]]: what an agent can still do with a warning

@@ -11,7 +11,7 @@ status: seed
 
 # ADR 0013: protected files
 
-> Since 2026-12-22 not every edit blocks: [[0041-config-edits-by-setting]] judges the changed setting.
+> Since 2026-12-22 not every edit blocks: [[0042-config-edits-by-setting]] judges the changed setting.
 
 ## Context
 

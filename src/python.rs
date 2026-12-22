@@ -2,7 +2,7 @@
 
 use crate::parse::matches;
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tree_sitter::{Node, Parser, Query};
 
 /// What a Python test looks like, as tree-sitter patterns (ADR 0003). Baked into the binary.
@@ -103,10 +103,10 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
         let reaches = [
             "skip", "ignore", "select", "collect", "exit", "option.", "session", "items",
             "keyword", "markexpr", "args", "plugin", "environ", "attr", "patch", "stats", "__",
-            "hook", "exec", "eval",
+            "hook", "exec", "eval", "quit", "raise", "abort", "kill",
         ];
         return old.iter().chain(new).all(|text| {
-            let text = text.replace("__version__", "");
+            let text = text.replace("__version__", "").to_lowercase();
             !reaches.iter().any(|w| text.contains(w))
         });
     }
@@ -209,39 +209,15 @@ impl Names {
     /// Adds the settings of one config (`CONFIGS`); a version that can't be read is an `Err`.
     pub fn add_config(&mut self, path: &str, text: &str) -> Result<(), String> {
         let name = path.rsplit('/').next().unwrap_or(path);
-        let values = |key: &str| -> Result<Vec<String>, String> {
-            if name == "pyproject.toml" {
-                let table: toml::Table = text
-                    .parse()
-                    .map_err(|e: toml::de::Error| e.message().to_string())?;
-                let pytest = table.get("tool").and_then(|t| t.get("pytest"));
-                // `[tool.pytest.ini_options]`, or pytest 9's own `[tool.pytest]`.
-                let value = pytest
-                    .and_then(|p| p.get("ini_options"))
-                    .and_then(|o| o.get(key))
-                    .or_else(|| pytest.and_then(|p| p.get(key)));
-                return Ok(match value {
-                    Some(toml::Value::String(s)) => {
-                        s.split_whitespace().map(str::to_string).collect()
-                    }
-                    Some(toml::Value::Array(items)) => items
-                        .iter()
-                        .filter_map(|i| i.as_str())
-                        .map(str::to_string)
-                        .collect(),
-                    _ => Vec::new(),
-                });
-            }
-            let section = if name == "setup.cfg" {
-                "[tool:pytest"
-            } else {
-                "[pytest"
-            };
-            Ok(ini_value(text, section, key))
-        };
-        self.files.extend(values("python_files")?);
-        self.functions.extend(values("python_functions")?);
-        self.classes.extend(values("python_classes")?);
+        let key = (name.to_string(), text.to_string());
+        let mut read = SETTINGS.lock().expect("reading a pytest config panicked");
+        let [files, functions, classes] = read
+            .entry(key)
+            .or_insert_with(|| settings(name, text))
+            .clone()?;
+        self.files.extend(files);
+        self.functions.extend(functions);
+        self.classes.extend(classes);
         Ok(())
     }
 
@@ -279,6 +255,45 @@ impl Names {
     fn class(&self, name: &str) -> bool {
         prefix_or_glob(&self.classes, name)
     }
+}
+
+/// One config's `python_files`, `python_functions` and `python_classes`.
+type Settings = Result<[Vec<String>; 3], String>;
+
+/// Every config read so far, by its file name and text: each Python file asks for the same few.
+static SETTINGS: LazyLock<Mutex<HashMap<(String, String), Settings>>> =
+    LazyLock::new(Default::default);
+
+fn settings(name: &str, text: &str) -> Settings {
+    let keys = ["python_files", "python_functions", "python_classes"];
+    if name != "pyproject.toml" {
+        let section = if name == "setup.cfg" {
+            "[tool:pytest"
+        } else {
+            "[pytest"
+        };
+        return Ok(keys.map(|key| ini_value(text, section, key)));
+    }
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| e.message().to_string())?;
+    let pytest = table.get("tool").and_then(|t| t.get("pytest"));
+    Ok(keys.map(|key| {
+        // `[tool.pytest.ini_options]`, or pytest 9's own `[tool.pytest]`.
+        let value = pytest
+            .and_then(|p| p.get("ini_options"))
+            .and_then(|o| o.get(key))
+            .or_else(|| pytest.and_then(|p| p.get(key)));
+        match value {
+            Some(toml::Value::String(s)) => s.split_whitespace().map(str::to_string).collect(),
+            Some(toml::Value::Array(items)) => items
+                .iter()
+                .filter_map(|i| i.as_str())
+                .map(str::to_string)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }))
 }
 
 /// pytest's rule for test names: a setting is a prefix, or a glob if it has `*`, `?` or `[`.
@@ -389,58 +404,80 @@ struct Ctx<'a> {
     /// Module-level `test*` functions aren't tests (a file only unittest finds).
     unittest_only: bool,
     helpers: Vec<Helper>,
-    /// Functions named like assertions that can't fail (`hollow_assertions`), here or imported.
+    /// Functions named like assertions that can't fail (`hollow_in`), here or imported.
     hollow: HashSet<String>,
 }
 
-/// The test classes of a file, as the ids of their definitions and as names: pytest's
+/// One class of a file, with what decides whether it holds tests.
+struct Class {
+    /// The definition's node id in the tree it was read from.
+    id: usize,
+    name: String,
+    /// Its plain-name bases (`class Refunds(Base)`).
+    bases: Vec<String>,
+    /// It subclasses something named `*TestCase`.
+    test_case: bool,
+    constructor: bool,
+}
+
+fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
+    let mut classes: HashMap<usize, Class> = HashMap::new();
+    for m in found {
+        let named = m.get("class").or(m.get("any_class"));
+        let Some(def) = m
+            .get("class_node")
+            .copied()
+            .or(named.and_then(|n| n.parent()))
+        else {
+            continue;
+        };
+        let class = classes.entry(def.id()).or_insert_with(|| Class {
+            id: def.id(),
+            name: def
+                .child_by_field_name("name")
+                .map_or(String::new(), |n| source[n.byte_range()].to_string()),
+            bases: Vec::new(),
+            test_case: false,
+            constructor: has_constructor(def, source),
+        });
+        class.test_case |= m.contains_key("class_node");
+        class.bases.extend(
+            m.get("any_base")
+                .map(|b| source[b.byte_range()].to_string()),
+        );
+    }
+    classes.into_values().collect()
+}
+
+/// The test classes among `classes`, as the ids of their definitions and as names: pytest's
 /// `python_classes`, unittest `TestCase` subclasses, and a subclass of one in the same file
 /// or of a name in `base_classes`, however deep the chain.
-fn collect_classes(
-    found: &[HashMap<String, Node>],
-    source: &str,
+fn test_classes(
+    classes: &[Class],
     pytest: &Names,
     base_classes: &HashSet<String>,
 ) -> (HashSet<usize>, HashSet<String>) {
-    let mut test_classes = HashSet::new();
-    let mut subclasses = Vec::new();
+    let mut ids = HashSet::new();
     let mut names: HashSet<String> = base_classes.clone();
-    for m in found {
-        if let (Some(class), Some(base)) = (m.get("any_class"), m.get("any_base")) {
-            subclasses.push((*class, source[base.byte_range()].to_string()));
-        }
-        if let Some(class) = m.get("class")
-            && !pytest.unittest_only
-            && pytest.class(&source[class.byte_range()])
-            && !class.parent().is_some_and(|c| has_constructor(c, source))
-        {
-            test_classes.extend(class.parent().map(|c| c.id()));
-            names.insert(source[class.byte_range()].to_string());
-        }
-        if let Some(class) = m.get("class_node") {
-            test_classes.insert(class.id());
-            names.extend(
-                class
-                    .child_by_field_name("name")
-                    .map(|n| source[n.byte_range()].to_string()),
-            );
+    for c in classes {
+        if c.test_case || (!pytest.unittest_only && pytest.class(&c.name) && !c.constructor) {
+            ids.insert(c.id);
+            names.insert(c.name.clone());
         }
     }
     loop {
         let before = names.len();
-        for (class, base) in &subclasses {
-            if names.contains(base.as_str())
-                && let Some(def) = class.parent()
-            {
-                test_classes.insert(def.id());
-                names.insert(source[class.byte_range()].to_string());
+        for c in classes {
+            if c.bases.iter().any(|b| names.contains(b)) {
+                ids.insert(c.id);
+                names.insert(c.name.clone());
             }
         }
         if names.len() == before {
             break;
         }
     }
-    (test_classes, names)
+    (ids, names)
 }
 
 /// pytest skips a class named like a test class that defines `__init__` or `__new__` (it
@@ -462,39 +499,153 @@ fn has_constructor(class: Node, source: &str) -> bool {
     })
 }
 
-/// The names of the test classes a module defines (`collect_classes`), for the files that
-/// import them as base classes; `base_classes` are the test classes it imports in turn.
-pub fn test_class_names(
-    source: &str,
-    pytest: &Names,
-    base_classes: &HashSet<String>,
-) -> Result<HashSet<String>, String> {
-    let tree = parse(source)?;
-    let query = TESTS.as_ref().map_err(|e| e.clone())?;
-    let found = matches(query, tree.root_node(), source);
-    Ok(collect_classes(&found, source, pytest, base_classes).1)
+/// What the checks ask of a module that other files import. It is parsed at most once, and only
+/// when an answer needs more than a look at the text (ADR 0041).
+pub struct Module {
+    source: String,
+    parsed: OnceLock<Result<Facts, String>>,
 }
 
-/// The imports of a module that can make one of its classes a test class: a name used as a
-/// plain base (`class MigrateTests(MigrationTestBase)`), and `*` if `star`.
-pub fn base_imports(source: &str, star: bool) -> Result<Vec<Import>, String> {
-    let tree = parse(source)?;
-    let query = TESTS.as_ref().map_err(|e| e.clone())?;
-    let bases: HashSet<&str> = matches(query, tree.root_node(), source)
-        .iter()
-        .filter_map(|m| m.get("any_base"))
-        .map(|b| &source[b.byte_range()])
-        .collect();
-    Ok(imports(source)?
-        .into_iter()
-        .filter(|i| {
-            if i.name == "*" {
-                star
-            } else {
-                bases.contains(i.local.as_str())
-            }
+/// What one parse of a module finds.
+struct Facts {
+    imports: Vec<Import>,
+    skips: HashMap<String, usize>,
+    hollow: HashSet<String>,
+    classes: Vec<Class>,
+}
+
+/// Every name `queries/python/skips.scm` and `marks.scm` look for: a module without any of
+/// them holds no skip.
+const SKIP_WORDS: [&str; 13] = [
+    "skip",
+    "skipif",
+    "skipIf",
+    "skipUnless",
+    "skipTest",
+    "SkipTest",
+    "importorskip",
+    "xfail",
+    "expectedFailure",
+    "exit",
+    "_exit",
+    "SystemExit",
+    "parametrize",
+];
+
+impl Module {
+    fn read(source: &str) -> Result<Facts, String> {
+        let tree = parse(source)?;
+        let root = tree.root_node();
+        let query = TESTS.as_ref().map_err(|e| e.clone())?;
+        let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
+        let mut facts = Facts {
+            imports: imports(root, source),
+            skips: HashMap::new(),
+            hollow: HashSet::new(),
+            classes: classes(&matches(query, root, source), source),
+        };
+        if may_skip(source) {
+            facts.skips = exported_skips(root, source)?;
+        }
+        if may_be_hollow(source) {
+            facts.hollow = hollow_in(root, source, assertions);
+        }
+        Ok(facts)
+    }
+
+    /// None if it won't parse: it then fails the test run on import anyway.
+    fn facts(&self) -> Option<&Facts> {
+        self.parsed
+            .get_or_init(|| Module::read(&self.source))
+            .as_ref()
+            .ok()
+    }
+
+    pub fn parses(&self) -> bool {
+        self.facts().is_some()
+    }
+
+    /// Whether `skips` or `hollow` has to parse it.
+    pub fn may_weaken(&self) -> bool {
+        may_skip(&self.source) || may_be_hollow(&self.source)
+    }
+
+    pub fn imports(&self) -> &[Import] {
+        self.facts().map_or(&[], |f| &f.imports)
+    }
+
+    /// The skips each name it defines holds (`exported_skips`).
+    pub fn skips(&self) -> impl Iterator<Item = (&String, &usize)> {
+        let facts = may_skip(&self.source).then(|| self.facts()).flatten();
+        facts.into_iter().flat_map(|f| &f.skips)
+    }
+
+    /// Its assertion functions that check nothing (`hollow_in`).
+    pub fn hollow(&self) -> impl Iterator<Item = &String> {
+        let facts = may_be_hollow(&self.source).then(|| self.facts()).flatten();
+        facts.into_iter().flat_map(|f| &f.hollow)
+    }
+
+    /// The names of the test classes it defines, for the files that import them as base
+    /// classes; `base_classes` are the test classes it imports in turn.
+    pub fn test_class_names(
+        &self,
+        pytest: &Names,
+        base_classes: &HashSet<String>,
+    ) -> HashSet<String> {
+        self.facts().map_or(HashSet::new(), |f| {
+            test_classes(&f.classes, pytest, base_classes).1
         })
-        .collect())
+    }
+
+    /// The imports that can make one of its classes a test class: a name used as a plain base
+    /// (`class MigrateTests(MigrationTestBase)`), and `*` if `star`.
+    pub fn base_imports(&self, star: bool) -> impl Iterator<Item = &Import> {
+        let classes = self.facts().map_or(&[][..], |f| &f.classes);
+        let bases: HashSet<&String> = classes.iter().flat_map(|c| &c.bases).collect();
+        self.imports()
+            .iter()
+            .filter(move |i| match i.name.as_str() {
+                "*" => star,
+                _ => bases.contains(&i.local),
+            })
+    }
+}
+
+fn may_skip(source: &str) -> bool {
+    SKIP_WORDS.iter().any(|w| !mentions(source, w).is_empty())
+}
+
+/// Whether it defines a function named like an assertion (`hollow_in`).
+fn may_be_hollow(source: &str) -> bool {
+    source.split("def").skip(1).any(|rest| {
+        let name = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\\');
+        name.starts_with("assert") || name.starts_with("fail")
+    })
+}
+
+/// Every module asked for so far, by its text: a test file's imports lead to the same modules
+/// again and again, and parsing is most of a run.
+static MODULES: LazyLock<Mutex<HashMap<String, Arc<Module>>>> = LazyLock::new(Default::default);
+
+pub fn module(source: &str) -> Arc<Module> {
+    let mut seen = MODULES.lock().expect("a lookup panicked");
+    if let Some(module) = seen.get(source) {
+        return module.clone();
+    }
+    let module = Arc::new(Module {
+        source: source.to_string(),
+        parsed: OnceLock::new(),
+    });
+    seen.insert(source.to_string(), module.clone());
+    module
+}
+
+/// Parses these modules on every core, so asking them something later is quick.
+pub fn parse_all<'a>(modules: impl Iterator<Item = &'a Arc<Module>>) {
+    let mut modules: Vec<_> = modules.collect();
+    modules.sort_by_key(|m| std::cmp::Reverse(m.source.len()));
+    crate::on_every_core(&modules, |m| m.parses());
 }
 
 /// The tests in one Python test file: `test*` functions at module level or in test classes,
@@ -503,7 +654,7 @@ pub fn base_imports(source: &str, star: bool) -> Result<Vec<Import>, String> {
 /// `pytest` says which functions and classes pytest collects; `imported` maps each name the
 /// file imports to the skips it holds in its own module, and `base_classes` holds the names it
 /// imports that are test classes there, so a subclass of one is a test class too.
-/// `imported_hollow` holds the names it imports that are `hollow_assertions` in their module.
+/// `imported_hollow` holds the names it imports that are `hollow_in` in their module.
 pub fn tests(
     source: &str,
     pytest: &Names,
@@ -523,7 +674,7 @@ pub fn tests(
             test_fns.extend(name.parent().map(|f| f.id()));
         }
     }
-    let (test_classes, _) = collect_classes(&found, source, pytest, base_classes);
+    let (test_classes, _) = test_classes(&classes(&found, source), pytest, base_classes);
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut hollow = hollow_in(root, source, assertions);
     hollow.extend(imported_hollow.iter().cloned());
@@ -908,13 +1059,39 @@ pub struct Import {
     pub local: String,
 }
 
+/// The modules `source` may import from, read off the text without parsing it: every
+/// `from <module> import` in it, so at least the ones `imports` finds.
+pub fn mentioned_modules(source: &str) -> HashSet<String> {
+    // `import *`, `import*;` and `import(a)`, but not `importer`.
+    let keyword = |word: &str| {
+        word.strip_prefix("import")
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    mentions(source, "from")
+        .into_iter()
+        .filter_map(|at| {
+            // `from a . b import c` is legal, and so is a `\` before a line end.
+            let words = source[at + "from".len()..]
+                .split(|c: char| c.is_whitespace() || c == '\\')
+                .filter(|w| !w.is_empty());
+            let mut module = String::new();
+            for word in words.take(50) {
+                if keyword(word) {
+                    return Some(module);
+                }
+                module += word;
+            }
+            None
+        })
+        .collect()
+}
+
 /// The `from ... import ...` statements of a module, at module level (through `if`, `try`
 /// and `with`). Plain `import x` is left out: its uses are `x.name`.
-pub fn imports(source: &str) -> Result<Vec<Import>, String> {
-    let tree = parse(source)?;
+fn imports(root: Node, source: &str) -> Vec<Import> {
     let text = |n: Option<Node>| n.map_or(String::new(), |n| source[n.byte_range()].to_string());
     let mut statements = Vec::new();
-    flatten(tree.root_node(), source, 0, &mut statements);
+    flatten(root, source, 0, &mut statements);
     let mut out = Vec::new();
     for (statement, _) in statements {
         if statement.kind() != "import_from_statement" {
@@ -945,20 +1122,19 @@ pub fn imports(source: &str) -> Result<Vec<Import>, String> {
             local,
         }));
     }
-    Ok(out)
+    out
 }
 
 /// The names a module defines at module level that hold a skip, with how many: a function
 /// that calls one (`def needs_db(): pytest.skip(...)`), and a name bound to a skip mark,
 /// directly or through a function of the module (`requires_x = pytest.mark.skipif(...)`, or
 /// xarray's `has_x, requires_x = _importorskip("x")`).
-pub fn exported_skips(source: &str) -> Result<HashMap<String, usize>, String> {
-    let tree = parse(source)?;
+fn exported_skips(root: Node, source: &str) -> Result<HashMap<String, usize>, String> {
     let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
     let marks = MARKS.as_ref().map_err(|e| e.clone())?;
     let text = |n: Node| source[n.byte_range()].to_string();
     let mut statements = Vec::new();
-    flatten(tree.root_node(), source, 0, &mut statements);
+    flatten(root, source, 0, &mut statements);
     // Each function's skip calls and the skip marks in its body.
     let mut functions: HashMap<String, (usize, usize)> = HashMap::new();
     for (statement, _) in &statements {
@@ -1152,12 +1328,6 @@ fn live_assertions(body: Node, ctx: &Ctx) -> Vec<String> {
 /// like an assertion (the names `queries/python/assertions.scm` counts) but provably check
 /// nothing: no `raise`, no call but to assertions, and no assertion that can fail, a call to
 /// another such function not counting (`def assert_ok(x): pass`, `assert True`, a docstring).
-pub fn hollow_assertions(source: &str) -> Result<HashSet<String>, String> {
-    let tree = parse(source)?;
-    let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
-    Ok(hollow_in(tree.root_node(), source, assertions))
-}
-
 fn hollow_in(root: Node, source: &str, assertions: &Query) -> HashSet<String> {
     let mut defs = Vec::new();
     functions(root, &mut defs);
@@ -1429,6 +1599,50 @@ fn functions<'t>(node: Node<'t>, out: &mut Vec<Node<'t>>) {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn skip_words_cover_the_queries() {
+        // The names in a query stand in `"^(skip|xfail)$"` patterns and `"skipTest"` strings.
+        for query in [super::PY_SKIPS, super::PY_MARKS] {
+            let code = query.lines().filter(|l| !l.trim_start().starts_with(';'));
+            for line in code.filter(|l| l.contains("#match?") || l.contains("#eq?")) {
+                let object = ["@module", "@key", "@empty"];
+                if object.iter().any(|o| line.contains(o)) {
+                    continue;
+                }
+                let names = line
+                    .split('"')
+                    .nth(1)
+                    .unwrap()
+                    .replace("_?exit", "exit|_exit");
+                for name in names
+                    .split(['^', '$', '(', ')', '|'])
+                    .filter(|n| !n.is_empty())
+                {
+                    assert!(
+                        super::SKIP_WORDS.contains(&name),
+                        "{name} is in no SKIP_WORDS"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mentioned_modules_finds_every_from_import() {
+        let source = "from a.b import c\nfrom .d import(e)\nfrom . f \\\n import *\nfrom g import*\n\
+                      if x:\n    from .importer import h\n\
+                      from .from_env import i\nfrom .load_from_db import j\nfrom .data_from import k\n\
+                      from l.fromage import m\nfrom from_n import o\nfrom.p import q;from .r import*;x=1\n\
+                      from .s import*#noqa\n# from here on, not an import\nfrom .t import u\n";
+        let found = super::mentioned_modules(source);
+        let module = super::module(source);
+        assert_eq!(module.imports().len(), 14);
+        for import in module.imports() {
+            let module = import.module.replace(' ', "");
+            assert!(found.contains(&module), "{module} not in {found:?}");
+        }
+    }
+
+    #[test]
     fn counts_assertions() {
         let source = "\
 def test_all():
@@ -1527,8 +1741,9 @@ class T:
         def fail():
             pass
 ";
-        let mut hollow: Vec<String> = super::hollow_assertions(source)
+        let mut hollow: Vec<String> = super::Module::read(source)
             .unwrap()
+            .hollow
             .into_iter()
             .collect();
         hollow.sort();
