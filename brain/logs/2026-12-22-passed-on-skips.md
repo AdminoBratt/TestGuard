@@ -25,7 +25,7 @@ the skip goes unnoticed. Without undoing that round's speed, and without new hon
 - It also closes two neighbours: a skip helper that lives in another *test* file now reaches
   the unchanged tests that import it, and a skip helper honestly moved into another module that
   passes it back no longer blocks (it looked like a new skip).
-- Three fixtures (`python-passed-on-skip-helper`, `-moved` and `-replaced`), a CLI test, and 29
+- Three fixtures (`python-passed-on-skip-helper`, `-moved` and `-replaced`), a CLI test, and 33
   hand-made cases outside the repo: all right.
 - The review of PR 115 found four things: a helper named `testing_db` slipped past (names starting
   with `test` were left out everywhere, now only in test files); chained `import *` was slow (over 4 s
