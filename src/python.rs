@@ -2457,7 +2457,7 @@ fn func(
 fn catches_crash(node: Node, source: &str) -> bool {
     let fails = |n: &Node| match n.kind() {
         "raise_statement" | "assert_statement" => true,
-        "call" => call_name(*n, source).contains("fail"),
+        "call" => call_name(*n, source) == "fail",
         _ => false,
     };
     matches!(node.kind(), "try_statement" | "with_statement")
@@ -2486,22 +2486,30 @@ fn only_writes(call: Node, callee: &str) -> bool {
 /// The decorators of a test that can make it fail, as `@name`: not a mark or a skip, which only
 /// say when it runs, but `filterwarnings("error")` does more.
 fn failing_decorators(def: Node, ctx: &Ctx) -> Vec<String> {
-    let wrapper = def.parent().map_or("", |p| &ctx.source[p.byte_range()]);
-    let fails = |name: &&str| match name.strip_prefix("pytest.mark.") {
-        Some(mark) => {
-            mark == "filterwarnings"
-                && (wrapper.contains("(\"error") || wrapper.contains("('error"))
-        }
-        None => {
-            let lower = name.to_lowercase();
-            !["skip", "expectedfailure"]
-                .iter()
-                .any(|w| lower.contains(w))
-                && !ctx.named.contains_key(*name)
-        }
+    let Some(wrapper) = def.parent().filter(|p| p.kind() == "decorated_definition") else {
+        return Vec::new();
     };
-    let names = decorators(def, ctx.source).into_iter().filter(fails);
-    names.map(|d| format!("@{d}")).collect()
+    let mut out = Vec::new();
+    for decorator in children(wrapper).iter().filter(|c| c.kind() == "decorator") {
+        let written = ctx.source[decorator.byte_range()].trim_start_matches('@');
+        let name = written.split('(').next().unwrap_or(written).trim();
+        // `slow = pytest.mark.slow`, then `@slow`
+        let text = ctx.values.assigned(name).unwrap_or(written);
+        let head = text.split('(').next().unwrap_or(text);
+        let fails = if head.contains("mark.") {
+            head.ends_with("filterwarnings")
+                && (text.contains("(\"error") || text.contains("('error"))
+        } else {
+            let lower = head.to_lowercase();
+            !lower.contains("skip")
+                && !lower.contains("expectedfailure")
+                && !ctx.named.contains_key(name)
+        };
+        if fails {
+            out.push(format!("@{name}"));
+        }
+    }
+    out
 }
 
 type Ranges = Vec<std::ops::Range<usize>>;

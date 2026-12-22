@@ -70,3 +70,22 @@ def test_helper():
 
 def test_helper_too():
     run()
+
+
+def emptied():
+    pass
+
+
+def test_helper_also_caught():
+    emptied()
+    try:
+        emptied()
+    except ValueError:
+        pass
+
+
+def test_error_only_logged():
+    try:
+        load(4)
+    except ValueError as error:
+        log_failure(error)

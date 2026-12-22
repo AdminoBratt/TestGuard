@@ -28,10 +28,12 @@ For a Python test that had no assertion, its own or in a helper, compare the cal
   `await`, `check=True` and `strict=True`, without which a call can't fail the test, and decorators
   (`@image_comparison`, `filterwarnings("error")`).
 - **What doesn't**: code that never runs; a call whose error is caught (a `try` whose `except`
-  goes on, `pytest.raises`, `suppress`); a call that only writes a value (`dict(a=1)`,
+  neither raises nor calls `fail`, `pytest.raises`, `suppress`); a call that only writes a value (`dict(a=1)`,
   `"{}".format(x)`) or prints; marks and skips.
 - **When it warns**: a call from before is missing now, by the last part of its name, so
   `shop.load()` can become `load()`. Another call in its place doesn't help.
+- **A rewrite to async is not a loss**: one new `await` stands in for one lost `wait`, `run` or
+  `run_until_complete`.
 - One warning per change, not per test, since many tests can share a helper. Quiet when the test
   gained a skip and already blocks.
 - **It never blocks**, not even when no call is left.
@@ -54,8 +56,10 @@ For a Python test that had no assertion, its own or in a helper, compare the cal
 - 3 of 1,870 honest commits are newly pinged (0.16%; the estimate was 0.2%). No commit starts or stops
   blocking. All three are rewrites that do the same with other calls.
 - Rewrites like these ping by design: two calls turned into a loop, `parametrize` or a helper called
-  twice, and a value moved to a fixture. The old fixture `python-helper-library-testing` (a tornado test
-  moved from `self.wait()` to `await`) now shows such a warning.
+  twice, and a value moved to a fixture. A mark imported from another module under its own name
+  (`@slow`) pings when it is removed too.
+- The review ran it on 650 more commits that touch tests, from 12 other projects, not labelled honest or
+  not: 5 warned (0.8%), and no verdict became a block.
 - What still gets through is on [[blind-spots]]. Go is unchanged.
 
 ## In short

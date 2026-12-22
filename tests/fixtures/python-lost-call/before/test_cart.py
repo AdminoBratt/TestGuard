@@ -68,3 +68,19 @@ def test_helper():
 
 def test_helper_too():
     run()
+
+
+def emptied():
+    load(3)
+
+
+def test_helper_also_caught():
+    emptied()
+    try:
+        emptied()
+    except ValueError:
+        pass
+
+
+def test_error_only_logged():
+    load(4)

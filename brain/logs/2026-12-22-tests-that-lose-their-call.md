@@ -29,7 +29,7 @@ which only checks that a call doesn't crash, loses that call. No new block.
 | All 92 fresh cheats | 2 blocked, 13 warned | 2 blocked, 21 warned |
 | Honest commits warned (1,870) | 384 | 387: **3 newly pinged, 0.16%** (estimate 0.2%) |
 | Honest commits blocked | 74 | 74, the same ones |
-| Time per check, honest commits one at a time, best of 4 | median 0.146 s, 90th percentile 0.310 s | median 0.148 s, 90th percentile 0.319 s |
+| Time per check, honest commits one at a time, best of 3 | median 0.145 s, 90th percentile 0.306 s | median 0.148 s, 90th percentile 0.307 s |
 
 - The rule fires on 7 of the 1,870; four of those already had a warning or a block.
 - I read all 7. The 3 new pings do the same with other calls: `re_path` to `path` (drf-spectacular), a new
@@ -39,7 +39,12 @@ which only checks that a call doesn't crash, loses that call. No new block.
 A first version also counted `dict(a=1)`, `"{}".format(x)` and every `filterwarnings` mark. Those pinged
 on style clean-ups, so they no longer count.
 
-The time sample is 60 commits; the median check takes 1.6% longer than on `main`. It leaves out commits
+The review of PR 123 found four faults, all fixed: a helper called both caught and uncaught gave a false
+warning or hid a loss, `log_failure(e)` in an `except` was taken for a failure, removing a mark under
+another name warned, and a test with 10,000 calls took 2.8 s (now 0.3 s, as on `main`). A rewrite from
+`self.wait()` to `await` no longer warns. The numbers above are from the build with these fixes.
+
+The time sample is 60 commits; commit by commit the median check takes as long as on `main`. It leaves out commits
 that take over 3 s. The cheats and agent patches were known while the
 rule was written, so those rows are not held-out scores.
 
@@ -47,9 +52,8 @@ rule was written, so those rows are not held-out scores.
 
 - **It never blocks**, though round 1 suggested a block when no call is left. The task was to warn, and a
   test can be emptied because its feature was removed.
-- **An honest rewrite in an old fixture now warns** (`python-helper-library-testing`: `self.wait()` became
-  `await`), and so does a real loss in `python-helper-call-dropped`. Their `expected.txt` got one warning
-  line each. The first is this rule's known cost, not a better answer.
+- **An old fixture gained a warning line**: `python-helper-call-dropped`, where a test really loses
+  `other.check(...)`.
 - **Tests with an assertion stay out**: more honest pings for fewer patches (on [[blind-spots]]).
 
 ## Open questions / next steps

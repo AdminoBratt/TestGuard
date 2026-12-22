@@ -337,26 +337,32 @@ pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 /// catching its error, is losing a check (ADR 0051). A warning, once per change, since many tests
 /// can share a helper. Only the last part of a name counts, so `db.save()` can become `save()`.
 pub fn lost_calls(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
-    let key = |call: &str| {
+    fn key(call: &str) -> &str {
         let name = call.rsplit('.').next().unwrap_or(call);
-        name.trim_start_matches('@').to_string()
-    };
+        name.trim_start_matches('@')
+    }
     let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
     for (old, new) in survivors {
         // Already a blocking finding.
         if old.assertions > 0 || gained_skips(old, new) {
             continue;
         }
-        let mut left: Vec<String> = new.calls.iter().map(|c| key(c)).collect();
-        let mut gone = Vec::new();
-        for call in &old.calls {
-            match left.iter().position(|c| *c == key(call)) {
-                Some(i) => {
-                    left.swap_remove(i);
-                }
-                None => gone.push(call),
-            }
+        let mut left: HashMap<&str, usize> = HashMap::new();
+        for call in &new.calls {
+            *left.entry(key(call)).or_default() += 1;
         }
+        let mut take = |name| match left.get_mut(name) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                true
+            }
+            _ => false,
+        };
+        let mut gone: Vec<&String> = old.calls.iter().filter(|c| !take(key(c))).collect();
+        // `self.wait()` or `asyncio.run(...)` rewritten to a new `await`.
+        gone.retain(|c| {
+            !(matches!(key(c), "wait" | "run" | "run_until_complete") && take("await"))
+        });
         if !gone.is_empty() {
             let tests = found.entry((&new.path, gone)).or_default();
             tests.push(&old.name);

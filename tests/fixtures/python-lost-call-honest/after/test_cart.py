@@ -1,5 +1,10 @@
+import asyncio
+
 import pytest
+from pytest import mark
 from shop import Cart, load
+
+slow = pytest.mark.slow
 
 
 def use(cart):
@@ -49,3 +54,25 @@ def test_other_input():
 def test_has_an_assertion():
     cart = Cart()
     assert cart.items == []
+
+
+def run():
+    load(3)
+
+
+def test_same_helper_must_also_fail():
+    run()
+    with pytest.raises(ValueError):
+        run()
+
+
+def test_mark_by_import():
+    load(3)
+
+
+def test_mark_by_name():
+    load(3)
+
+
+async def test_to_async():
+    await load(3)

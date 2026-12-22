@@ -745,8 +745,6 @@ struct HelperChecks {
     direct: usize,
     /// The functions it calls, as called, with how many each holds.
     helpers: Vec<(String, usize)>,
-    /// The calls that end up in code testguard doesn't follow and can fail the test, as written.
-    calls: Vec<String>,
 }
 
 /// The functions Python tests call for their checks, in one version of the files.
@@ -795,14 +793,13 @@ impl<'a> Helpers<'a> {
         // The calls made for their checks first, so a function called both ways counts as those.
         let (first, rest): (Vec<_>, Vec<_>) = func.calls.iter().partition(|c| c.checking);
         for call in first.into_iter().chain(rest) {
-            let counts = call.check.is_none() && !call.caught;
-            let found = self.resolve(path, &call.callee, class);
-            let Some((found, (module, helper))) = found.and_then(|found| {
-                let (module, code) = self.module(&found.0)?;
-                let helper = code.functions.get(&found.1)?;
-                Some((found, (module, helper)))
-            }) else {
-                out.calls.extend(counts.then(|| call.callee.clone()));
+            let Some(found) = self.resolve(path, &call.callee, class) else {
+                continue;
+            };
+            let Some((module, helper)) = self
+                .module(&found.0)
+                .and_then(|(m, code)| Some((m, code.functions.get(&found.1)?)))
+            else {
                 continue;
             };
             let name = match found.1.rsplit_once("::") {
@@ -813,16 +810,11 @@ impl<'a> Helpers<'a> {
                 if let Some(i) = call.check.filter(|_| checks_nothing) {
                     own[i] = None;
                 }
-                out.calls.extend(counts.then(|| call.callee.clone()));
                 continue;
             }
             seen.insert(found.clone(), false);
             let checking = checking && call.checking;
-            let calls = out.calls.len();
             let mut checks = self.expand(&found.0, helper, class, checking, seen, out);
-            if call.caught {
-                out.calls.truncate(calls);
-            }
             if call.inverted {
                 checks = checks.iter().map(|c| format!("fails: {c}")).collect();
             }
@@ -843,6 +835,32 @@ impl<'a> Helpers<'a> {
             out.guards += out.direct;
         }
         own.chain(more).collect()
+    }
+
+    /// The calls whose crash fails the test, as written: its own and those of each function it
+    /// calls that testguard can follow, which stand in for the first call to it.
+    fn crashes(
+        &self,
+        path: &str,
+        func: &python::Func,
+        class: (&str, &str),
+        seen: &mut HashSet<Found>,
+        out: &mut Vec<String>,
+    ) {
+        for call in func.calls.iter().filter(|c| !c.caught) {
+            let found = self.resolve(path, &call.callee, class);
+            let helper = found.and_then(|found| {
+                let (_, code) = self.module(&found.0)?;
+                Some((code.functions.get(&found.1)?, found))
+            });
+            match helper {
+                Some((helper, found)) if seen.insert(found.clone()) => {
+                    self.crashes(&found.0, helper, class, seen, out);
+                }
+                _ if call.check.is_none() => out.push(call.callee.clone()),
+                _ => {}
+            }
+        }
     }
 
     /// The size of `source`, used in `path`, with that of everything it uses.
@@ -1120,7 +1138,13 @@ fn python_tests(
             guards: found.guards,
             direct: found.direct,
             helpers: found.helpers,
-            calls: [&t.decorators[..], &found.calls].concat(),
+            calls: {
+                let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
+                let mut calls = t.decorators.clone();
+                let mut seen = HashSet::from([(f.path.clone(), t.name.clone())]);
+                helpers.crashes(&f.path, &t.func, (&f.path, class), &mut seen, &mut calls);
+                calls
+            },
             skips: t.skips,
             module_skips: t.module_skips,
             runs: t.runs,
