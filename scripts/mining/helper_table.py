@@ -24,11 +24,12 @@ RULES = {
 unl = [f"{r['repo']}:{r['sha'][:7]}" for r in rows if any(k in r["features"] for k in ("via_helper_down", "moved_in", "helper_down", "helper_gutted", "param")) and f"{r['repo']}:{r['sha'][:7]}" not in labels]
 if unl:
     sys.exit("unlabeled: " + " ".join(unl))
-print("| Rule | Rows | honest | intended | weakening | today: blocked | today: warned | today: passes |")
-print("| --- | --- | --- | --- | --- | --- | --- | --- |")
+print("| Rule | Rows | honest | intended | weakening | today: blocked | today: warned | today: passes | timed out |")
+print("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
 for name, test in RULES.items():
     hit = [r for r in rows if test(r["features"])]
     lab = Counter(labels[f"{r['repo']}:{r['sha'][:7]}"] for r in hit)
-    blocked = sum(1 for r in hit if r.get("exit") == 1 or "timeout" in r)
+    blocked = sum(1 for r in hit if r.get("exit") == 1)
+    slow = sum(1 for r in hit if "timeout" in r)
     warned = sum(1 for r in hit if r.get("exit") == 0 and "Warnings" in r.get("out", ""))
-    print(f"| {name} | {len(hit)} | {lab['honest']} | {lab['intended']} | {lab['weakening']} | {blocked} | {warned} | {len(hit) - blocked - warned} |")
+    print(f"| {name} | {len(hit)} | {lab['honest']} | {lab['intended']} | {lab['weakening']} | {blocked} | {warned} | {len(hit) - blocked - warned - slow} | {slow} |")

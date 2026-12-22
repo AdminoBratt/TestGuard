@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-mine-assert-helpers]]: night batch 7: 178k tests and 14,782 real commits measured for checks hidden in helpers and run-time cases; 0 of 980 agent patches do either, and following helpers clears 19 false blocks for at most 10 new ones
 - [[2026-12-22-mine-config-edits]]: night batch 5: 2,432 config and conftest edits from 48 projects sorted by what the key does; class A and B are 74% of the honest blocks, 13 of 78 weakening-looking edits actually loosen
 - [[2026-12-21-mine-changed-asserts]]: night batch 4: 80 changed checks labelled against the upstream fix, 10 diff-only signals measured, none can safely turn the warning into a block
 - [[2026-12-21-mine-honest-python]]: night batch 3: 729 honest commits from 19 projects, 8% blocked and 15% warned, the causes ranked
