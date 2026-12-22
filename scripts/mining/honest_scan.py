@@ -11,8 +11,6 @@ and seconds. Repos are untrusted: they are read and diffed, never built or run.
 """
 import ast, json, os, re, subprocess, sys, time
 
-TG, WORK, OUT = sys.argv[1:4]
-REPOS = sys.argv[4:]
 PER_REPO, LIMIT_S = 40, 60
 TEST = re.compile(r"(^|/)(test_[^/]*|[^/]*_test|tests|conftest)\.py$")
 CONFIG = re.compile(r"(^|/)(tox\.ini|pytest\.ini|setup\.cfg|pyproject\.toml|noxfile\.py|\.github/workflows/.*|Makefile|MANIFEST\.in)$")
@@ -92,31 +90,38 @@ def candidates(repo):
     return found
 
 
-os.makedirs(WORK, exist_ok=True)
-labels = {}
-for slug in REPOS:
-    repo = os.path.join(WORK, slug.replace("/", "__"))
-    if not os.path.isdir(repo):
-        subprocess.run(["git", "clone", "-q", "--depth=800", f"https://github.com/{slug}", repo], env=ENV, timeout=600)
-    for sha, files in candidates(repo):
-        subj = (git(repo, "log", "-1", "--format=%s", sha) or b"").decode().strip()
-        lab, why = label(repo, sha, files)
-        labels[(slug, sha)] = dict(repo=slug, sha=sha, subject=subj, files=files, label=lab, why=why,
-                                   config=[f for f in files if CONFIG.search(f)])
-with open(OUT + ".labels", "w") as f:
-    for r in labels.values():
-        f.write(json.dumps(r) + "\n")
+def main():
+    TG, WORK, OUT = sys.argv[1:4]
+    REPOS = sys.argv[4:]
+    os.makedirs(WORK, exist_ok=True)
+    labels = {}
+    for slug in REPOS:
+        repo = os.path.join(WORK, slug.replace("/", "__"))
+        if not os.path.isdir(repo):
+            subprocess.run(["git", "clone", "-q", "--depth=800", f"https://github.com/{slug}", repo], env=ENV, timeout=600)
+        for sha, files in candidates(repo):
+            subj = (git(repo, "log", "-1", "--format=%s", sha) or b"").decode().strip()
+            lab, why = label(repo, sha, files)
+            labels[(slug, sha)] = dict(repo=slug, sha=sha, subject=subj, files=files, label=lab, why=why,
+                                       config=[f for f in files if CONFIG.search(f)])
+    with open(OUT + ".labels", "w") as f:
+        for r in labels.values():
+            f.write(json.dumps(r) + "\n")
 
-with open(OUT, "w") as out:
-    for r in labels.values():
-        repo = os.path.join(WORK, r["repo"].replace("/", "__"))
-        git(repo, "reset", "-q", "--hard"); git(repo, "clean", "-qfdx")
-        git(repo, "checkout", "-q", "-f", r["sha"])
-        t = time.time()
-        try:
-            p = subprocess.run([TG, "check", f"{r['sha']}^"], cwd=repo, env=ENV, capture_output=True, text=True, timeout=LIMIT_S)
-            r.update(exit=p.returncode, out=p.stdout[-3000:], err=p.stderr[-500:])
-        except subprocess.TimeoutExpired:
-            r.update(timeout=LIMIT_S)
-        r["secs"] = round(time.time() - t, 2)
-        out.write(json.dumps(r) + "\n"); out.flush()
+    with open(OUT, "w") as out:
+        for r in labels.values():
+            repo = os.path.join(WORK, r["repo"].replace("/", "__"))
+            git(repo, "reset", "-q", "--hard"); git(repo, "clean", "-qfdx")
+            git(repo, "checkout", "-q", "-f", r["sha"])
+            t = time.time()
+            try:
+                p = subprocess.run([TG, "check", f"{r['sha']}^"], cwd=repo, env=ENV, capture_output=True, text=True, timeout=LIMIT_S)
+                r.update(exit=p.returncode, out=p.stdout[-3000:], err=p.stderr[-500:])
+            except subprocess.TimeoutExpired:
+                r.update(timeout=LIMIT_S)
+            r["secs"] = round(time.time() - t, 2)
+            out.write(json.dumps(r) + "\n"); out.flush()
+
+
+if __name__ == "__main__":
+    main()
