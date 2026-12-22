@@ -1,0 +1,1 @@
+tests/test_pay.py: warning: the `parametrize` of `cents,left` may give fewer cases, since what makes them shrank (5 entries before, 3 now), so a case that failed may be gone. Check that each removed case is truly obsolete.

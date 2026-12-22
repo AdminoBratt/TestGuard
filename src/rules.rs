@@ -2,7 +2,7 @@
 
 use crate::config_edits::{self, Level};
 use crate::{ChangedFile, Finding};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A test function and where it lives.
 pub struct Test {
@@ -32,10 +32,23 @@ pub struct Test {
     pub quiet_returns: usize,
     /// Cases in literal Python `parametrize` lists around the test; 0 for Go.
     pub cases: usize,
+    /// The size of what each `parametrize` around a Python test takes its cases from, by
+    /// argument names, and whether it's a literal list; empty for Go.
+    pub sources: Vec<(String, bool, CaseSize)>,
     /// Skips not behind a condition.
     pub hard_skips: usize,
     /// For TestMain: whether it gets to `m.Run()`.
     pub reaches_run: bool,
+}
+
+/// How many cases a `parametrize` can get, as far as its source shows: that of
+/// `python::Source` with everything it uses that testguard can follow.
+#[derive(Default)]
+pub struct CaseSize {
+    pub entries: usize,
+    pub gates: usize,
+    /// The names in it that testguard can't follow, which may make cases too.
+    pub unknown: HashSet<String>,
 }
 
 /// The Go package a test belongs to: its directory.
@@ -355,6 +368,49 @@ pub fn fewer_cases(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// The same for cases made at run time (`parametrize("x", make_cases())`), a warning once per
+/// `parametrize`: what makes them lost entries, with nothing new in it that could make others,
+/// or gained a filter, slice, condition or early exit without new entries (ADR 0045).
+pub fn shrunk_sources(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+    let mut found = BTreeSet::new();
+    for (old, new) in survivors {
+        // Already warned about by `fewer_cases`, or blocked by `added_skips`.
+        if new.cases < old.cases || gained_skips(old, new) {
+            continue;
+        }
+        for (names, literal, was) in &old.sources {
+            let Some((_, now_literal, now)) = new.sources.iter().find(|(n, _, _)| n == names)
+            else {
+                continue;
+            };
+            // Two literal lists are `fewer_cases`' business.
+            if *literal && *now_literal {
+                continue;
+            }
+            let what = if now.entries < was.entries && now.unknown.is_subset(&was.unknown) {
+                format!("{} entries before, {} now", was.entries, now.entries)
+            } else if now.gates > was.gates && now.entries <= was.entries {
+                "it gained a filter, slice, condition or early exit".to_string()
+            } else {
+                continue;
+            };
+            found.insert((&new.path, names, what));
+        }
+    }
+    found
+        .into_iter()
+        .map(|(path, names, what)| Finding {
+            warn: true,
+            path: path.clone(),
+            message: format!(
+                "the `parametrize` of `{names}` may give fewer cases, since what makes them shrank \
+                 ({what}), so a case that failed may be gone. Check that each removed case is \
+                 truly obsolete."
+            ),
+        })
+        .collect()
 }
 
 /// A TestMain that doesn't reach `m.Run()` (never calls it, or can return or `os.Exit(0)` first) runs no
