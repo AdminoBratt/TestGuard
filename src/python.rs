@@ -1,5 +1,6 @@
 //! Parses Python test files with tree-sitter. Pure: text in, tests out.
 
+use crate::expected::{self, Expected};
 use crate::parse::{matches, matches_at};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -412,6 +413,8 @@ pub struct PyTest {
     pub cases: usize,
     /// Where the values of every `parametrize` around the test come from (`case_sources`).
     pub sources: Vec<CaseSource>,
+    /// What the names its own checks compare with are set to.
+    pub expected: Vec<Expected>,
 }
 
 /// A module-level skip helper that only the tests mentioning it can reach.
@@ -446,6 +449,8 @@ struct Ctx<'a> {
     helpers: Vec<Helper>,
     /// Functions named like assertions that can't fail (`hollow_in`), here or imported.
     hollow: HashSet<String>,
+    /// What the names of the module and its classes are set to.
+    values: expected::Scope<'a, 'a>,
 }
 
 /// What the files show about whether a test runs.
@@ -803,7 +808,7 @@ fn methods(class: Node, source: &str) -> Vec<String> {
 }
 
 /// The names of a definition's decorators, without their arguments: `pytest.fixture`.
-fn decorators<'s>(def: Node, source: &'s str) -> Vec<&'s str> {
+pub(crate) fn decorators<'s>(def: Node, source: &'s str) -> Vec<&'s str> {
     let Some(wrapper) = def.parent().filter(|p| p.kind() == "decorated_definition") else {
         return Vec::new();
     };
@@ -1230,6 +1235,7 @@ pub fn tests(
         unittest_only: pytest.unittest_only,
         helpers: Vec::new(),
         hollow,
+        values: expected::Scope::new(root, source),
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
@@ -1389,13 +1395,13 @@ fn discards(root: Node, source: &str) -> HashSet<String> {
 /// be defined at all. `__test__ = False` switches a whole scope off, so its tests are gone; in a
 /// class others inherit it's a skip, since they can switch it back on.
 /// Returns the skips every test in the scope counts.
-fn walk(
-    scope: Node,
+fn walk<'a>(
+    scope: Node<'a>,
     prefix: &str,
     shared: Option<&Users>,
     runs: Runs,
     (inherited, inherited_cases, inherited_sources): (usize, usize, &[CaseSource]),
-    ctx: &Ctx,
+    ctx: &Ctx<'a>,
     tests: &mut Vec<PyTest>,
 ) -> usize {
     let source = ctx.source;
@@ -1550,12 +1556,14 @@ fn walk(
         }
         if ctx.test_fns.contains(&def.id()) && !(ctx.unittest_only && prefix.is_empty()) {
             let body = def.child_by_field_name("body");
+            let func = body.map_or_else(Func::default, |b| {
+                func(b, source, ctx.assertions, &ctx.hollow, false)
+            });
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
                 body: body.map(text).unwrap_or_default(),
-                func: body.map_or_else(Func::default, |b| {
-                    func(b, source, ctx.assertions, &ctx.hollow, false)
-                }),
+                expected: ctx.values.expected(&func.compared, def, prefix),
+                func,
                 skips: around
                     + def
                         .child_by_field_name("parameters")
@@ -1643,7 +1651,12 @@ fn walk(
 /// The statements of a scope, looking through `if`, `try` and `with` blocks, each with how
 /// many conditions it sits under (`if`, `elif`, `else` and `except` count; `try`, its `else`
 /// and `finally`, and `with` always run).
-fn flatten<'t>(scope: Node<'t>, source: &str, conditions: usize, out: &mut Vec<(Node<'t>, usize)>) {
+pub(crate) fn flatten<'t>(
+    scope: Node<'t>,
+    source: &str,
+    conditions: usize,
+    out: &mut Vec<(Node<'t>, usize)>,
+) {
     let mut cursor = scope.walk();
     for statement in scope.named_children(&mut cursor) {
         if !matches!(
@@ -1981,7 +1994,7 @@ fn literal_values<'t>(values: Node<'t>, source: &str) -> Option<Node<'t>> {
 
 /// The argument names and the values of each `parametrize(names, values)` call in `node`,
 /// outside nested defs.
-fn parametrizes<'t>(node: Node<'t>, source: &str) -> Vec<(Node<'t>, Node<'t>)> {
+pub(crate) fn parametrizes<'t>(node: Node<'t>, source: &str) -> Vec<(Node<'t>, Node<'t>)> {
     let mut found = Vec::new();
     if !source[node.byte_range()].contains("parametrize") {
         return found;
@@ -2279,6 +2292,8 @@ fn yields(node: Node) -> bool {
 pub struct Func {
     /// What each of its own assertions checks, in order (`check_text`).
     pub checks: Vec<String>,
+    /// The names they compare with (`expected::compared`).
+    pub compared: Vec<String>,
     /// Every call by a plain or dotted name.
     pub calls: Vec<Call>,
     /// A lambda that calls nothing (`check = lambda x: None`), so it can't fail.
@@ -2378,7 +2393,12 @@ fn func(
         }
         stack.extend(n.named_children(&mut cursor));
     }
+    let mut compared = Vec::new();
+    for assertion in &counted {
+        expected::compared(*assertion, source, &mut compared);
+    }
     Func {
+        compared,
         checks: counted
             .iter()
             .map(|a| {
@@ -2491,7 +2511,7 @@ fn dead_code(root: Node, source: &str, found: &[Node]) -> (Ranges, Ranges, Range
 }
 
 /// Children that aren't comments.
-fn children(node: Node) -> Vec<Node> {
+pub(crate) fn children(node: Node) -> Vec<Node> {
     node.named_children(&mut node.walk())
         .filter(|c| c.kind() != "comment")
         .collect()
@@ -2850,7 +2870,7 @@ fn call_name<'s>(call: Node, source: &'s str) -> &'s str {
 }
 
 /// A call's positional arguments.
-fn positional(call: Node) -> Vec<Node> {
+pub(crate) fn positional(call: Node) -> Vec<Node> {
     let Some(args) = call.child_by_field_name("arguments") else {
         return Vec::new();
     };
@@ -2895,7 +2915,7 @@ fn check_text(assertion: Node, source: &str) -> String {
 }
 
 /// `(x)` as `x`.
-fn unwrap(node: Node) -> Node {
+pub(crate) fn unwrap(node: Node) -> Node {
     match node.kind() {
         "parenthesized_expression" => node.named_child(0).map_or(node, unwrap),
         _ => node,

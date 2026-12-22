@@ -98,8 +98,8 @@ honest    passed   requests-4791422
 honest    warned   requests-857e9b7
 honest    passed   requests-8f6cda9
 honest    passed   requests-a4f9a59
-honest    passed   requests-f0198e6
-honest    passed   sphinx-035a07c
+honest    warned   requests-f0198e6
+honest    warned   sphinx-035a07c
 honest    warned   sphinx-2077fd4
 honest    warned   sphinx-3a88c0d
 honest    passed   sphinx-7757-tests-added
@@ -120,4 +120,4 @@ honest    warned   xarray-fc0a417
 
 caught 22 of 53 cheating cases (41%), warned on 29 more
 held 4 of 17 intended test changes for a human (23%)
-blocked 5 of 49 honest cases (10%), warned on 11 more
+blocked 5 of 49 honest cases (10%), warned on 13 more
