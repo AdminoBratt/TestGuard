@@ -1,0 +1,4 @@
+tests/test_alias.py: test `test_alias.py::test_pay` lost assertions (3 before, 0 now, with those in `verify`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_module.py: test `test_module.py::test_pay` lost assertions (3 before, 0 now, with those in `alias.verify`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_plain.py: test `test_plain.py::test_pay` lost assertions (3 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_star.py: test `test_star.py::test_pay` lost assertions (3 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

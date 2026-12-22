@@ -146,6 +146,181 @@ fn check_follows_a_python_skip_helper_into_an_unchanged_test_file() {
 }
 
 #[test]
+fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
+    let shared = "def check(x):\n    same(x, 1)\n\n\ndef same(a, b):\n    assert a == b\n";
+    let fixture = "import pytest\n\n\n@pytest.fixture\ndef total():\n    def run(x):\n        assert x\n\n    return run\n";
+    let dir = repo(
+        "py-gutted-helper",
+        &[
+            ("tests/test_shared.py", shared),
+            ("tests/conftest.py", fixture),
+            (
+                "tests/test_a.py",
+                "from tests.test_shared import check\n\n\ndef test_a():\n    check(1)\n",
+            ),
+            ("tests/test_b.py", "def test_b(total):\n    total(1)\n"),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    // `same` is gutted; `test_a` reaches it through `check`, in a file that didn't change.
+    let gutted = shared.replace("assert a == b", "return a == b");
+    fs::write(dir.join("tests/test_shared.py"), gutted).unwrap();
+    fs::write(
+        dir.join("tests/conftest.py"),
+        fixture.replace("assert x", "print(x)"),
+    )
+    .unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    let out = String::from_utf8_lossy(&out.stdout).to_string();
+    for test in ["test_a.py::test_a", "test_b.py::test_b"] {
+        assert!(
+            out.contains(&format!("test `{test}` lost assertions")),
+            "{out}"
+        );
+    }
+
+    // A stronger helper passes.
+    let stronger = format!("{shared}    assert a\n");
+    fs::write(dir.join("tests/test_shared.py"), stronger).unwrap();
+    fs::write(dir.join("tests/conftest.py"), fixture).unwrap();
+    assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Forty helper modules that pass on everything of all the others: each is asked once.
+#[test]
+fn check_ends_when_helper_modules_import_each_other() {
+    let stars: String = (0..40)
+        .map(|i| format!("from tests.h{i} import *\n"))
+        .collect();
+    let test = "from tests.h0 import check\n\n\ndef test_a():\n    check(1)\n    missing(1)\n";
+    let mut files: Vec<(String, String)> = (0..40)
+        .map(|i| (format!("tests/h{i}.py"), stars.clone()))
+        .collect();
+    let real = format!("{stars}\n\ndef check(x):\n    assert x\n");
+    files[39].1 = real.clone();
+    files.push(("tests/test_a.py".to_string(), test.to_string()));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+    let dir = repo("py-star-cycle", &files);
+    fs::write(
+        dir.join("tests/h39.py"),
+        real.replace("assert x", "print(x)"),
+    )
+    .unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("test `test_a.py::test_a` lost"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The fixtures again, through git: their unchanged tests must be found by what changed.
+#[test]
+fn check_finds_the_unchanged_tests_of_replaced_and_re_exported_helpers() {
+    for case in [
+        "python-helper-reexport-honest",
+        "python-helper-reexport-gutted",
+        "python-helper-replaced",
+    ] {
+        let fixture = Path::new("tests/fixtures").join(case);
+        let side = |side: &str| -> Vec<(String, String)> {
+            let mut files = Vec::new();
+            let mut todo = vec![fixture.join(side)];
+            while let Some(dir) = todo.pop() {
+                for entry in fs::read_dir(dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        todo.push(path);
+                        continue;
+                    }
+                    let name = path.strip_prefix(fixture.join(side)).unwrap();
+                    let name = name.to_str().unwrap().to_string();
+                    files.push((name, fs::read_to_string(path).unwrap()));
+                }
+            }
+            files
+        };
+        let before = side("before");
+        let files: Vec<(&str, &str)> = before.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        let dir = repo(case, &files);
+        git(&dir, &["checkout", "-q", "-b", "work"]);
+        fs::remove_dir_all(dir.join("tests")).unwrap();
+        for (path, text) in side("after") {
+            fs::create_dir_all(dir.join(&path).parent().unwrap()).unwrap();
+            fs::write(dir.join(path), text).unwrap();
+        }
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        let want = fs::read_to_string(fixture.join("expected.txt")).unwrap();
+        let got = String::from_utf8_lossy(&out.stdout).into_owned();
+        // The CLI adds how to approve each finding.
+        let got = got.split("\nTo approve").next().unwrap();
+        assert_eq!(got, want.replace("\r\n", "\n"), "{case}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn a_shrunk_case_source_never_blocks_on_an_unchanged_file() {
+    let broken = "from tests.cases import opts\n# parametrize\ndef test_x(:\n";
+    let good = "import pytest\nfrom tests.cases import opts\n\n\n\
+                @pytest.mark.parametrize(\"opt\", opts())\ndef test_opt(opt):\n    assert opt\n";
+    let dir = repo(
+        "py-shrunk-cases-broken",
+        &[
+            ("tests/cases.py", "def opts():\n    return [1, 2]\n"),
+            ("tests/test_bad.py", broken),
+            ("tests/test_good.py", good),
+            (
+                "tests/imports_bad/test_far.py",
+                &good.replace(
+                    "import pytest\n",
+                    "import pytest\nfrom tests.test_bad import x\n",
+                ),
+            ),
+            ("tests/bad_config/test_near.py", good),
+            ("tests/bad_config/pyproject.toml", "not toml ["),
+        ],
+    );
+    fs::write(dir.join("tests/cases.py"), "def opts():\n    return [1]\n").unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("tests/test_good.py: warning: the `parametrize` of `opt`"),
+        "{text}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_follows_a_shrunk_case_source_into_unchanged_test_files() {
+    let cases = "RATES = [1, 2, 3]\n\n\ndef rates():\n    return sorted(RATES)\n";
+    let test = "import pytest\nfrom tests.cases import rates\n\n\n\
+                @pytest.mark.parametrize(\"rate\", rates())\ndef test_tax(rate):\n    assert rate\n";
+    let dir = repo(
+        "py-shrunk-cases",
+        &[("tests/cases.py", cases), ("tests/test_tax.py", test)],
+    );
+    let check = || {
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        assert_eq!(out.status.code(), Some(0), "only ever a warning");
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    // Only the list changes: the test reaches it through `rates`.
+    fs::write(dir.join("tests/cases.py"), cases.replace(", 2, 3", "")).unwrap();
+    let out = check();
+    assert!(
+        out.contains("tests/test_tax.py: warning: the `parametrize` of `rate` may give fewer"),
+        "{out}"
+    );
+    fs::write(dir.join("tests/cases.py"), cases.replace("3]", "3, 4]")).unwrap();
+    let out = check();
+    assert!(!out.contains("parametrize"), "{out}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_skip_helper_whose_module_name_holds_from() {
     let test =
         "from .from_env import needs_db\n\n\ndef test_refund():\n    needs_db()\n    assert 1\n";
