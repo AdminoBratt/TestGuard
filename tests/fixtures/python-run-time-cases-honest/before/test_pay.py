@@ -57,3 +57,12 @@ def test_other_order(f):
 @pytest.mark.parametrize("g, h", zip([None, 0, 1], ["a", "b", "c"]))
 def test_zipped(g, h):
     assert refund(g, h)
+
+
+def counted():
+    return range(5)
+
+
+@pytest.mark.parametrize("i", counted())
+def test_counted(i):
+    assert refund(i)

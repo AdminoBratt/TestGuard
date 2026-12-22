@@ -510,8 +510,8 @@ impl<'a> Helpers<'a> {
         seen: &mut HashSet<(String, String)>,
         out: &mut rules::CaseSize,
     ) {
-        out.entries += source.entries;
-        out.gates += source.gates;
+        out.entries = out.entries.saturating_add(source.entries);
+        out.gates = out.gates.saturating_add(source.gates);
         for name in &source.uses {
             let found = self.resolve(path, name, ("", ""));
             let Some(found) = found else {

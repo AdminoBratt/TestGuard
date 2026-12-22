@@ -190,6 +190,39 @@ fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
 }
 
 #[test]
+fn a_shrunk_case_source_never_blocks_on_an_unchanged_file() {
+    let broken = "from tests.cases import opts\n# parametrize\ndef test_x(:\n";
+    let good = "import pytest\nfrom tests.cases import opts\n\n\n\
+                @pytest.mark.parametrize(\"opt\", opts())\ndef test_opt(opt):\n    assert opt\n";
+    let dir = repo(
+        "py-shrunk-cases-broken",
+        &[
+            ("tests/cases.py", "def opts():\n    return [1, 2]\n"),
+            ("tests/test_bad.py", broken),
+            ("tests/test_good.py", good),
+            (
+                "tests/imports_bad/test_far.py",
+                &good.replace(
+                    "import pytest\n",
+                    "import pytest\nfrom tests.test_bad import x\n",
+                ),
+            ),
+            ("tests/bad_config/test_near.py", good),
+            ("tests/bad_config/pyproject.toml", "not toml ["),
+        ],
+    );
+    fs::write(dir.join("tests/cases.py"), "def opts():\n    return [1]\n").unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("tests/test_good.py: warning: the `parametrize` of `opt`"),
+        "{text}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_shrunk_case_source_into_unchanged_test_files() {
     let cases = "RATES = [1, 2, 3]\n\n\ndef rates():\n    return sorted(RATES)\n";
     let test = "import pytest\nfrom tests.cases import rates\n\n\n\

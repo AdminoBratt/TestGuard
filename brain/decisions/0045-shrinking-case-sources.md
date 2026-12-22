@@ -36,6 +36,12 @@ Compare the **size of the source**, not its text, and warn only when it clearly 
   unchanged test file is found when the case module it imports shrinks.
 - In `pytest_generate_tests` the whole function is the source, since the values are often a
   variable in it.
+- A `range` whose bounds aren't literal has no known size, and counts as a name testguard can't
+  follow. Fixtures are no source: pytest calls them, a `parametrize` can't.
+- An unchanged test file is read for this rule only if it mentions `parametrize`, the module and
+  the shrunk name. If it, its pytest config or a test file it imports can't be read or parsed, it
+  is left out. That is not a hole in [[0001-fail-closed]]: nothing in it changed, and without this rule
+  testguard wouldn't have opened it.
 - **It never blocks**, and gives one warning per `parametrize`, not one per test.
 
 ## Why

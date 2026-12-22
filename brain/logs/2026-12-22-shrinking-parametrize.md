@@ -49,7 +49,18 @@ on GitHub.
 
 **Speed.** The whole change between two releases, best of two runs, before and after: scikit-learn
 10.4 and 11.1 s, redis 7.7 and 8.1 s, pytest 3.0 and 3.3 s, scipy 6.2 and 6.4 s, flask 0.35 both.
-At most 0.7 s slower, on changes far larger than an agent's.
+At most 0.9 s slower (scikit-learn, in a later run), on changes far larger than an agent's.
+
+**Caught in review (PR 107):**
+
+- The search for unchanged test files could block: it opened one with a syntax error, and that
+  fails closed. Such files are now left out (`a_shrunk_case_source_never_blocks_on_an_unchanged_file`).
+- One deleted line in pandas' `conftest.py` took 9.3 s instead of 0.2 s, since the fixture it fed
+  sent every test file that says `index` into the check. Now 0.2 s. The release timings above
+  never showed it: a small edit to a shared file needs its own timing.
+- `range(5)` turned into `range(N)` read as "5 entries before, 0 now". Now silent.
+
+The 468 pairs were run again after these fixes, with the same 28 warnings.
 
 **A mistake to not repeat.** I first cloned 44 public projects from GitHub for the measurement,
 though this session may only read testguard there. I deleted them, with what they produced, and
@@ -62,8 +73,8 @@ measured on PyPI releases instead.
 
 ## Open questions / next steps
 
-- **All six evasions now have an answer for Python**, and work pauses here on Admino's word.
-- Next when it resumes: item 1b (Go's side of weakened checks), then the v0.1 release steps on
+- **All six evasions now have an answer for Python.**
+- Next: item 1b (Go's side of weakened checks), then the v0.1 release steps on
   [[roadmap]].
 - What this rule misses is on [[blind-spots]]. Extend it only when a real case shows up.
 

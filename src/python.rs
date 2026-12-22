@@ -1384,14 +1384,19 @@ fn case_source(node: Node, source: &str) -> Source {
                 children.remove(0);
             }
             "call" if callee == "range" => {
-                let numbers: Vec<usize> = positional(n)
-                    .into_iter()
-                    .map_while(|a| text(a).parse().ok())
-                    .collect();
+                let args = positional(n);
+                let numbers: Vec<usize> =
+                    args.iter().filter_map(|a| text(*a).parse().ok()).collect();
                 entries = match numbers.as_slice() {
+                    // `range(N)` can make any number of cases.
+                    n if n.len() < args.len() => {
+                        out.uses.insert("range(...)".to_string());
+                        0
+                    }
                     [to] => *to,
-                    [from, to, ..] => to.saturating_sub(*from),
-                    [] => 0,
+                    [from, to] => to.saturating_sub(*from),
+                    [from, to, step] => to.saturating_sub(*from).div_ceil(*step.max(&1)),
+                    _ => 0,
                 };
             }
             // `zip` gives one case per element of any one of its lists.
@@ -1402,10 +1407,12 @@ fn case_source(node: Node, source: &str) -> Source {
                     "filter" | "filterfalse" | "islice" | "takewhile" | "dropwhile" | "sample"
                 ) =>
             {
-                out.gates += 1;
+                out.gates = out.gates.saturating_add(1);
             }
-            "slice" | "if_clause" | "continue_statement" | "break_statement" => out.gates += 1,
-            "return_statement" if gated => out.gates += 1,
+            "slice" | "if_clause" | "continue_statement" | "break_statement" => {
+                out.gates = out.gates.saturating_add(1)
+            }
+            "return_statement" if gated => out.gates = out.gates.saturating_add(1),
             "if_statement" | "conditional_expression" => under = true,
             // `x in ("a", "b")` picks cases, it doesn't make them.
             "comparison_operator" => inner = false,
@@ -1437,8 +1444,8 @@ fn case_source(node: Node, source: &str) -> Source {
             _ => {}
         }
         if counting {
-            out.entries += entries;
-            out.gates += if gated { entries } else { 0 };
+            out.entries = out.entries.saturating_add(entries);
+            out.gates = out.gates.saturating_add(if gated { entries } else { 0 });
         }
         // `x = `, `for x in`, `lambda x:` and `def f(x):` bind variables of its own.
         let bound = match n.kind() {
@@ -1643,10 +1650,10 @@ fn code(source: &str) -> Result<Code, String> {
                 let mut found = case_source(right, source);
                 // `CASES += [...]` adds to what it had, under an `if` maybe not every time.
                 if a.kind() == "augmented_assignment" {
-                    found.gates += if conditions > 0 { found.entries } else { 0 };
+                    let gates = if conditions > 0 { found.entries } else { 0 };
                     let had = out.sources.remove(&id).unwrap_or_default();
-                    found.entries += had.entries;
-                    found.gates += had.gates;
+                    found.entries = found.entries.saturating_add(had.entries);
+                    found.gates = found.gates.saturating_add(gates).saturating_add(had.gates);
                     found.uses.extend(had.uses);
                 }
                 out.sources.insert(id, found);
@@ -1668,7 +1675,13 @@ fn code(source: &str) -> Result<Code, String> {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.
                 let f = func(body, source, assertions, skips, &HashSet::new(), true);
-                out.sources.insert(id.clone(), case_source(body, source));
+                // pytest calls a fixture itself; a `parametrize` can't.
+                let fixture = statement
+                    .named_children(&mut statement.walk())
+                    .any(|d| d.kind() == "decorator" && source[d.byte_range()].contains("fixture"));
+                if !fixture {
+                    out.sources.insert(id.clone(), case_source(body, source));
+                }
                 out.functions.insert(id, f);
             } else if def.kind() == "class_definition" {
                 let bases = def
