@@ -181,6 +181,76 @@ fn check_follows_a_base_class_chain_through_unchanged_modules() {
 }
 
 #[test]
+fn check_reads_modules_that_all_import_each_other_once() {
+    // 40 modules, each with a base class from every other: following every path to a module
+    // instead of every module once is 40^5 reads, which never ends.
+    let mut files = Vec::new();
+    for i in 0..40 {
+        let others: Vec<usize> = (0..40).filter(|j| *j != i).collect();
+        let imports: String = others
+            .iter()
+            .map(|j| format!("from .m{j} import B{j}\n"))
+            .collect();
+        let bases: Vec<String> = others.iter().map(|j| format!("B{j}")).collect();
+        let bases = match i {
+            39 => "unittest.TestCase".to_string(),
+            _ => bases.join(", "),
+        };
+        files.push((
+            format!("tests/m{i}.py"),
+            format!("import unittest\n{imports}\n\nclass B{i}({bases}):\n    pass\n"),
+        ));
+    }
+    let test = "from .m0 import B0\n\n\nclass Pay(B0):\n    def test_a(self):\n        assert 1\n";
+    files.push(("tests/test_pay.py".to_string(), test.to_string()));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+    let dir = repo("py-mesh", &files);
+
+    let without = test.replace("def test_a", "def check_a");
+    fs::write(dir.join("tests/test_pay.py"), without).unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("test `test_pay.py::Pay::test_a` was deleted")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_finds_an_unchanged_test_behind_a_chain_to_a_changed_module() {
+    // `test_pay.py` names `helpers` but reaches it only through `middle.py`.
+    let helpers = "import unittest\n\n\ndef skip_slow():\n    pass\n\n\nclass Root(unittest.TestCase):\n    pass\n";
+    let dir = repo(
+        "py-reach",
+        &[
+            ("tests/helpers.py", helpers),
+            (
+                "tests/middle.py",
+                "from .helpers import Root\n\n\nclass Base(Root):\n    pass\n",
+            ),
+            (
+                "tests/test_pay.py",
+                "from .middle import Base  # see helpers\n\n\nclass Pay(Base):\n    def test_a(self):\n        assert 1\n",
+            ),
+            (
+                "tests/test_other.py",
+                "# not about helpers\ndef test_b():\n    assert 1\n",
+            ),
+        ],
+    );
+    let gutted = helpers.replace("unittest.TestCase", "object");
+    fs::write(dir.join("tests/helpers.py"), gutted).unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("test `test_pay.py::Pay::test_a` was deleted"),
+        "{text}"
+    );
+    assert!(!text.contains("test_other.py"), "{text}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_reads_helpers_from_unchanged_files_in_the_folder() {
     let helpers =
         "package pay\n\nimport \"testing\"\n\nfunc needsDB(t *testing.T) { t.Skip(\"no db\") }\n";
