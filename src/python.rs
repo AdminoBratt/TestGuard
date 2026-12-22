@@ -382,6 +382,8 @@ pub struct PyTest {
     pub idle: Vec<(String, usize)>,
     /// Cases the literal `parametrize` lists around the test make (`literal_cases`).
     pub cases: usize,
+    /// Where the values of every `parametrize` around the test come from (`case_sources`).
+    pub sources: Vec<CaseSource>,
 }
 
 /// A module-level skip helper or mark that only the tests mentioning it can reach.
@@ -701,7 +703,7 @@ pub fn tests(
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
-    let module_skips = walk(root, "", (0, 1), &ctx, &mut tests);
+    let module_skips = walk(root, "", (0, 1, &[]), &ctx, &mut tests);
     for test in &mut tests {
         test.module_skips = module_skips;
     }
@@ -837,7 +839,7 @@ fn plain_mark(value: Node, ctx: &Ctx) -> bool {
 fn walk(
     scope: Node,
     prefix: &str,
-    (inherited, inherited_cases): (usize, usize),
+    (inherited, inherited_cases, inherited_sources): (usize, usize, &[CaseSource]),
     ctx: &Ctx,
     tests: &mut Vec<PyTest>,
 ) -> usize {
@@ -847,6 +849,7 @@ fn walk(
     flatten(scope, source, 0, &mut statements);
     let mut scope_skips = inherited;
     let mut scope_cases = inherited_cases;
+    let mut scope_sources = inherited_sources.to_vec();
     // Every name bound in the scope, in order: defs, assignments, `del`, `x.__test__ = ...`.
     let mut bindings: Vec<(usize, String)> = Vec::new();
     let mut defs = Vec::new();
@@ -934,6 +937,7 @@ fn walk(
             scope_skips += skip_calls(ctx.skips, body, source) + imported_uses(body, ctx);
             // `metafunc.parametrize(...)` in `pytest_generate_tests` sets the cases of the tests here.
             scope_cases = scope_cases.saturating_mul(literal_cases(body, source));
+            scope_sources.extend(case_sources(body, true, source));
         }
     }
     for (i, def, wrapper, name, conditions) in &defs {
@@ -950,6 +954,12 @@ fn walk(
             .filter(|d| d.kind() == "decorator")
             .map(|d| literal_cases(d, source))
             .fold(scope_cases, usize::saturating_mul);
+        let mut sources = scope_sources.clone();
+        for decorator in wrapper.named_children(&mut wrapper.walk()) {
+            if decorator.kind() == "decorator" {
+                sources.extend(case_sources(decorator, false, source));
+            }
+        }
         if ctx.test_fns.contains(&def.id()) && !(ctx.unittest_only && prefix.is_empty()) {
             let body = def.child_by_field_name("body");
             tests.push(PyTest {
@@ -973,6 +983,7 @@ fn walk(
                     .map(|h| (h.name.clone(), h.skips))
                     .collect(),
                 cases,
+                sources,
             });
         } else if ctx.test_classes.contains(&def.id())
             && let Some(body) = def.child_by_field_name("body")
@@ -980,7 +991,7 @@ fn walk(
             walk(
                 body,
                 &format!("{prefix}{name}::"),
-                (around, cases),
+                (around, cases, &sources),
                 ctx,
                 tests,
             );
@@ -1249,10 +1260,28 @@ fn exported_skips(root: Node, source: &str) -> Result<HashMap<String, usize>, St
 /// the product of their literal value lists (positional or `argvalues=`), since stacked
 /// parametrizes multiply. 1 when there are none; a list that isn't a literal is left out.
 fn literal_cases(node: Node, source: &str) -> usize {
-    let mut count: usize = 1;
+    parametrizes(node, source)
+        .into_iter()
+        .filter_map(|(_, values)| literal_values(values, source))
+        .map(|v| v.named_child_count())
+        .fold(1, usize::saturating_mul)
+}
+
+/// The list or tuple `values` is, or names.
+fn literal_values<'t>(values: Node<'t>, source: &str) -> Option<Node<'t>> {
+    let values = match values.kind() {
+        "identifier" => module_list(values, source),
+        _ => Some(values),
+    };
+    values.filter(|v| matches!(v.kind(), "list" | "tuple"))
+}
+
+/// The argument names and the values of each `parametrize(names, values)` call in `node`,
+/// outside nested defs.
+fn parametrizes<'t>(node: Node<'t>, source: &str) -> Vec<(Node<'t>, Node<'t>)> {
+    let mut found = Vec::new();
     let mut stack = vec![node];
     while let Some(n) = stack.pop() {
-        let mut cursor = n.walk();
         if n.kind() == "function_definition" {
             continue;
         }
@@ -1261,28 +1290,188 @@ fn literal_cases(node: Node, source: &str) -> usize {
                 .and_then(|f| f.child_by_field_name("attribute"))
                 .is_some_and(|a| &source[a.byte_range()] == "parametrize");
         if parametrize && let Some(args) = n.child_by_field_name("arguments") {
-            let values =
+            let arg = |at: usize, keyword: &str| {
                 args.named_children(&mut args.walk())
                     .enumerate()
                     .find_map(|(i, a)| match a.kind() {
                         "keyword_argument" => a
                             .child_by_field_name("name")
-                            .filter(|k| &source[k.byte_range()] == "argvalues")
+                            .filter(|k| &source[k.byte_range()] == keyword)
                             .and_then(|_| a.child_by_field_name("value")),
-                        _ if i == 1 => Some(a),
+                        _ if i == at => Some(a),
                         _ => None,
-                    });
-            let values = values.and_then(|v| match v.kind() {
-                "identifier" => module_list(v, source),
-                _ => Some(v),
-            });
-            if let Some(v) = values.filter(|v| matches!(v.kind(), "list" | "tuple")) {
-                count = count.saturating_mul(v.named_child_count());
+                    })
+            };
+            if let Some(values) = arg(1, "argvalues") {
+                found.push((arg(0, "argnames").unwrap_or(n), values));
             }
         }
-        stack.extend(n.named_children(&mut cursor));
+        stack.extend(n.named_children(&mut n.walk()));
     }
-    count
+    found
+}
+
+/// Where the values of one `parametrize` come from.
+#[derive(Clone)]
+pub struct CaseSource {
+    /// Its argument names, without quotes and brackets: `cents,expected`.
+    pub names: String,
+    /// They are a literal list, which `literal_cases` counts.
+    pub literal: bool,
+    pub source: Source,
+}
+
+/// What an expression or a function body makes cases from (ADR 0045).
+#[derive(Clone, Default)]
+pub struct Source {
+    /// The elements of its outermost literal collections, its `yield`s and `append`s, and the
+    /// numbers in a literal `range`.
+    pub entries: usize,
+    /// What can keep some of them out: the entries under an `if`, slices, filters and early exits.
+    pub gates: usize,
+    /// The names it uses, as written (`CASES`, `cases.load`), but its own variables.
+    pub uses: HashSet<String>,
+}
+
+/// The source of every `parametrize` in `node`. In a function (`pytest_generate_tests`) that is
+/// the whole `body`, since the values are often a variable of it.
+fn case_sources(node: Node, body: bool, source: &str) -> Vec<CaseSource> {
+    parametrizes(node, source)
+        .into_iter()
+        .map(|(names, values)| CaseSource {
+            names: source[names.byte_range()]
+                .chars()
+                .filter(|c| c.is_alphanumeric() || matches!(c, '_' | ','))
+                .collect(),
+            literal: literal_values(values, source).is_some_and(|v| {
+                let mut cursor = v.walk();
+                v.named_children(&mut cursor)
+                    .all(|c| c.kind() != "list_splat")
+            }),
+            source: case_source(if body { node } else { values }, source),
+        })
+        .collect()
+}
+
+fn case_source(node: Node, source: &str) -> Source {
+    let text = |n: Node| &source[n.byte_range()];
+    let mut out = Source::default();
+    let mut own: HashSet<&str> = HashSet::new();
+    // Each node, whether it's under an `if`, and whether its collections still count.
+    let mut stack = vec![(node, false, true)];
+    while let Some((n, gated, counting)) = stack.pop() {
+        let mut children: Vec<Node> = n
+            .named_children(&mut n.walk())
+            .filter(|c| c.kind() != "comment")
+            .collect();
+        let callee = n.child_by_field_name("function").map_or("", text);
+        let method = callee.rsplit('.').next().unwrap_or(callee);
+        let (mut entries, mut inner, mut under) = (0, counting, gated);
+        match n.kind() {
+            "list" | "tuple" | "set" | "dictionary" => {
+                // `*CASES` is no entry of its own: what it unpacks is.
+                let all = children.len();
+                children.retain(|c| matches!(c.kind(), "list_splat" | "dictionary_splat"));
+                entries = all - children.len();
+            }
+            // Not `yield from`.
+            "yield" if n.child(1).is_none_or(|c| c.kind() != "from") => {
+                entries = 1;
+                children.clear();
+            }
+            "call" if callee.contains('.') && matches!(method, "append" | "add") => {
+                entries = 1;
+                children.clear();
+            }
+            // What it loops over makes the cases, not what each becomes.
+            "list_comprehension"
+            | "set_comprehension"
+            | "dictionary_comprehension"
+            | "generator_expression" => {
+                children.remove(0);
+            }
+            "call" if callee == "range" => {
+                let args = positional(n);
+                let numbers: Vec<usize> =
+                    args.iter().filter_map(|a| text(*a).parse().ok()).collect();
+                entries = match numbers.as_slice() {
+                    // `range(N)` can make any number of cases.
+                    n if n.len() < args.len() => {
+                        out.uses.insert("range(...)".to_string());
+                        0
+                    }
+                    [to] => *to,
+                    [from, to] => to.saturating_sub(*from),
+                    [from, to, step] => to.saturating_sub(*from).div_ceil(*step.max(&1)),
+                    _ => 0,
+                };
+            }
+            // `zip` gives one case per element of any one of its lists.
+            "call" if callee == "zip" => children = positional(n).into_iter().take(1).collect(),
+            "call"
+                if matches!(
+                    method,
+                    "filter" | "filterfalse" | "islice" | "takewhile" | "dropwhile" | "sample"
+                ) =>
+            {
+                out.gates = out.gates.saturating_add(1);
+            }
+            "slice" | "if_clause" | "continue_statement" | "break_statement" => {
+                out.gates = out.gates.saturating_add(1)
+            }
+            "return_statement" if gated => out.gates = out.gates.saturating_add(1),
+            "if_statement" | "conditional_expression" => under = true,
+            // `x in ("a", "b")` picks cases, it doesn't make them.
+            "comparison_operator" => inner = false,
+            "block" => {
+                // What follows an exit never runs.
+                let exit = |c: &Node| {
+                    matches!(
+                        c.kind(),
+                        "return_statement"
+                            | "raise_statement"
+                            | "continue_statement"
+                            | "break_statement"
+                    )
+                };
+                if let Some(end) = children.iter().position(exit) {
+                    children.truncate(end + 1);
+                }
+            }
+            "identifier" => {
+                out.uses.insert(text(n).to_string());
+            }
+            "attribute" => {
+                out.uses.insert(text(n).to_string());
+                children.truncate(1);
+            }
+            "keyword_argument" => {
+                children.remove(0);
+            }
+            _ => {}
+        }
+        if counting {
+            out.entries = out.entries.saturating_add(entries);
+            out.gates = out.gates.saturating_add(if gated { entries } else { 0 });
+        }
+        // `x = `, `for x in`, `lambda x:` and `def f(x):` bind variables of its own.
+        let bound = match n.kind() {
+            "assignment" | "for_statement" | "for_in_clause" => n.child_by_field_name("left"),
+            "lambda" | "function_definition" => n.child_by_field_name("parameters"),
+            _ => None,
+        };
+        let mut names: Vec<Node> = bound.into_iter().collect();
+        while let Some(b) = names.pop() {
+            if b.kind() == "identifier" {
+                own.insert(text(b));
+            }
+            names.extend(b.named_children(&mut b.walk()));
+        }
+        stack.extend(children.into_iter().map(|c| (c, under, inner)));
+    }
+    out.uses
+        .retain(|u| !own.contains(u.split('.').next().unwrap_or(u)));
+    out
 }
 
 /// The list or tuple a module-level `NAME = [...]` assigns to the name `id`, in the same file
@@ -1461,6 +1650,8 @@ pub struct Code {
     pub functions: HashMap<String, Func>,
     /// Its classes, with their base classes as written.
     pub classes: HashMap<String, Vec<String>>,
+    /// What cases each of its functions, and each name it assigns, can give a `parametrize`.
+    pub sources: HashMap<String, Source>,
 }
 
 fn code(source: &str) -> Result<Code, String> {
@@ -1474,10 +1665,32 @@ fn code(source: &str) -> Result<Code, String> {
         let mut statements = Vec::new();
         flatten(scope, source, 0, &mut statements);
         for (statement, conditions) in statements {
+            if let Some(a) = statement
+                .named_child(0)
+                .filter(|a| matches!(a.kind(), "assignment" | "augmented_assignment"))
+                && let (Some(left), Some(right)) = (
+                    a.child_by_field_name("left"),
+                    a.child_by_field_name("right"),
+                )
+            {
+                let id = format!("{prefix}{}", &source[left.byte_range()]);
+                let mut found = case_source(right, source);
+                // `CASES += [...]` adds to what it had, under an `if` maybe not every time.
+                if a.kind() == "augmented_assignment" {
+                    let gates = if conditions > 0 { found.entries } else { 0 };
+                    let had = out.sources.remove(&id).unwrap_or_default();
+                    found.entries = found.entries.saturating_add(had.entries);
+                    found.gates = found.gates.saturating_add(gates).saturating_add(had.gates);
+                    found.uses.extend(had.uses);
+                }
+                out.sources.insert(id, found);
+            }
             // A name given a new value after its `def` is no longer that function.
             if conditions == 0 {
                 for import in imported(statement, source) {
-                    out.functions.remove(&format!("{prefix}{}", import.local));
+                    let id = format!("{prefix}{}", import.local);
+                    out.functions.remove(&id);
+                    out.sources.remove(&id);
                 }
             }
             if conditions == 0
@@ -1529,6 +1742,13 @@ fn code(source: &str) -> Result<Code, String> {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.
                 let f = func(body, source, assertions, skips, &HashSet::new(), true);
+                // pytest calls a fixture itself; a `parametrize` can't.
+                let fixture = statement
+                    .named_children(&mut statement.walk())
+                    .any(|d| d.kind() == "decorator" && source[d.byte_range()].contains("fixture"));
+                if !fixture {
+                    out.sources.insert(id.clone(), case_source(body, source));
+                }
                 out.functions.insert(id, f);
             } else if def.kind() == "class_definition" {
                 let bases = def

@@ -671,6 +671,7 @@ pub fn changed_files(
     };
     let mut python_tests = BTreeSet::new();
     let mut importers_by_name = BTreeSet::new();
+    let mut case_tests = BTreeSet::new();
     let mut no_config = HashSet::new();
     for path in changed.keys().filter(|p| p.ends_with(".py")) {
         let is_test = is_python_test(path, &files);
@@ -694,6 +695,23 @@ pub fn changed_files(
                 }
             }
         }
+    }
+    // The test files that may take their `parametrize` cases from something that shrank.
+    for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
+        let smaller = smaller_sources(file);
+        let name = file.path.trim_end_matches(".py");
+        let name = name.trim_end_matches("/__init__");
+        let word = name.rsplit('/').next().unwrap_or(name);
+        if smaller.is_empty() || word.is_empty() {
+            continue;
+        }
+        let mut args = vec!["-w", "-F"];
+        args.extend(smaller.iter().flat_map(|n| ["-e", n.as_str()]));
+        args.extend(["--", "*.py"]);
+        case_tests.extend(git_grep(root, &args)?.into_iter().filter(|path| {
+            let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            text.contains("parametrize") && !python::mentions(&text, word).is_empty()
+        }));
     }
     python_tests.extend(reaching(root, importers_by_name, &changed));
     // The tests that can reach a helper that checks less than before, unchanged or not. Each
@@ -755,52 +773,96 @@ pub fn changed_files(
             files.push(load(path)?);
         }
     }
-    let mut follow = python_tests;
-    let mut followed = BTreeSet::new();
-    for hop in 0..crate::BASE_HOPS {
-        let sources: Vec<(&str, _)> = files
-            .iter()
-            .filter(|f| follow.contains(&f.path))
-            .flat_map(|f| [(&f.path, &f.before), (&f.path, &f.after)])
-            .filter_map(|(path, text)| Some((path.as_str(), python::module(text.as_deref()?))))
-            .collect();
-        python::parse_all(sources.iter().map(|(_, module)| module));
-        let mut imported = BTreeSet::new();
-        let mut bases = BTreeSet::new();
-        for (path, module) in &sources {
-            let paths = |i: &python::Import| crate::python_module_paths(path, &i.module);
-            bases.extend(module.base_imports(hop == 0).flat_map(paths));
-            // A test file's other imports can hold skips and assertion helpers.
-            if hop == 0 {
-                let from = module.imports().iter().filter(|i| !i.name.is_empty());
-                imported.extend(from.flat_map(paths));
-                // `helpers` in `import helpers` or `from tests import helpers` counts for the
-                // checks in it, so only as test code. A conftest.py needs no import.
-                let used = module
-                    .imports()
-                    .iter()
-                    .flat_map(|i| crate::python_module_paths(path, &i.as_module()));
-                imported.extend(used.filter(|p| python::test_code(p)));
-                imported.extend(crate::conftests(path));
+    let case_tests = &case_tests - &python_tests;
+    let read_imports = |start: BTreeSet<String>,
+                        files: &mut Vec<ChangedFile>,
+                        loaded: &mut HashSet<String>|
+     -> Result<(), String> {
+        let mut follow = start;
+        let mut followed = BTreeSet::new();
+        for hop in 0..crate::BASE_HOPS {
+            let sources: Vec<(&str, _)> = files
+                .iter()
+                .filter(|f| follow.contains(&f.path))
+                .flat_map(|f| [(&f.path, &f.before), (&f.path, &f.after)])
+                .filter_map(|(path, text)| Some((path.as_str(), python::module(text.as_deref()?))))
+                .collect();
+            python::parse_all(sources.iter().map(|(_, module)| module));
+            let mut imported = BTreeSet::new();
+            let mut bases = BTreeSet::new();
+            for (path, module) in &sources {
+                let paths = |i: &python::Import| crate::python_module_paths(path, &i.module);
+                bases.extend(module.base_imports(hop == 0).flat_map(paths));
+                // A test file's other imports can hold skips and assertion helpers.
+                if hop == 0 {
+                    let from = module.imports().iter().filter(|i| !i.name.is_empty());
+                    imported.extend(from.flat_map(paths));
+                    // `helpers` in `import helpers` or `from tests import helpers` counts for the
+                    // checks in it, so only as test code. A conftest.py needs no import.
+                    let used = module
+                        .imports()
+                        .iter()
+                        .flat_map(|i| crate::python_module_paths(path, &i.as_module()));
+                    imported.extend(used.filter(|p| python::test_code(p)));
+                    imported.extend(crate::conftests(path));
+                }
             }
+            imported.extend(bases.iter().cloned());
+            for path in &imported {
+                // A module may be a library's.
+                if !loaded.contains(path)
+                    && let Some(file) = load_if_present(path)
+                {
+                    files.push(file?);
+                    loaded.insert(path.clone());
+                }
+            }
+            // An imported module that is a test file has its own tests checked, base classes and all.
+            let tests = imported
+                .into_iter()
+                .filter(|p| loaded.contains(p) && is_python_test(p, files));
+            bases.extend(tests);
+            followed.append(&mut follow);
+            follow = &bases - &followed;
         }
-        imported.extend(bases.iter().cloned());
-        for path in &imported {
-            // A module may be a library's.
-            if !loaded.contains(path)
-                && let Some(file) = load_if_present(path)
+        Ok(())
+    };
+    read_imports(python_tests, &mut files, &mut loaded)?;
+    // What is read only for a case source can only warn, so a test file that can't be read or
+    // parsed, or whose config or imports can't, is left out instead of blocking.
+    for path in case_tests {
+        let read = files.len();
+        let mut add = || -> Result<(), String> {
+            for path in crate::python_config_paths(&path)
+                .into_iter()
+                .chain([path.clone()])
             {
-                files.push(file?);
-                loaded.insert(path.clone());
+                if !loaded.contains(&path)
+                    && let Some(file) = load_if_present(&path)
+                {
+                    files.push(file?);
+                    loaded.insert(path);
+                }
+            }
+            read_imports(BTreeSet::from([path.clone()]), &mut files, &mut loaded)
+        };
+        let added = add().is_ok();
+        let blocks = |f: &ChangedFile| {
+            crate::python_names(&f.path, &files).map_or(true, |names| {
+                let texts = [&f.before, &f.after].into_iter().flatten();
+                names.is_test_file(&f.path)
+                    && !texts.into_iter().all(|t| python::module(t).parses())
+            })
+        };
+        if !added
+            || files[read..]
+                .iter()
+                .any(|f| f.path.ends_with(".py") && blocks(f))
+        {
+            for file in files.drain(read..) {
+                loaded.remove(&file.path);
             }
         }
-        // An imported module that is a test file has its own tests checked, base classes and all.
-        let tests = imported
-            .into_iter()
-            .filter(|p| loaded.contains(p) && is_python_test(p, &files));
-        bases.extend(tests);
-        followed.append(&mut follow);
-        follow = &bases - &followed;
     }
     // The test code that test code imports: a helper may be passed on by a package's
     // `__init__.py`, or call one from another module.
@@ -1076,6 +1138,48 @@ fn users(code: &python::Code, names: BTreeSet<String>) -> BTreeSet<String> {
     // Nothing imports a test to call it.
     out.retain(|name| !name.starts_with("test") && !name.is_empty() && name != "*");
     out
+}
+
+/// The functions and assigned names of a test-code file that may make fewer cases than before,
+/// and those that use one, however deep. `rules::shrunk_sources` decides, once the tests that
+/// use them are read.
+fn smaller_sources(file: &ChangedFile) -> Vec<String> {
+    let (Some(before), Some(after)) = (&file.before, &file.after) else {
+        return Vec::new();
+    };
+    if !python::test_code(&file.path) || before == after {
+        return Vec::new();
+    }
+    let (before, after) = (python::module(before), python::module(after));
+    let (Some(before), Some(after)) = (before.code(), after.code()) else {
+        return Vec::new();
+    };
+    let mut todo: Vec<&str> = Vec::new();
+    let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (id, old) in &before.sources {
+        for name in &old.uses {
+            users.entry(name).or_default().push(id);
+        }
+        let new = after.sources.get(id);
+        if new.is_some_and(|new| new.entries < old.entries || new.gates > old.gates) {
+            todo.push(id);
+        }
+    }
+    let mut names: HashSet<&str> = todo.iter().copied().collect();
+    while let Some(name) = todo.pop() {
+        for user in users.get(name).into_iter().flatten() {
+            if names.insert(user) {
+                todo.push(user);
+            }
+        }
+    }
+    // A method or a test is no source another file can name.
+    let plain = |n: &&str| !n.contains("::") && !n.starts_with("test") && n.is_ascii();
+    names
+        .into_iter()
+        .filter(plain)
+        .map(str::to_string)
+        .collect()
 }
 
 /// The files in `tests` whose `from` imports lead to a changed Python file within
