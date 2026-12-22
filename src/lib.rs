@@ -11,10 +11,13 @@ mod config;
 mod config_edits;
 pub mod diff;
 pub mod eval;
+mod makefile;
+mod noxfile;
 mod parse;
 pub mod python;
 mod rules;
 mod source;
+mod travis;
 
 /// One file the checks read: its path from the repo root and its text before and after.
 /// `None` means the file did not exist on that side. Besides changed test files and changed
