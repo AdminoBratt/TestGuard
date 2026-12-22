@@ -1,4 +1,4 @@
-# testguard
+# TestGuard
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
