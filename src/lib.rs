@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub mod approvals;
 mod config;
+mod config_edits;
 pub mod diff;
 pub mod eval;
 mod parse;
