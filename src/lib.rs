@@ -2,7 +2,7 @@
 //!
 //! `check` and the modules it calls are pure (ADR 0004); `diff` and `main.rs` do the I/O.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -344,7 +344,7 @@ fn shared_classes(tests: &[(&str, HashMap<String, bool>)], modules: &Modules) ->
         for class in own.iter().filter(|c| !c.off) {
             if let Some(sure) = names.get(&class.name) {
                 let root = roots.entry((path.to_string(), class.name.clone()));
-                *root.or_default() |= *sure && !class.in_function;
+                *root.or_default() |= *sure && class.plain;
             }
         }
     }
@@ -354,6 +354,8 @@ fn shared_classes(tests: &[(&str, HashMap<String, bool>)], modules: &Modules) ->
             sure,
             dropped: HashSet::new(),
         };
+        let mut own = modules[path.as_str()].classes().iter();
+        let on = own.any(|c| c.name == *name && c.on);
         let mut todo = vec![(path.clone(), name.clone(), by)];
         while let Some((at, name, by)) = todo.pop() {
             let same_name = modules[at.as_str()].classes().iter();
@@ -368,18 +370,25 @@ fn shared_classes(tests: &[(&str, HashMap<String, bool>)], modules: &Modules) ->
                     }
                     let mut by = by.clone();
                     by.elsewhere |= file != at;
+                    // `__test__ = False` goes down to its subclasses, until one says `True`.
+                    by.sure &= class.plain && (!class.off || on);
                     by.dropped.extend(class.dropped.iter().cloned());
                     // A test class itself runs what others drop.
-                    if let Some(sure) = roots.get(&(file.clone(), base.clone())) {
-                        by.sure |= sure;
+                    if roots.get(&(file.clone(), base.clone())) == Some(&true) {
+                        by.sure = true;
                         by.dropped.clear();
                     }
                     let classes = shared.entry(file.clone()).or_default();
                     let before = classes.get(&base).cloned();
                     let users = classes.entry(base.clone()).or_insert_with(|| by.clone());
                     users.elsewhere |= by.elsewhere;
+                    // One that may not run says nothing about what the others drop.
+                    if by.sure && !users.sure {
+                        users.dropped = by.dropped.clone();
+                    } else if by.sure == users.sure {
+                        users.dropped.retain(|test| by.dropped.contains(test));
+                    }
                     users.sure |= by.sure;
-                    users.dropped.retain(|test| by.dropped.contains(test));
                     // Only what adds something goes on, so a cycle ends.
                     if before.as_ref() != Some(users) {
                         todo.push((file, base, by));
@@ -547,6 +556,60 @@ fn inherited<'a>(
         }
     }
     out
+}
+
+/// The shared classes, by file, with a test that fewer of the test classes read so far run than
+/// before the change.
+pub fn less_used(files: &[ChangedFile]) -> BTreeMap<String, BTreeSet<String>> {
+    let modules: [Modules; 2] = [
+        python_modules(files, |f| f.before.as_deref()),
+        python_modules(files, |f| f.after.as_deref()),
+    ];
+    // Most changes leave every class running what it ran, and then there's nothing to compare.
+    let fewer = |f: &&ChangedFile| {
+        let [old, new] = modules.each_ref().map(|m| m.get(f.path.as_str()));
+        let (Some(old), Some(new)) = (old, new) else {
+            return false;
+        };
+        let stops = |old: &python::Class| {
+            let same = new.classes().iter().filter(|c| c.name == old.name);
+            let less = |new: &python::Class| {
+                (old.plain && !new.plain)
+                    || (!old.off && new.off)
+                    || (old.on && !new.on)
+                    || new.dropped.iter().any(|name| !old.dropped.contains(name))
+            };
+            !old.bases.is_empty() && same.into_iter().any(less)
+        };
+        old.classes().iter().any(stops)
+    };
+    let mut less = BTreeMap::new();
+    if !files
+        .iter()
+        .filter(|f| f.before != f.after)
+        .any(|f| fewer(&f))
+    {
+        return less;
+    }
+    for (path, [old, new]) in inherited(files, &modules[0], &modules[1]) {
+        for (class, new) in new.shared {
+            let Some(old) = old.shared.get(&class) else {
+                continue;
+            };
+            let own = modules[0].get(path).map_or(&[][..], |m| m.classes());
+            let mut tests = own
+                .iter()
+                .filter(|c| c.name == class)
+                .flat_map(|c| &c.methods);
+            let less_now = old.sure && !new.sure
+                || tests.any(|t| new.dropped.contains(t) && !old.dropped.contains(t));
+            if less_now {
+                let classes: &mut BTreeSet<String> = less.entry(path.to_string()).or_default();
+                classes.insert(class);
+            }
+        }
+    }
+    less
 }
 
 /// What one version of a test file gets from the modules it imports.

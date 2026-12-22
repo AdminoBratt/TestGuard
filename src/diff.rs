@@ -826,8 +826,42 @@ pub fn changed_files(
         gained = next;
     }
     python_tests.extend(follow_skips.iter().cloned());
-    // The tests that inherit a class with tests from a changed file, through any number of
-    // modules: without them nothing says that `class PayMixin:` holds tests.
+    // The test files that inherit one of these classes, by file, through any number of modules.
+    let inheritors = |mut loose: BTreeMap<String, BTreeSet<String>>,
+                      files: &mut Vec<ChangedFile>,
+                      no_config: &mut HashSet<String>|
+     -> Result<BTreeSet<String>, String> {
+        let mut tests = BTreeSet::new();
+        let mut known = BTreeSet::new();
+        loop {
+            loose.retain(|path, names| {
+                names.retain(|name| known.insert((path.clone(), name.clone())));
+                !names.is_empty()
+            });
+            if loose.is_empty() {
+                return Ok(tests);
+            }
+            let mut names: BTreeSet<String> = loose.values().flatten().cloned().collect();
+            names.insert("import *".to_string());
+            let mut next = BTreeMap::new();
+            for path in naming(root, &tracked, &names) {
+                let bytes = std::fs::read(root.join(&path)).unwrap_or_default();
+                let module = python::module(&lf(String::from_utf8_lossy(&bytes).into_owned()));
+                let found = inheriting(&path, &module, &loose);
+                if found.is_empty() {
+                    continue;
+                }
+                load_configs(&path, files, no_config, &load_if_present)?;
+                if is_python_test(&path, files) {
+                    tests.insert(path.clone());
+                }
+                next.insert(path, found);
+            }
+            loose = next;
+        }
+    };
+    // The tests that inherit a class with tests from a changed file: without them nothing says
+    // that `class PayMixin:` holds tests.
     let mut loose: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
         let Some(before) = file.before.as_ref().filter(|_| file.path.ends_with(".py")) else {
@@ -849,33 +883,7 @@ pub fn changed_files(
             .cloned();
         loose.insert(file.path.clone(), found.collect());
     }
-    let mut known = BTreeSet::new();
-    loop {
-        loose.retain(|path, names| {
-            names.retain(|name| known.insert((path.clone(), name.clone())));
-            !names.is_empty()
-        });
-        if loose.is_empty() {
-            break;
-        }
-        let mut names: BTreeSet<String> = loose.values().flatten().cloned().collect();
-        names.insert("import *".to_string());
-        let mut next = BTreeMap::new();
-        for path in naming(root, &tracked, &names) {
-            let bytes = std::fs::read(root.join(&path)).unwrap_or_default();
-            let module = python::module(&lf(String::from_utf8_lossy(&bytes).into_owned()));
-            let found = inheriting(&path, &module, &loose);
-            if found.is_empty() {
-                continue;
-            }
-            load_configs(&path, &mut files, &mut no_config, &load_if_present)?;
-            if is_python_test(&path, &files) {
-                python_tests.insert(path.clone());
-            }
-            next.insert(path, found);
-        }
-        loose = next;
-    }
+    python_tests.extend(inheritors(loose, &mut files, &mut no_config)?);
     // The tests that can reach a helper that checks less than before, unchanged or not. Each
     // round is one module further away: the files that name a weaker helper and its module, then
     // those that name what these make of it (`from tests.real import check`, a function that
@@ -997,6 +1005,14 @@ pub fn changed_files(
         Ok(())
     };
     read_imports(python_tests, &mut files, &mut loaded)?;
+    // A changed test class that no longer runs what it inherits: another file's may still.
+    let mut others = inheritors(crate::less_used(&files), &mut files, &mut no_config)?;
+    others.retain(|path| !loaded.contains(path));
+    for path in &others {
+        loaded.insert(path.clone());
+        files.push(load(path)?);
+    }
+    read_imports(others, &mut files, &mut loaded)?;
     // The modules between those tests and the skips they use, on both sides.
     for path in &follow_skips {
         for (new, given) in [false, true].into_iter().zip(&given) {

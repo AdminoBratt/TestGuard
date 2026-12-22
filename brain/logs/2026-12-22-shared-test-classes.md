@@ -19,7 +19,7 @@ found, tests testguard doesn't see at all, without more honest blocks or slower 
 
 - All four shapes from that log are read now ([[0049-tests-in-shared-classes]]): shared classes, a
   base from an installed package, a class made in a function, a computed `__test__`.
-- Nine fixtures and a CLI test (only the file with the shared class changes).
+- Ten fixtures and two CLI tests (only the file with the shared class changes).
 
 **Unseen tests**, with round 3's probe (delete every test in a project, list what isn't reported):
 
@@ -29,7 +29,8 @@ found, tests testguard doesn't see at all, without more honest blocks or slower 
 | 15 of round 3's 56, those with the most | 735 | 4, plus 97 in nltk files the probe left unparseable (they block) |
 
 The 23 are right to leave out: classes nothing inherits (statsmodels' own comment says "these
-tests are never run") and web controllers in cherrypy.
+tests are never run") and web controllers in cherrypy. After merging PR 112 the probe lists 17 more
+or so: fixtures and helper methods named `test_*`, which pytest doesn't run either.
 
 **Real commits**, this branch against the branch of PR 115 it builds on:
 
@@ -52,7 +53,8 @@ tests are never run") and web controllers in cherrypy.
 a class given a base testguard can't read, wrapped in an uncalled function, or left with only
 subclasses that are off; and a project's own fake `TestCase` taken for unittest's. All block now
 ("unsure" in the ADR), as does a chain it missed (a class that only inherits its tests, used from
-another file). On the same 1,888 commits this changed no finding and no speed: 77 honest ones
+another file). A second round found more subclasses that never run anything (skipped, under
+`if False:`, with empty overrides), so the check now asks for a plain subclass instead. On the same 1,888 commits this changed no finding and no speed: 77 honest ones
 blocked, as before the review.
 
 ## Decisions (and why)
@@ -68,7 +70,6 @@ blocked, as before the review.
 - Next on the round 3 list: the valid annotation the Python parser rejects.
 - New rows on [[blind-spots]]: a test class that stops running the tests it inherits is the one to do
   first, as a warning.
-- This branch contains PRs 113, 114 and 115 and `main` up to PR 114, so those merge first.
 - Not timed on Windows or on whole releases.
 
 ## Connections

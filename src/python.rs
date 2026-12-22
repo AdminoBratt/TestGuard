@@ -460,15 +460,18 @@ pub struct Class {
     /// It subclasses something named `*TestCase`.
     test_case: bool,
     /// The names of the functions in its body.
-    methods: Vec<String>,
+    pub methods: Vec<String>,
     /// It has a constructor, its own or an inherited one (`has_constructor`).
     constructor: bool,
-    /// The names its body sets to `None`: `test_a = None` drops an inherited test.
+    /// The names its body binds, so tests of a base that it doesn't run; not a method that calls
+    /// the one it overrides.
     pub dropped: Vec<String>,
     /// `__test__ = False` in its body, or a later `del` of it: it runs nothing itself.
     pub off: bool,
-    /// Made when a function is called, if it ever is.
-    pub in_function: bool,
+    /// `__test__ = True` in its body.
+    pub on: bool,
+    /// Nothing it is or holds says that the tests it inherits may not run (`is_plain`).
+    pub plain: bool,
 }
 
 /// The test classes that inherit one class, taken together.
@@ -502,12 +505,11 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
             test_case: false,
             methods: methods(def, source),
             constructor: has_constructor(def, source),
-            dropped: set_to(def, |value| value.kind() == "none", source),
-            off: set_to(def, |v| matches!(v.kind(), "false" | "none"), source)
-                .contains(&"__test__".to_string())
+            dropped: dropped(def, source),
+            off: flag(def, source).is_some_and(|v| matches!(v, "False" | "None"))
                 || deleted_after(def, source),
-            in_function: std::iter::successors(def.parent(), Node::parent)
-                .any(|n| n.kind() == "function_definition"),
+            on: flag(def, source) == Some("True"),
+            plain: is_plain(def, source),
         });
         class.test_case |= m.contains_key("class_node");
     }
@@ -530,17 +532,104 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
     }
 }
 
-/// The names a class body gives a value that `is` accepts.
-fn set_to(class: Node, is: fn(Node) -> bool, source: &str) -> Vec<String> {
+/// The statements of a class's body, each with the function in it if it defines one.
+fn members<'t>(class: Node<'t>) -> Vec<(Node<'t>, Option<Node<'t>>)> {
     let Some(body) = class.child_by_field_name("body") else {
         return Vec::new();
     };
-    body.named_children(&mut body.walk())
-        .filter_map(|statement| statement.named_child(0))
-        .filter(|a| a.kind() == "assignment" && a.child_by_field_name("right").is_some_and(is))
-        .filter_map(|a| a.child_by_field_name("left"))
-        .map(|left| source[left.byte_range()].to_string())
-        .collect()
+    let member = |statement: Node<'t>| {
+        let def = match statement.kind() {
+            "decorated_definition" => statement.child_by_field_name("definition"),
+            _ => Some(statement),
+        };
+        let function = def.filter(|d| d.kind() == "function_definition");
+        (statement, function)
+    };
+    body.named_children(&mut body.walk()).map(member).collect()
+}
+
+/// What a class's body sets `__test__` to.
+fn flag<'s>(class: Node, source: &'s str) -> Option<&'s str> {
+    let assigned = |(statement, _): (Node, _)| {
+        let assignment = statement.named_child(0)?;
+        let left = assignment.child_by_field_name("left")?;
+        let right = assignment.child_by_field_name("right")?;
+        (&source[left.byte_range()] == "__test__").then(|| &source[right.byte_range()])
+    };
+    members(class).into_iter().rev().find_map(assigned)
+}
+
+fn dropped(class: Node, source: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for (statement, function) in members(class) {
+        if let Some(name) = function.and_then(|f| f.child_by_field_name("name")) {
+            let name = &source[name.byte_range()];
+            let text = &source[statement.byte_range()];
+            if !text.contains("super(") && !text.contains(&format!(".{name}(")) {
+                names.push(name.to_string());
+            }
+            continue;
+        }
+        // `test_a = test_b = None`
+        let mut next = statement.named_child(0);
+        while let Some(assignment) = next.filter(|a| a.kind() == "assignment") {
+            if let Some(left) = assignment.child_by_field_name("left") {
+                let parts = source[left.byte_range()].split(',');
+                names.extend(parts.map(|name| name.trim().to_string()));
+            }
+            next = assignment.child_by_field_name("right");
+        }
+    }
+    names
+}
+
+/// Whether a class that inherits tests surely runs them: not made in a function or under a
+/// condition, nothing that skips in its decorators, attributes or setup, no `__test__` that isn't
+/// `True` or `False`, and its name isn't bound again further down.
+fn is_plain(class: Node, source: &str) -> bool {
+    let wrapper = class
+        .parent()
+        .filter(|p| p.kind() == "decorated_definition");
+    let whole = wrapper.unwrap_or(class);
+    let mut around = std::iter::successors(whole.parent(), Node::parent);
+    let nested = |n: Node| matches!(n.kind(), "module" | "block" | "class_definition");
+    let own = |function: Node| {
+        let name = function.child_by_field_name("name");
+        name.is_some_and(|n| source[n.byte_range()].starts_with("test"))
+    };
+    let decorators = &source[whole.start_byte()..class.start_byte()];
+    let skips = may_skip(decorators)
+        || members(class)
+            .iter()
+            .filter(|(_, function)| !function.is_some_and(own))
+            .any(|(statement, _)| may_skip(&source[statement.byte_range()]));
+    let name = class.child_by_field_name("name");
+    let name = name.map_or("", |n| &source[n.byte_range()]);
+    let mut later = std::iter::successors(whole.next_named_sibling(), Node::next_named_sibling);
+    around.all(nested)
+        && !skips
+        && matches!(flag(class, source), None | Some("True" | "False" | "None"))
+        && !later.any(|statement| binds(statement, name, source))
+}
+
+/// Whether a statement, or one under its conditions, gives `name` or its `__test__` a new value.
+fn binds(statement: Node, name: &str, source: &str) -> bool {
+    let is = |field: &str| {
+        let node = statement.child_by_field_name(field);
+        node.is_some_and(|n| {
+            let mut parts = source[n.byte_range()].split(',').map(str::trim);
+            parts.any(|part| part == name || part.strip_suffix(".__test__") == Some(name))
+        })
+    };
+    match statement.kind() {
+        "function_definition" | "class_definition" => is("name"),
+        "assignment" if is("left") => true,
+        _ => {
+            let mut cursor = statement.walk();
+            let mut inside = statement.named_children(&mut cursor);
+            inside.any(|n| binds(n, name, source))
+        }
+    }
 }
 
 /// Whether a `del` next to the class, further down, takes its name away.
@@ -806,7 +895,7 @@ impl Module {
             true => Default::default(),
             false => test_classes(classes, pytest, &HashMap::new()),
         };
-        let runs = |c: &&Class| names.get(&c.name) == Some(&true) && !c.off && !c.in_function;
+        let runs = |c: &&Class| names.get(&c.name) == Some(&true) && !c.off && c.plain;
         let mut used: HashSet<&str> = classes.iter().filter(runs).map(|c| &*c.name).collect();
         let tests = |c: &&Class| c.methods.iter().any(|m| pytest.function(m));
         let mut holds: HashSet<&str> = classes.iter().filter(tests).map(|c| &*c.name).collect();
@@ -897,7 +986,7 @@ impl Module {
                 .iter()
                 .map(|c| {
                     let bases: BTreeSet<String> = c.bases.iter().cloned().collect();
-                    let runs = (c.off, c.in_function, c.dropped.clone());
+                    let runs = (c.off, c.on, c.plain, c.dropped.clone());
                     (c.name.clone(), bases, c.test_case, c.constructor, runs)
                 })
                 .collect();

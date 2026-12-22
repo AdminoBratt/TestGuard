@@ -41,8 +41,12 @@ never opened the shared one: [[2026-12-22-mine-python-round-3]] found about 1,65
 - **A test that ran for sure and now only may run blocks** ("nothing shows that test ... still
   runs"). Without this, the rules above would let an agent switch a test off and have it still
   count: give its class a base testguard can't read, wrap it in a function nobody calls, or leave
-  only subclasses that are off (`__test__ = False`) or drop the test (`test_a = None`). A test
-  that was unsure before and still is gives no finding.
+  only subclasses that never run it. A test that was unsure before and still is gives no finding.
+- **Only a plain subclass surely runs what it inherits:** no skip in its decorators, attributes or
+  setup, not under an `if`, no odd `__test__`, its name not bound again. It doesn't run a test
+  whose name it binds itself, unless its method calls the one it replaces. A list of what is fine,
+  because a list of tricks never ends. When a class stops being plain, the other files with a
+  user of the same shared class are looked up first.
 - **`__test__ = <expression>`** is one skip, not off. `__test__ = False` in a shared class is a skip
   too, since a subclass can switch it back on.
 - In `class T(TestCase, Mixin)` the `assertEqual` is unittest's, as Python has it, not a stub in the
