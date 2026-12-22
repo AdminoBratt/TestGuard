@@ -1,0 +1,1 @@
+tests/test_pay.py: test `test_pay.py::TestPay::test_a` lost assertions (3 before, 2 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

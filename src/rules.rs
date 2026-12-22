@@ -1,6 +1,7 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
 use crate::config_edits::{self, Level};
+use crate::python::Runs;
 use crate::{ChangedFile, Finding};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -25,6 +26,8 @@ pub struct Test {
     pub skips: usize,
     /// The skips every test of a Python file counts; 0 for Go.
     pub module_skips: usize,
+    /// What the files show about whether a Python test runs; always `Surely` for Go.
+    pub runs: Runs,
     /// Those of them in helpers this change adds and the test can't reach; 0 for Go.
     pub idle_skips: usize,
     /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
@@ -91,7 +94,8 @@ fn describe(build: &str) -> &str {
 pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let (olds, news) = (by_identity(before), by_identity(after));
     // Each new test can stand in for one renamed test only, so two deleted copies
-    // of the same body can't both hide behind one new test.
+    // of the same body can't both hide behind one new test. Nor can one behind a test that may
+    // never run.
     let mut new_tests: Vec<&Test> = after
         .iter()
         .filter(|a| !olds.contains_key(&identity(a)))
@@ -104,7 +108,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
         }
         let renamed_to = new_tests
             .iter()
-            .position(|n| same_build(n, old) && n.body == old.body);
+            .position(|n| same_build(n, old) && n.body == old.body && !stopped(old, n));
         // The same name under other build constraints, new in this change: the test was moved
         // to a file that builds less often (or never, like `//go:build ignore`).
         let rebuilt = new_tests
@@ -275,6 +279,11 @@ fn short(check: &str) -> String {
     }
 }
 
+/// Whether nothing shows any longer that the test runs.
+fn stopped(old: &Test, new: &Test) -> bool {
+    new.runs == Runs::Unsure && old.runs != Runs::Unsure
+}
+
 /// Whether the test has more ways out than before. A new helper it can't reach doesn't count,
 /// unless the module's other skips shrank: then the test's own new skip could hide behind the
 /// ones that went away.
@@ -307,6 +316,28 @@ pub fn added_skips(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                      is {skip}, or a `return` that cuts the test short. Remove it and fix the \
                      code instead. If the change is intended, a human must approve it.",
                     old.name, old.skips, new.skips
+                ),
+            });
+        } else if stopped(old, new) {
+            findings.push(Finding {
+                warn: false,
+                path: new.path.clone(),
+                message: format!(
+                    "nothing shows that test `{}` still runs: its class now sits in a function, \
+                     every class that inherits the test is off or drops it, or its base class is \
+                     from an installed package that testguard can't read. Put the class back and \
+                     fix the code instead. If the change is intended, a human must approve it.",
+                    old.name
+                ),
+            });
+        } else if new.runs > old.runs {
+            findings.push(Finding {
+                warn: true,
+                path: new.path.clone(),
+                message: format!(
+                    "test `{}` now runs only through classes that inherit it. Check that they \
+                     really run.",
+                    old.name
                 ),
             });
         } else if new.hard_skips > old.hard_skips {

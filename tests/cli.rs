@@ -400,6 +400,89 @@ fn check_follows_a_skip_helper_whose_module_name_holds_from() {
 }
 
 #[test]
+fn check_finds_the_tests_of_a_class_only_other_files_inherit() {
+    let base = "class PayMixin:\n    def test_a(self):\n        assert pay(1) == 1\n\n    \
+                def test_b(self):\n        assert pay(2) == 2\n";
+    // The test class uses a class that only inherits its tests.
+    let sub = "\n\nclass Sub(PayMixin):\n    x = 1\n";
+    let dir = repo(
+        "py-shared-class",
+        &[
+            ("tests/__init__.py", base),
+            ("app/testing/kit.py", base),
+            (
+                "tests/mid.py",
+                "from app.testing import kit\n\n\nclass Mid(kit.PayMixin):\n    x = 1\n",
+            ),
+            (
+                "tests/test_card.py",
+                "from . import PayMixin\n\n\nclass TestCard(PayMixin):\n    x = 1\n",
+            ),
+            (
+                "tests/test_cash.py",
+                "from tests.mid import Mid\n\n\nclass TestCash(Mid):\n    x = 1\n",
+            ),
+            ("tests/sub.py", &format!("{base}{sub}")),
+            (
+                "tests/test_sub.py",
+                "from tests.sub import Sub\n\n\nclass TestSub(Sub):\n    x = 1\n",
+            ),
+        ],
+    );
+    // Only the file with the class changes; nothing else in the diff says it holds tests.
+    for (path, file, rest) in [
+        ("tests/__init__.py", "__init__.py", ""),
+        ("app/testing/kit.py", "kit.py", ""),
+        ("tests/sub.py", "sub.py", sub),
+    ] {
+        let cut = base.split("\n\n").next().unwrap();
+        fs::write(dir.join(path), format!("{cut}\n{rest}")).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        fs::write(dir.join(path), format!("{base}{rest}")).unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{path}: {text}");
+        assert!(
+            text.contains(&format!("test `{file}::PayMixin::test_b` was deleted")),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_asks_for_other_users_when_a_class_stops_running_shared_tests() {
+    let base = "class PayMixin:\n    def test_a(self):\n        assert pay(1) == 1\n";
+    let card = "from tests.base import PayMixin\n\n\nclass TestCard(PayMixin):\n    x = 1\n";
+    let dir = repo(
+        "py-shared-class-users",
+        &[
+            ("tests/base.py", base),
+            ("tests/test_card.py", card),
+            ("tests/test_cash.py", &card.replace("Card", "Cash")),
+        ],
+    );
+    // TestCash, in a file the change doesn't touch, still runs it.
+    let off = card.replace("x = 1", "test_a = None");
+    fs::write(dir.join("tests/test_card.py"), off).unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    // Now nothing does.
+    let off = card
+        .replace("Card", "Cash")
+        .replace("x = 1", "__test__ = 0");
+    fs::write(dir.join("tests/test_cash.py"), off).unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("nothing shows that test `base.py::PayMixin::test_a` still runs"),
+        "{text}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_skip_helper_passed_on_by_other_modules() {
     let plain = "import pytest\n\n\ndef needs_db():\n    return True\n";
     let skips = plain.replace("return True", "pytest.skip('no db')");

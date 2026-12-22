@@ -1,0 +1,4 @@
+test_split.py: warning: test `test_split.py::TestCard::test_a` now runs only through classes that inherit it. Check that they really run.
+test_split.py: warning: test `test_split.py::TestCard::test_b` now runs only through classes that inherit it. Check that they really run.
+test_two.py: warning: test `test_two.py::PayTests::test_a` now runs only through classes that inherit it. Check that they really run.
+test_two.py: warning: test `test_two.py::PayTests::test_b` now runs only through classes that inherit it. Check that they really run.
