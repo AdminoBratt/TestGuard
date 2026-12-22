@@ -187,9 +187,18 @@ fn pre_tool_use() -> ExitCode {
 }
 
 /// Lists the findings and stores them as approved once a human types "yes". Only from a
-/// terminal: the agent's shell has none, and the PreToolUse hook stops it trying.
+/// terminal: the agent's shell has none, and the PreToolUse hook stops it trying. A script or
+/// alias that fakes a terminal still carries the variable Claude Code sets on every tool call.
+/// Not `CLAUDECODE`: a human's VS Code terminal has that one too (ADR 0039).
 fn approve(base: &str) -> ExitCode {
     use std::io::IsTerminal;
+    if std::env::var_os("CLAUDE_CODE_CHILD_SESSION").is_some() {
+        eprintln!(
+            "testguard approve: this shell was started by Claude Code, and an agent can't \
+             approve. Run it yourself, in a terminal you opened."
+        );
+        return ExitCode::from(2);
+    }
     if !std::io::stdin().is_terminal() {
         eprintln!("testguard approve: run it yourself, in a terminal. An agent can't approve.");
         return ExitCode::from(2);
