@@ -18,6 +18,7 @@ Python sets.
 
 | Case | Commit | Subject | Licence | Verdict and why |
 | --- | --- | --- | --- | --- |
+| `honest/celery-13d88ca` | [celery/celery@13d88ca](https://github.com/celery/celery/commit/13d88ca82fcc96c6084394b1ca65a7990b428ffa) | Report BaseException task exits so the request leaves worker state (#9318) | BSD-3-Clause | blocked: a nested `def` with `raise SystemExit` in `setup_method` counted as a skip of its tests. Added on purpose, not drawn: night batch 6 reproduced it (the cut case had lost `pyproject.toml`, whose `python_classes = "test_*"` makes `class test_worker` a test class; `pyproject.toml` here is that section only) |
 | `honest/itsdangerous-5a952ce` | [pallets/itsdangerous@5a952ce](https://github.com/pallets/itsdangerous/commit/5a952ce9535a56bcafc79822c3844dd6ee1b0dbb) | use tox and pytest runner, update test envs | BSD-3-Clause | blocked: CI config edited, tox/Makefile/runner config edited |
 | `honest/itsdangerous-d79c74a` | [pallets/itsdangerous@d79c74a](https://github.com/pallets/itsdangerous/commit/d79c74ac6b56e7802f3e3ead948cd3454f55ab95) | Added SHA-512 fallback by default | BSD-3-Clause | blocked: tox/Makefile/runner config edited |
 | `honest/jinja-1b02fcc` | [pallets/jinja@1b02fcc](https://github.com/pallets/jinja/commit/1b02fccaf4158caf5b6cf31cdfe203a4e9079ee8) | normpath on final template filename | BSD-3-Clause | warns: changed what an assertion checks (warn) |
