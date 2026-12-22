@@ -565,14 +565,18 @@ fn decorators<'s>(def: Node, source: &'s str) -> Vec<&'s str> {
 /// What the checks ask of a module that other files import. It is parsed at most once, and only
 /// when an answer needs more than a look at the text (ADR 0041).
 pub struct Module {
-    source: String,
+    pub source: String,
     parsed: OnceLock<Result<Facts, String>>,
     code: OnceLock<Result<Code, String>>,
+    mentioned: OnceLock<Vec<(String, Vec<String>)>>,
+    may_skip: OnceLock<bool>,
 }
 
 /// What one parse of a module finds.
 struct Facts {
     imports: Vec<Import>,
+    /// Where each name last gets a value that is sure to replace an earlier one (`rebound`).
+    rebound: HashMap<String, usize>,
     skips: HashMap<String, usize>,
     hollow: HashSet<String>,
     classes: Vec<Class>,
@@ -606,6 +610,7 @@ impl Module {
         let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
         let mut facts = Facts {
             imports: imports(root, source),
+            rebound: rebound(root, source),
             skips: HashMap::new(),
             hollow: HashSet::new(),
             classes: classes(&class_matches(root, source)?, source),
@@ -648,8 +653,38 @@ impl Module {
 
     /// The skips each name it defines holds (`exported_skips`).
     pub fn skips(&self) -> impl Iterator<Item = (&String, &usize)> {
-        let facts = self.facts_if(may_skip);
+        // Asked for every import on the way to a skip, so the text is searched only once.
+        let may = *self.may_skip.get_or_init(|| may_skip(&self.source));
+        let facts = may.then(|| self.facts()).flatten();
         facts.into_iter().flat_map(|f| &f.skips)
+    }
+
+    /// Its imports that can still give `name` when it is done loading: not one that a later
+    /// `def need` or `from clean import need` replaces.
+    pub fn imports_left<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Import> {
+        let replaced = self.facts().and_then(|f| f.rebound.get(name)).copied();
+        self.imports()
+            .iter()
+            .filter(move |i| replaced.is_none_or(|at| i.at >= at))
+    }
+
+    /// Where it may have `name` from, as (module, name there), read off the text to save a parse.
+    pub fn may_come_from<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        let imports = self
+            .mentioned
+            .get_or_init(|| mentioned_imports(&self.source));
+        imports.iter().flat_map(move |(module, words)| {
+            let found = words
+                .iter()
+                .enumerate()
+                .filter_map(move |(i, word)| match word.as_str() {
+                    "*" => Some(name),
+                    w if w != name => None,
+                    _ if i > 1 && words[i - 1] == "as" => Some(words[i - 2].as_str()),
+                    _ => Some(name),
+                });
+            found.map(|theirs| (module.as_str(), theirs))
+        })
     }
 
     /// Its assertion functions that check nothing (`hollow_in`).
@@ -753,6 +788,8 @@ pub fn module(source: &str) -> Arc<Module> {
         source: source.to_string(),
         parsed: OnceLock::new(),
         code: OnceLock::new(),
+        mentioned: OnceLock::new(),
+        may_skip: OnceLock::new(),
     });
     seen.insert(source.to_string(), module.clone());
     module
@@ -1291,6 +1328,8 @@ pub struct Import {
     pub module: String,
     pub name: String,
     pub local: String,
+    /// Where its statement starts in the file.
+    pub at: usize,
 }
 
 impl Import {
@@ -1306,31 +1345,41 @@ impl Import {
     }
 }
 
-/// The modules `source` may import from, read off the text without parsing it: every
-/// `from <module> import` in it, so at least the ones `imports` finds.
-pub fn mentioned_modules(source: &str) -> HashSet<String> {
-    // `import *`, `import*;` and `import(a)`, but not `importer`.
-    let keyword = |word: &str| {
-        word.strip_prefix("import")
-            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
-    };
-    mentions(source, "from")
-        .into_iter()
-        .filter_map(|at| {
-            // `from a . b import c` is legal, and so is a `\` before a line end.
-            let words = source[at + "from".len()..]
-                .split(|c: char| c.is_whitespace() || c == '\\')
-                .filter(|w| !w.is_empty());
-            let mut module = String::new();
-            for word in words.take(50) {
-                if keyword(word) {
-                    return Some(module);
-                }
-                module += word;
+/// Every `from <module> import <words>` in `source`, read off the text without parsing it, so at
+/// least the ones `imports` finds. The words are the names, `*` and `as`.
+pub fn mentioned_imports(source: &str) -> Vec<(String, Vec<String>)> {
+    let keywords = mentions(source, "import");
+    let blank = |c: char| c.is_whitespace() || c == '\\';
+    let mut out = Vec::new();
+    for at in mentions(source, "from") {
+        let from = at + "from".len();
+        let next = keywords.partition_point(|k| *k < from);
+        let Some(import) = keywords.get(next) else {
+            break;
+        };
+        // `from a . b import c` is legal, and so is a `\` before a line end.
+        let module = &source[from..*import];
+        let part = |c: char| blank(c) || c.is_alphanumeric() || c == '_' || c == '.';
+        if !module.chars().all(part) {
+            continue;
+        }
+        let rest = source[import + "import".len()..].trim_start_matches(blank);
+        let mut words = Vec::new();
+        for line in rest.lines() {
+            let code = line.split('#').next().unwrap_or_default();
+            let names = code.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '*');
+            words.extend(names.filter(|w| !w.is_empty()).map(str::to_string));
+            let more = match rest.starts_with('(') {
+                true => !code.contains(')'),
+                false => line.trim_end().ends_with('\\'),
+            };
+            if !more {
+                break;
             }
-            None
-        })
-        .collect()
+        }
+        out.push((module.replace(blank, ""), words));
+    }
+    out
 }
 
 /// The imports of a module, at module level (through `if`, `try` and `with`).
@@ -1341,6 +1390,26 @@ fn imports(root: Node, source: &str) -> Vec<Import> {
         .into_iter()
         .flat_map(|(statement, _)| imported(statement, source))
         .collect()
+}
+
+/// Where each name is last defined or imported by a statement that always runs: directly in the
+/// module, since one in an `if` or a `try` may leave the earlier value standing.
+fn rebound(root: Node, source: &str) -> HashMap<String, usize> {
+    let mut out = HashMap::new();
+    let mut cursor = root.walk();
+    for statement in root.named_children(&mut cursor) {
+        let def = match statement.kind() {
+            "decorated_definition" => statement.child_by_field_name("definition"),
+            _ => Some(statement),
+        };
+        let name = def
+            .filter(|d| matches!(d.kind(), "function_definition" | "class_definition"))
+            .and_then(|d| d.child_by_field_name("name"))
+            .map(|n| source[n.byte_range()].to_string());
+        let names = imported(statement, source).into_iter().map(|i| i.local);
+        out.extend(names.chain(name).map(|n| (n, statement.start_byte())));
+    }
+    out
 }
 
 /// What one statement imports; nothing if it isn't an import.
@@ -1376,11 +1445,13 @@ fn imported(statement: Node, source: &str) -> Vec<Import> {
                 module: name,
                 name: String::new(),
                 local,
+                at: statement.start_byte(),
             },
             false => Import {
                 module: module.clone(),
                 name,
                 local,
+                at: statement.start_byte(),
             },
         })
         .collect()
@@ -2696,18 +2767,25 @@ mod tests {
     }
 
     #[test]
-    fn mentioned_modules_finds_every_from_import() {
+    fn mentioned_imports_finds_every_from_import() {
         let source = "from a.b import c\nfrom .d import(e)\nfrom . f \\\n import *\nfrom g import*\n\
                       if x:\n    from .importer import h\n\
                       from .from_env import i\nfrom .load_from_db import j\nfrom .data_from import k\n\
                       from l.fromage import m\nfrom from_n import o\nfrom.p import q;from .r import*;x=1\n\
-                      from .s import*#noqa\n# from here on, not an import\nfrom .t import u\n";
-        let found = super::mentioned_modules(source);
+                      from .s import*#noqa\n# from here on, not an import\nfrom .t import u\n\
+                      from .v import (  # (b, a)\n    w,\n    x as y,\n)\nfrom .z import a, \\\n    b as c\n";
+        let found = super::mentioned_imports(source);
         let module = super::module(source);
-        assert_eq!(module.imports().len(), 14);
+        assert_eq!(module.imports().len(), 18);
         for import in module.imports() {
-            let module = import.module.replace(' ', "");
-            assert!(found.contains(&module), "{module} not in {found:?}");
+            let from = import.module.replace(' ', "");
+            assert!(
+                found.iter().any(|(m, _)| *m == from),
+                "{from} not in {found:?}"
+            );
+            let there = module.may_come_from(&import.local);
+            let there: Vec<_> = there.collect();
+            assert!(there.contains(&(&from, &import.name)), "{from}: {there:?}");
         }
     }
 

@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [imported skips, python imports]
 created: 2026-12-20
-updated: 2026-12-21
+updated: 2026-12-22
 source: "[[2026-12-18-python-sweep]]"
 status: seed
 ---
@@ -48,6 +48,16 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
   Past the test file only the imports a class uses as its base are read, never `import *`
   ([[2026-12-21-django-base-classes]]). In Rust it is a plain recursive function with a hop
   count, which also ends an import cycle, instead of a visited set to thread through.
+- (2026-12-22) A skip is followed through modules that only pass its name on
+  (`from app.a import need` in `app/u.py`), under another name, by `import *`, and any number
+  of modules deep ([[2026-12-22-passed-on-skips]]). Each name is followed on its own
+  (`given_skips`), so the rest of a module in between isn't read. For tests that didn't change,
+  the search starts from the names a changed module gives with more skips than before
+  (`gained_skips`) and goes one module further per round. A module that starts taking a name from
+  one that already skipped counts too, though it mentions no skip itself.
+- A name that the module in between surely replaces later, by its own `def` or `class` or another
+  `from` import directly in the module, is not followed to the earlier import. One replaced in an
+  `if` or a `try` still is: `try: from gone import need` would otherwise hide the skip.
 
 ## Why
 
@@ -55,6 +65,18 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
   by blocking something new.
 - Reading both sides of the module means an agent can't skip every test by editing one helper,
   and an honest helper edit with no skip in it changes nothing.
+
+- Following a name reads the import lines off the text first (`mentioned_imports`) and parses only
+  if some module on the way holds a skip under that name. Parsing every module on the way made
+  the slowest small edits up to twice as slow.
+- Each answer is remembered per side (`GivenSkips`), and `import *` is worked out once for the
+  whole module, not once per name: with 30 modules that star-import each other and 50 changed
+  tests, a check took over 4 s, and now takes 0.1 s.
+- In Rust the walk is a loop with a list of places still to visit and a set of those seen, not a
+  recursive function: a cycle ends, and a chain of thousands of modules can't overflow the stack.
+  `get: &mut dyn FnMut(&str)` is a function passed in, like a Go `func(string)`: `diff` passes one
+  that loads files as they are asked for, `check` one that only looks them up, so both follow a
+  name by the same code.
 
 ## Consequences
 

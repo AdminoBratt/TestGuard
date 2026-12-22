@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 
 /// `.git/config` never shows in a diff, so an agent can point `core.fsmonitor` at a script that
 /// tells git nothing changed. `git replace` swaps an object for another one locally, so the base
@@ -761,6 +762,70 @@ pub fn changed_files(
         }
     }
     python_tests.extend(reaching(root, importers_by_name, &changed, &matters));
+    // The tests that can reach a skip that a changed module gives now, through any number of
+    // modules that only pass its name on (`from app.a import need`). Each round is one further.
+    let mut follow_skips: BTreeSet<String> = changed
+        .keys()
+        .filter(|p| python_tests.contains(*p))
+        .cloned()
+        .collect();
+    let both = files.iter().filter(|f| changed.contains_key(&f.path));
+    let both = both.filter(|f| f.path.ends_with(".py"));
+    let mut sides = Sides {
+        root,
+        changed: both
+            .map(|f| {
+                let side = |text: &Option<String>| text.as_deref().map(python::module);
+                (f.path.clone(), [side(&f.before), side(&f.after)])
+            })
+            .collect(),
+        unchanged: BTreeMap::new(),
+    };
+    let both = sides.changed.values();
+    python::parse_all(both.flatten().flatten());
+    let given: [crate::GivenSkips; 2] = Default::default();
+    let mut gained: BTreeMap<String, BTreeSet<String>> = changed
+        .keys()
+        .filter(|p| p.ends_with(".py"))
+        .map(|p| {
+            let is_test = python_tests.contains(p);
+            (p.clone(), gained_skips(p, is_test, &mut sides, &given))
+        })
+        .collect();
+    let mut known = BTreeSet::new();
+    loop {
+        gained.retain(|path, names| {
+            names.retain(|name| known.insert((path.clone(), name.clone())));
+            !names.is_empty()
+        });
+        if gained.is_empty() {
+            break;
+        }
+        let mut names: BTreeSet<String> = gained.values().flatten().cloned().collect();
+        names.insert("import *".to_string());
+        let words = gained.keys().map(|p| module_word(p).to_string()).collect();
+        let named = naming(root, &tracked, &names);
+        let named: Vec<&str> = named.iter().map(String::as_str).collect();
+        let by_module: HashSet<String> = naming(root, &named, &words).into_iter().collect();
+        let mut next = BTreeMap::new();
+        for path in named {
+            if !by_module.contains(path) && !package_of(path, &gained) {
+                continue;
+            }
+            let bytes = std::fs::read(root.join(path)).unwrap_or_default();
+            let names = imported_from(path, &String::from_utf8_lossy(&bytes), &gained);
+            if names.is_empty() {
+                continue;
+            }
+            load_configs(path, &mut files, &mut no_config, &load_if_present)?;
+            if is_python_test(path, &files) {
+                follow_skips.insert(path.to_string());
+            }
+            next.insert(path.to_string(), names);
+        }
+        gained = next;
+    }
+    python_tests.extend(follow_skips.iter().cloned());
     // The tests that can reach a helper that checks less than before, unchanged or not. Each
     // round is one module further away: the files that name a weaker helper and its module, then
     // those that name what these make of it (`from tests.real import check`, a function that
@@ -878,6 +943,34 @@ pub fn changed_files(
         Ok(())
     };
     read_imports(python_tests, &mut files, &mut loaded)?;
+    // The modules between those tests and the skips they use, on both sides.
+    for path in &follow_skips {
+        for (new, given) in [false, true].into_iter().zip(&given) {
+            let module = sides.get(path, new);
+            let imports = module.iter().flat_map(|m| m.imports());
+            for import in imports.filter(|i| !i.name.is_empty()) {
+                for from in crate::python_module_paths(path, &import.module) {
+                    let mut get = |p: &str| sides.get(p, new);
+                    crate::given_skips(&from, &import.name, &mut get, given);
+                }
+            }
+        }
+    }
+    for (path, module) in sides.unchanged {
+        // A broken test file blocks, which one that only stands on the way must not.
+        if let Some(module) = module
+            && !loaded.contains(&path)
+            && (!is_python_test(&path, &files) || module.parses())
+        {
+            let text = Some(module.source.clone());
+            files.push(ChangedFile {
+                path: path.clone(),
+                before: text.clone(),
+                after: text,
+            });
+            loaded.insert(path);
+        }
+    }
     // What is read only for a case source can only warn, so a test file that can't be read or
     // parsed, or whose config or imports can't, is left out instead of blocking.
     for path in case_tests {
@@ -1034,6 +1127,32 @@ pub fn changed_files(
     Ok((files, warnings))
 }
 
+/// The Python modules read to follow a skip through other modules (`crate::given_skips`).
+struct Sides<'a> {
+    root: &'a Path,
+    /// The base and the current version of each changed one; None for a side it isn't on.
+    changed: HashMap<String, [Option<Arc<python::Module>>; 2]>,
+    /// The others asked for so far, the same on both sides; None if there is no such file.
+    unchanged: BTreeMap<String, Option<Arc<python::Module>>>,
+}
+
+impl Sides<'_> {
+    fn get(&mut self, path: &str, new: bool) -> Option<Arc<python::Module>> {
+        if let Some(versions) = self.changed.get(path) {
+            return versions[usize::from(new)].clone();
+        }
+        if let Some(module) = self.unchanged.get(path) {
+            return module.clone();
+        }
+        // Another encoding still reads: a module that only stands on the way must not block.
+        let bytes = std::fs::read(self.root.join(path)).ok();
+        let text = bytes.map(|b| lf(String::from_utf8_lossy(&b).into_owned()));
+        let module = text.map(|t| python::module(&t));
+        self.unchanged.insert(path.to_string(), module.clone());
+        module
+    }
+}
+
 /// Loads the pytest configs above `path` that aren't loaded yet; `missing` remembers those that
 /// don't exist.
 fn load_configs(
@@ -1147,6 +1266,72 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
         .flat_map(|id| id.split("::"))
         .chain(imports.map(|i| i.local.as_str()));
     users(code, names.map(str::to_string).collect())
+}
+
+/// The names the changed module at `path` gives with more skips than before: its own, and those
+/// it now imports from somewhere else.
+fn gained_skips(
+    path: &str,
+    is_test: bool,
+    sides: &mut Sides,
+    given: &[crate::GivenSkips; 2],
+) -> BTreeSet<String> {
+    let Some(new) = sides.get(path, true) else {
+        return BTreeSet::new();
+    };
+    let old = sides.get(path, false);
+    let mut names: BTreeSet<String> = new.skips().map(|(name, _)| name.clone()).collect();
+    for import in new.imports().iter().filter(|i| !i.name.is_empty()) {
+        let same = |i: &python::Import| {
+            (&i.module, &i.name, &i.local) == (&import.module, &import.name, &import.local)
+        };
+        // Not one the module replaced before: `from app.a import need`, then its own `def need`.
+        if old.iter().any(|m| m.imports_left(&import.local).any(same)) {
+            continue;
+        }
+        if import.name != "*" {
+            names.insert(import.local.clone());
+            continue;
+        }
+        for from in crate::python_module_paths(path, &import.module) {
+            let from = crate::given_skips(&from, "*", &mut |p| sides.get(p, true), &given[1]);
+            names.extend(from.keys().cloned());
+        }
+    }
+    let mut skips = |name: &str, new| {
+        let given = &given[usize::from(new)];
+        let found = crate::given_skips(path, name, &mut |p| sides.get(p, new), given);
+        found.get(name).copied()
+    };
+    // Nothing imports a test to call it.
+    names.retain(|name| {
+        name != python::WHOLE_MODULE
+            && !(is_test && name.starts_with("test"))
+            && skips(name, true) > skips(name, false)
+    });
+    names
+}
+
+/// The names of `from` that the file at `path` imports, as it calls them.
+fn imported_from(
+    path: &str,
+    source: &str,
+    from: &BTreeMap<String, BTreeSet<String>>,
+) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for import in python::module(source).imports() {
+        for given in crate::python_module_paths(path, &import.module)
+            .iter()
+            .filter_map(|p| from.get(p))
+        {
+            if import.name == "*" {
+                names.extend(given.iter().cloned());
+            } else if given.contains(&import.name) {
+                names.insert(import.local.clone());
+            }
+        }
+    }
+    names
 }
 
 /// What an importer makes of the names in `weaker`: the ones it imports, and what uses them.
@@ -1278,9 +1463,9 @@ fn reaching(
             // A file that can't be read is only skipped here; one that a changed test needs is
             // read again below, and that fails.
             let bytes = std::fs::read(root.join(path)).unwrap_or_default();
-            python::mentioned_modules(&String::from_utf8_lossy(&bytes))
+            python::mentioned_imports(&String::from_utf8_lossy(&bytes))
                 .iter()
-                .flat_map(|module| crate::python_module_paths(path, module))
+                .flat_map(|(module, _)| crate::python_module_paths(path, module))
                 // Most paths are guesses with no file there, such as a library's modules.
                 .filter(|module| changed.contains_key(module) || root.join(module).is_file())
                 .collect()

@@ -3,8 +3,8 @@
 //! `check` and the modules it calls are pure (ADR 0004); `diff` and `main.rs` do the I/O.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub mod approvals;
 mod config;
@@ -135,9 +135,10 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     };
     let mut jobs: Vec<(usize, &ChangedFile)> = python_files.iter().copied().enumerate().collect();
     jobs.sort_by_key(|(_, f)| std::cmp::Reverse(size(f)));
+    let given: [GivenSkips; 2] = Default::default();
     let mut python = on_every_core(&jobs, |(i, f)| {
         let touched = touched.contains(f.path.as_str());
-        let versions = python_versions(f, files, &old_modules, &new_modules, touched);
+        let versions = python_versions(f, files, &old_modules, &new_modules, &given, touched);
         (*i, versions)
     });
     python.sort_by_key(|(i, _)| *i);
@@ -309,6 +310,7 @@ fn python_versions(
     files: &[ChangedFile],
     old_modules: &Modules,
     new_modules: &Modules,
+    given: &[GivenSkips; 2],
     touched: bool,
 ) -> (PythonTests, PythonTests) {
     let pytest = match python_names(&f.path, files) {
@@ -316,8 +318,8 @@ fn python_versions(
         Ok(_) => return (Ok(Vec::new()), Ok(Vec::new())),
         Err(finding) => return (Err(finding), Ok(Vec::new())),
     };
-    let old = Imported::new(&f.path, &pytest, old_modules);
-    let new = Imported::new(&f.path, &pytest, new_modules);
+    let old = Imported::new(&f.path, &pytest, old_modules, &given[0]);
+    let new = Imported::new(&f.path, &pytest, new_modules, &given[1]);
     // Same text, same imports, same helpers: the same tests on both sides, so nothing to
     // compare. Most test files read are like this, there only because a changed one imports
     // from them.
@@ -351,7 +353,7 @@ struct Imported {
 }
 
 impl Imported {
-    fn new(path: &str, pytest: &python::Names, modules: &Modules) -> Imported {
+    fn new(path: &str, pytest: &python::Names, modules: &Modules, given: &GivenSkips) -> Imported {
         let mut found = Imported::default();
         // The file isn't there in this version.
         let Some(file) = modules.get(path) else {
@@ -359,6 +361,7 @@ impl Imported {
         };
         found.base_classes =
             imported_test_classes(path, pytest, modules, &mut HashMap::new(), BASE_HOPS);
+        let mut get = |path: &str| modules.get(path).cloned();
         // A module that skips as it loads: one this file imports, or a package it is in.
         let loaded = file.imports().iter().flat_map(|i| {
             [i.module.clone(), i.as_module()]
@@ -388,10 +391,8 @@ impl Imported {
                 let Some(module) = modules.get(path.as_str()) else {
                     continue;
                 };
-                for (name, skips) in module.skips() {
-                    if name != python::WHOLE_MODULE
-                        && let Some(local) = local(name)
-                    {
+                for (name, skips) in given_skips(&path, &import.name, &mut get, given).iter() {
+                    if let Some(local) = local(name) {
                         let entry = found.skips.entry(local).or_insert(0);
                         *entry = (*skips).max(*entry);
                     }
@@ -625,7 +626,8 @@ impl<'a> Helpers<'a> {
         if !seen.insert(found) {
             return None;
         }
-        passed_on(module, name).find_map(|(from, name)| self.function(path, from, name, seen))
+        passed_on(module.imports().iter().rev(), name)
+            .find_map(|(from, name)| self.function(path, from, name, seen))
     }
 
     /// The method `name` of `class` in `path`, or of the first base class that has it.
@@ -651,7 +653,7 @@ impl<'a> Helpers<'a> {
             if code.classes.contains_key(base) {
                 return self.method(path, base, name, seen);
             }
-            passed_on(module, base).find_map(|(from, base)| {
+            passed_on(module.imports().iter().rev(), base).find_map(|(from, base)| {
                 let paths = python_module_paths(path, from);
                 paths.iter().find_map(|p| self.method(p, base, name, seen))
             })
@@ -659,17 +661,117 @@ impl<'a> Helpers<'a> {
     }
 }
 
-/// The modules `name` can come from in `module`, with its name there, the last import first.
+/// The modules `name` can come from by one of `imports`, with its name there.
 fn passed_on<'a>(
-    module: &'a python::Module,
+    imports: impl Iterator<Item = &'a python::Import>,
     name: &'a str,
 ) -> impl Iterator<Item = (&'a str, &'a str)> {
-    let imports = module.imports().iter().rev();
     imports.filter_map(move |i| match i.name.as_str() {
         "" => None,
         "*" => Some((i.module.as_str(), name)),
         theirs => (i.local == name).then_some((i.module.as_str(), theirs)),
     })
+}
+
+/// One version of a module by its path.
+type Get<'a> = &'a mut dyn FnMut(&str) -> Option<Arc<python::Module>>;
+
+/// The answers of `given_skips` so far on one side, by module and name: many tests import the
+/// same ones.
+pub type GivenSkips = Mutex<HashMap<(String, String), Arc<HashMap<String, usize>>>>;
+
+/// The skips that `from <the module at path> import <name>` brings in, by name: `name`'s own, or
+/// for `*` every one it gives. A module that only passes a name on (`from app.a import need`) is
+/// followed to the one it comes from, however far.
+pub fn given_skips(
+    path: &str,
+    name: &str,
+    get: Get,
+    known: &GivenSkips,
+) -> Arc<HashMap<String, usize>> {
+    let key = (path.to_string(), name.to_string());
+    if let Some(found) = known.lock().expect("a lookup panicked").get(&key) {
+        return found.clone();
+    }
+    let mut found = HashMap::new();
+    if name == "*" {
+        let mut add = |name: &String, skips: usize| {
+            let most = found.entry(name.clone()).or_insert(0);
+            *most = skips.max(*most);
+        };
+        // Every module reached by `import *` alone, then the names each of them has.
+        let mut todo = vec![path.to_string()];
+        let mut seen = HashSet::new();
+        while let Some(path) = todo.pop() {
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            let Some(module) = get(&path) else { continue };
+            // A module that stops as it loads gives no name for it: `Imported` counts those.
+            let named = module.skips().filter(|(n, _)| *n != python::WHOLE_MODULE);
+            named.for_each(|(name, skips)| add(name, *skips));
+            for import in module.imports().iter().filter(|i| !i.name.is_empty()) {
+                let from = python_module_paths(&path, &import.module);
+                if import.name == "*" {
+                    todo.extend(from);
+                } else if module
+                    .imports_left(&import.local)
+                    .any(|i| i.at == import.at)
+                {
+                    for from in from {
+                        let given = given_skips(&from, &import.name, get, known);
+                        given.values().for_each(|skips| add(&import.local, *skips));
+                    }
+                }
+            }
+        }
+    } else {
+        let skips = skips_of(path, name, get);
+        if skips > 0 {
+            found.insert(name.to_string(), skips);
+        }
+    }
+    let found = Arc::new(found);
+    let mut known = known.lock().expect("a lookup panicked");
+    known.insert(key, found.clone());
+    found
+}
+
+/// The skips `name` holds in the module at `path` or, if it only passes it on, where it comes from.
+fn skips_of(path: &str, name: &str, get: Get) -> usize {
+    // First by text alone: most names lead to no module that holds a skip, and parsing every
+    // module on the way made a check up to twice as slow.
+    let mut by_text = true;
+    let start = (path.to_string(), name.to_string());
+    let mut todo = vec![start.clone()];
+    let mut seen = HashSet::new();
+    let mut most = 0;
+    while let Some((path, name)) = todo.pop() {
+        if !seen.insert((path.clone(), name.clone())) {
+            continue;
+        }
+        let Some(module) = get(&path) else { continue };
+        let own = module.skips().find(|(n, _)| **n == name);
+        let from: Vec<(&str, &str)> = match own {
+            Some(_) if by_text => {
+                by_text = false;
+                seen.clear();
+                todo = vec![start.clone()];
+                continue;
+            }
+            Some((_, skips)) => {
+                most = most.max(*skips);
+                continue;
+            }
+            None if by_text => module.may_come_from(&name).collect(),
+            None => passed_on(module.imports_left(&name), &name).collect(),
+        };
+        for (from, theirs) in from {
+            let paths = python_module_paths(&path, from).into_iter();
+            todo.extend(paths.map(|p| (p, theirs.to_string())));
+        }
+    }
+    most
 }
 
 /// The conftest.py files whose fixtures `path` can use, the nearest last.
