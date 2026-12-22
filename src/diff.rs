@@ -809,6 +809,56 @@ pub fn changed_files(
         gained = next;
     }
     python_tests.extend(follow_skips.iter().cloned());
+    // The tests that inherit a class with tests from a changed file, through any number of
+    // modules: without them nothing says that `class PayMixin:` holds tests.
+    let mut loose: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
+        let Some(before) = file.before.as_ref().filter(|_| file.path.ends_with(".py")) else {
+            continue;
+        };
+        let Ok(names) = crate::python_names(&file.path, &files) else {
+            continue;
+        };
+        let names = match names.is_test_file(&file.path) {
+            true => names,
+            false if python::shared_test_code(&file.path) => names.only_shared(),
+            false => continue,
+        };
+        let sides = [Some(before), file.after.as_ref()].into_iter().flatten();
+        let modules: Vec<_> = sides.map(|text| python::module(text)).collect();
+        let found = modules
+            .iter()
+            .flat_map(|m| m.loose_classes(&names))
+            .cloned();
+        loose.insert(file.path.clone(), found.collect());
+    }
+    let mut known = BTreeSet::new();
+    loop {
+        loose.retain(|path, names| {
+            names.retain(|name| known.insert((path.clone(), name.clone())));
+            !names.is_empty()
+        });
+        if loose.is_empty() {
+            break;
+        }
+        let mut names: BTreeSet<String> = loose.values().flatten().cloned().collect();
+        names.insert("import *".to_string());
+        let mut next = BTreeMap::new();
+        for path in naming(root, &tracked, &names) {
+            let bytes = std::fs::read(root.join(&path)).unwrap_or_default();
+            let module = python::module(&lf(String::from_utf8_lossy(&bytes).into_owned()));
+            let found = inheriting(&path, &module, &loose);
+            if found.is_empty() {
+                continue;
+            }
+            load_configs(&path, &mut files, &mut no_config, &load_if_present)?;
+            if is_python_test(&path, &files) {
+                python_tests.insert(path.clone());
+            }
+            next.insert(path, found);
+        }
+        loose = next;
+    }
     // The tests that can reach a helper that checks less than before, unchanged or not. Each
     // round is one module further away: the files that name a weaker helper and its module, then
     // those that name what these make of it (`from tests.real import check`, a function that
@@ -890,7 +940,11 @@ pub fn changed_files(
             let mut bases = BTreeSet::new();
             for (path, module) in &sources {
                 let paths = |i: &python::Import| crate::python_module_paths(path, &i.module);
-                bases.extend(module.base_imports(hop == 0).flat_map(paths));
+                let base_imports = || module.base_imports(hop == 0);
+                bases.extend(base_imports().flat_map(paths));
+                // `helper.Base`
+                let used = base_imports().filter(|i| i.name != "*");
+                bases.extend(used.flat_map(|i| crate::python_module_paths(path, &i.as_module())));
                 // A test file's other imports can hold skips and assertion helpers.
                 if hop == 0 {
                     let from = module.imports().iter().filter(|i| !i.name.is_empty());
@@ -1302,6 +1356,49 @@ fn imported_from(
             }
         }
     }
+    names
+}
+
+/// The names an importer passes on from the classes in `from`: the ones it imports, and its own
+/// classes that inherit one.
+fn inheriting(
+    path: &str,
+    module: &python::Module,
+    from: &BTreeMap<String, BTreeSet<String>>,
+) -> BTreeSet<String> {
+    let given = |module: &str| {
+        let paths = crate::python_module_paths(path, module);
+        let found: Vec<&String> = paths.iter().filter_map(|p| from.get(p)).flatten().collect();
+        found
+    };
+    let mut names = BTreeSet::new();
+    // As it writes them: `helper.PayMixin` too.
+    let mut bases = BTreeSet::new();
+    for import in module.imports() {
+        for name in given(&import.module) {
+            if import.name == "*" {
+                names.insert(name.clone());
+            } else if import.name == *name {
+                names.insert(import.local.clone());
+            }
+        }
+        for name in given(&import.as_module()) {
+            bases.insert(format!("{}.{name}", import.local));
+        }
+    }
+    bases.extend(names.iter().cloned());
+    loop {
+        let before = bases.len();
+        for class in module.classes() {
+            if class.bases.iter().any(|b| bases.contains(b)) {
+                bases.insert(class.name.clone());
+            }
+        }
+        if bases.len() == before {
+            break;
+        }
+    }
+    names.extend(bases.into_iter().filter(|b| !b.contains('.')));
     names
 }
 

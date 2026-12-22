@@ -202,6 +202,9 @@ pub struct Names {
     /// The file is one only unittest finds (`tests.py`, `test*.py`), so only the methods of
     /// `TestCase` classes are tests. Set for one path by `for_path`.
     unittest_only: bool,
+    /// No test file, so only the classes that test classes elsewhere inherit hold tests
+    /// (`only_shared`).
+    shared_only: bool,
 }
 
 impl Default for Names {
@@ -212,6 +215,7 @@ impl Default for Names {
             functions: list(&["test"]),
             classes: list(&["Test"]),
             unittest_only: false,
+            shared_only: false,
         }
     }
 }
@@ -256,6 +260,12 @@ impl Names {
     /// These names for `path`: a file only unittest finds has just its `TestCase` classes read.
     pub fn for_path(mut self, path: &str) -> Names {
         self.unittest_only = Self::unittest_file(path) && !self.pytest_file(path);
+        self
+    }
+
+    /// These names for a helper module: its tests are those of its `Shared` classes.
+    pub fn only_shared(mut self) -> Names {
+        (self.unittest_only, self.shared_only) = (true, true);
         self
     }
 
@@ -409,6 +419,10 @@ struct Ctx<'a> {
     source: &'a str,
     test_fns: HashSet<usize>,
     test_classes: HashSet<usize>,
+    /// Those of them that count inside a function too (`def make(kind): class _T(TestCase)`).
+    local_classes: HashSet<usize>,
+    /// Names of classes that test classes inherit from.
+    shared: &'a HashSet<String>,
     assertions: &'a Query,
     skips: &'a Query,
     marks: &'a Query,
@@ -422,21 +436,32 @@ struct Ctx<'a> {
 }
 
 /// One class of a file, with what decides whether it holds tests.
-struct Class {
+pub struct Class {
     /// The definition's node id in the tree it was read from.
     id: usize,
-    name: String,
-    /// Its plain-name bases (`class Refunds(Base)`).
-    bases: Vec<String>,
+    pub name: String,
+    /// Its bases as written, without type arguments: `Base`, `helper.Base`.
+    pub bases: Vec<String>,
     /// It subclasses something named `*TestCase`.
     test_case: bool,
-    constructor: bool,
+    /// The names of the functions in its body.
+    methods: Vec<String>,
+}
+
+impl Class {
+    /// pytest skips a class named like a test class that defines `__init__` or `__new__` (it
+    /// can't build one to run its methods); a `TestCase` subclass is still run, so only the
+    /// name-based path asks this.
+    fn constructor(&self) -> bool {
+        let mut methods = self.methods.iter();
+        methods.any(|m| matches!(m.as_str(), "__init__" | "__new__"))
+    }
 }
 
 fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
     let mut classes: HashMap<usize, Class> = HashMap::new();
     for m in found {
-        let named = m.get("class").or(m.get("any_class"));
+        let named = m.get("class");
         let Some(def) = m
             .get("class_node")
             .copied()
@@ -449,15 +474,11 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
             name: def
                 .child_by_field_name("name")
                 .map_or(String::new(), |n| source[n.byte_range()].to_string()),
-            bases: Vec::new(),
+            bases: bases(def, source),
             test_case: false,
-            constructor: has_constructor(def, source),
+            methods: methods(def, source),
         });
         class.test_case |= m.contains_key("class_node");
-        class.bases.extend(
-            m.get("any_base")
-                .map(|b| source[b.byte_range()].to_string()),
-        );
     }
     classes.into_values().collect()
 }
@@ -472,8 +493,9 @@ fn test_classes(
 ) -> (HashSet<usize>, HashSet<String>) {
     let mut ids = HashSet::new();
     let mut names: HashSet<String> = base_classes.clone();
+    let own: HashSet<&str> = classes.iter().map(|c| c.name.as_str()).collect();
     for c in classes {
-        if c.test_case || (!pytest.unittest_only && pytest.class(&c.name) && !c.constructor) {
+        if c.test_case || (!pytest.unittest_only && pytest.class(&c.name) && !c.constructor()) {
             ids.insert(c.id);
             names.insert(c.name.clone());
         }
@@ -481,7 +503,12 @@ fn test_classes(
     loop {
         let before = names.len();
         for c in classes {
-            if c.bases.iter().any(|b| names.contains(b)) {
+            let known = |b: &String| {
+                // `class TestCard(Shared.Cases)`, with `class Cases` inside `class Shared`.
+                let nested = b.split_once('.').filter(|(outer, _)| own.contains(outer));
+                names.contains(b) || nested.is_some_and(|_| names.contains(last(b)))
+            };
+            if c.bases.iter().any(known) {
                 ids.insert(c.id);
                 names.insert(c.name.clone());
             }
@@ -493,23 +520,77 @@ fn test_classes(
     (ids, names)
 }
 
-/// pytest skips a class named like a test class that defines `__init__` or `__new__` (it
-/// can't build one to run its methods); a `TestCase` subclass is still run, so only the
-/// name-based path asks this.
-fn has_constructor(class: Node, source: &str) -> bool {
-    let Some(body) = class.child_by_field_name("body") else {
-        return false;
+/// The last part of a dotted name.
+pub fn last(dotted: &str) -> &str {
+    dotted.rsplit('.').next().unwrap_or(dotted)
+}
+
+/// The assertions every `unittest.TestCase` has.
+pub const UNITTEST_ASSERTIONS: &[&str] = &[
+    "assertAlmostEqual",
+    "assertCountEqual",
+    "assertDictEqual",
+    "assertEqual",
+    "assertFalse",
+    "assertGreater",
+    "assertGreaterEqual",
+    "assertIn",
+    "assertIs",
+    "assertIsInstance",
+    "assertIsNone",
+    "assertIsNot",
+    "assertIsNotNone",
+    "assertLess",
+    "assertLessEqual",
+    "assertListEqual",
+    "assertLogs",
+    "assertMultiLineEqual",
+    "assertNoLogs",
+    "assertNotAlmostEqual",
+    "assertNotEqual",
+    "assertNotIn",
+    "assertNotIsInstance",
+    "assertNotRegex",
+    "assertRaises",
+    "assertRaisesRegex",
+    "assertRegex",
+    "assertSequenceEqual",
+    "assertSetEqual",
+    "assertTrue",
+    "assertTupleEqual",
+    "assertWarns",
+    "assertWarnsRegex",
+    "fail",
+];
+
+fn bases(class: Node, source: &str) -> Vec<String> {
+    let Some(list) = class.child_by_field_name("superclasses") else {
+        return Vec::new();
     };
-    let mut cursor = body.walk();
-    body.children(&mut cursor).any(|stmt| {
-        let def = match stmt.kind() {
+    list.named_children(&mut list.walk())
+        .filter_map(|base| match base.kind() {
+            // `StoreTests[MemoryStore]`
+            "subscript" => base.child_by_field_name("value"),
+            _ => Some(base),
+        })
+        .filter(|base| matches!(base.kind(), "identifier" | "attribute"))
+        .map(|base| source[base.byte_range()].to_string())
+        .collect()
+}
+
+fn methods(class: Node, source: &str) -> Vec<String> {
+    let Some(body) = class.child_by_field_name("body") else {
+        return Vec::new();
+    };
+    body.children(&mut body.walk())
+        .filter_map(|stmt| match stmt.kind() {
             "decorated_definition" => stmt.child_by_field_name("definition"),
             _ => Some(stmt),
-        };
-        def.filter(|d| d.kind() == "function_definition")
-            .and_then(|d| d.child_by_field_name("name"))
-            .is_some_and(|n| matches!(&source[n.byte_range()], "__init__" | "__new__"))
-    })
+        })
+        .filter(|d| d.kind() == "function_definition")
+        .filter_map(|d| d.child_by_field_name("name"))
+        .map(|n| source[n.byte_range()].to_string())
+        .collect()
 }
 
 /// What the checks ask of a module that other files import. It is parsed at most once, and only
@@ -595,6 +676,38 @@ impl Module {
         self.facts().map_or(&[], |f| &f.imports)
     }
 
+    pub fn classes(&self) -> &[Class] {
+        self.facts().map_or(&[], |f| &f.classes)
+    }
+
+    pub fn defines_class(&self, name: &str) -> bool {
+        self.classes().iter().any(|c| c.name == name)
+    }
+
+    /// Its classes with test methods that no test class of its own inherits, so whether they
+    /// hold tests depends on the files that import them.
+    pub fn loose_classes(&self, pytest: &Names) -> impl Iterator<Item = &String> {
+        let classes = self.classes();
+        let (_, mut used) = match pytest.shared_only {
+            true => Default::default(),
+            false => test_classes(classes, pytest, &HashSet::new()),
+        };
+        loop {
+            let before = used.len();
+            for class in classes {
+                if used.contains(&class.name) {
+                    used.extend(class.bases.iter().map(|b| last(b).to_string()));
+                }
+            }
+            if used.len() == before {
+                break;
+            }
+        }
+        let tests = |c: &&Class| c.methods.iter().any(|m| pytest.function(m));
+        let loose = classes.iter().filter(tests);
+        loose.map(|c| &c.name).filter(move |n| !used.contains(*n))
+    }
+
     /// The skips each name it defines holds (`exported_skips`).
     pub fn skips(&self) -> impl Iterator<Item = (&String, &usize)> {
         // Asked for every import on the way to a skip, so the text is searched only once.
@@ -654,7 +767,7 @@ impl Module {
                 .iter()
                 .map(|c| {
                     let bases: BTreeSet<String> = c.bases.iter().cloned().collect();
-                    (c.name.clone(), bases, c.test_case, c.constructor)
+                    (c.name.clone(), bases, c.test_case, c.constructor())
                 })
                 .collect();
             all.sort();
@@ -683,23 +796,28 @@ impl Module {
         })
     }
 
-    /// The imports that can make one of its classes a test class: a name used as a plain base
-    /// (`class MigrateTests(MigrationTestBase)`), and `*` if `star`.
+    /// The imports that can make one of its classes a test class: a name used as a base
+    /// (`class MigrateTests(MigrationTestBase)`), a module with one in it (`helper.Base`), and
+    /// `*` if `star`.
     pub fn base_imports(&self, star: bool) -> impl Iterator<Item = &Import> {
-        let classes = self.facts().map_or(&[][..], |f| &f.classes);
-        let bases: HashSet<&String> = classes.iter().flat_map(|c| &c.bases).collect();
+        let bases: HashSet<&String> = self.classes().iter().flat_map(|c| &c.bases).collect();
         self.imports()
             .iter()
             .filter(move |i| match i.name.as_str() {
-                "" => false,
                 "*" => star,
-                _ => bases.contains(&i.local),
+                _ => bases.iter().any(|b| in_import(b, &i.local)),
             })
     }
 }
 
 fn may_skip(source: &str) -> bool {
     SKIP_WORDS.iter().any(|w| !mentions(source, w).is_empty())
+}
+
+/// Whether `base` is the name `local`, or one in the module `local`.
+pub fn in_import(base: &str, local: &str) -> bool {
+    base.strip_prefix(local)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// Whether it defines a function named like an assertion (`hollow_in`).
@@ -769,13 +887,16 @@ fn biggest_first<'a>(modules: impl Iterator<Item = &'a Arc<Module>>) -> Vec<&'a 
 /// `pytest` says which functions and classes pytest collects; `imported` maps each name the
 /// file imports to the skips it holds in its own module, and `base_classes` holds the names it
 /// imports that are test classes there, so a subclass of one is a test class too.
-/// `imported_hollow` holds the names it imports that are `hollow_in` in their module.
+/// `imported_hollow` holds the names it imports that are `hollow_in` in their module, and
+/// `shared` its own classes that a test class inherits, here or in another file: their tests run
+/// there, so they count here, once.
 pub fn tests(
     source: &str,
     pytest: &Names,
     imported: &HashMap<String, usize>,
     base_classes: &HashSet<String>,
     imported_hollow: &HashSet<String>,
+    shared: &HashSet<String>,
 ) -> Result<Vec<PyTest>, String> {
     let tree = parse(source)?;
     let root = tree.root_node();
@@ -790,18 +911,23 @@ pub fn tests(
             test_fns.extend(name.parent().map(|f| f.id()));
         }
     }
-    let (test_classes, _) = test_classes(
-        &classes(&class_matches(root, source)?, source),
-        pytest,
-        base_classes,
-    );
+    let classes = classes(&class_matches(root, source)?, source);
+    let (mut all_classes, mut local_classes) = Default::default();
+    if !pytest.shared_only {
+        (all_classes, _) = test_classes(&classes, pytest, base_classes);
+        (local_classes, _) = test_classes(&classes, pytest, &HashSet::new());
+    }
+    let inherited = classes.iter().filter(|c| shared.contains(&c.name));
+    all_classes.extend(inherited.map(|c| c.id));
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut hollow = hollow_in(root, source, assertions);
     hollow.extend(imported_hollow.iter().cloned());
     let mut ctx = Ctx {
         source,
         test_fns,
-        test_classes,
+        test_classes: all_classes,
+        local_classes,
+        shared,
         assertions,
         skips: SKIPS.as_ref().map_err(|e| e.clone())?,
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
@@ -812,7 +938,7 @@ pub fn tests(
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
-    let module_skips = walk(root, "", (0, 1, &[]), &ctx, &mut tests);
+    let module_skips = walk(root, "", false, (0, 1, &[]), &ctx, &mut tests);
     for test in &mut tests {
         test.module_skips = module_skips;
     }
@@ -947,11 +1073,13 @@ fn plain_mark(value: Node, ctx: &Ctx) -> bool {
 /// skips are its own (skip calls, `return`s, skip marks) plus those of every scope around
 /// it: skip marks on its classes, `pytestmark`, skip calls in a setup function or fixture
 /// there, and one for each `if`, `elif`, `else` or `except` it sits under, since it may not
-/// be defined at all. `__test__ = False` switches a whole scope off, so its tests are gone.
+/// be defined at all. `__test__ = False` switches a whole scope off, so its tests are gone; in a
+/// class others inherit it's a skip, since they can switch it back on.
 /// Returns the skips every test in the scope counts.
 fn walk(
     scope: Node,
     prefix: &str,
+    shared: bool,
     (inherited, inherited_cases, inherited_sources): (usize, usize, &[CaseSource]),
     ctx: &Ctx,
     tests: &mut Vec<PyTest>,
@@ -965,6 +1093,8 @@ fn walk(
     let mut scope_sources = inherited_sources.to_vec();
     // Every name bound in the scope, in order: defs, assignments, `del`, `x.__test__ = ...`.
     let mut bindings: Vec<(usize, String)> = Vec::new();
+    // `del Base` after the classes that inherit it takes nothing from them.
+    let mut deleted: Vec<(usize, String)> = Vec::new();
     let mut defs = Vec::new();
     for (i, &(statement, conditions)) in statements.iter().enumerate() {
         match statement.kind() {
@@ -1003,7 +1133,16 @@ fn walk(
                     skip_marks(ctx.marks, r, source) + imported_uses(r, ctx)
                 });
                 match left.kind() {
-                    "identifier" if text(left) == "__test__" && !on => return scope_skips,
+                    "identifier" if text(left) == "__test__" && !on => {
+                        // `__test__ = is_installed("pandas")` runs sometimes.
+                        let computed = right.is_some_and(|r| {
+                            !matches!(r.kind(), "false" | "none" | "integer" | "string")
+                        });
+                        if !computed && !shared {
+                            return scope_skips;
+                        }
+                        scope_skips += 1;
+                    }
                     "identifier" => bindings.push((i, text(left))),
                     // `test_x.__test__ = False`
                     "attribute" => {
@@ -1029,7 +1168,7 @@ fn walk(
                     } else {
                         target.named_children(&mut inner).collect()
                     };
-                    bindings.extend(
+                    deleted.extend(
                         names
                             .into_iter()
                             .filter(|n| n.kind() == "identifier")
@@ -1055,7 +1194,9 @@ fn walk(
     }
     for (i, def, wrapper, name, conditions) in &defs {
         // A later def, assignment or `del` of the name replaces this one: pytest sees only that.
-        if bindings.iter().any(|(j, later)| j > i && later == name) {
+        let later = |all: &[(usize, String)]| all.iter().any(|(j, n)| j > i && n == name);
+        let shared = def.kind() == "class_definition" && ctx.shared.contains(name);
+        if later(&bindings) || !shared && later(&deleted) {
             continue;
         }
         let def = *def;
@@ -1103,13 +1244,36 @@ fn walk(
         } else if ctx.test_classes.contains(&def.id())
             && let Some(body) = def.child_by_field_name("body")
         {
-            walk(
-                body,
-                &format!("{prefix}{name}::"),
-                (around, cases, &sources),
-                ctx,
-                tests,
-            );
+            let prefix = format!("{prefix}{name}::");
+            walk(body, &prefix, shared, (around, cases, &sources), ctx, tests);
+        } else if def.kind() == "function_definition"
+            && !ctx.local_classes.is_empty()
+            && !ctx.test_fns.contains(&def.id())
+            && let Some(body) = def.child_by_field_name("body")
+            && source[body.byte_range()].contains("class")
+        {
+            // `def make(kind): class _T(TestCase): ...`, whose classes the module puts in its
+            // own names. Any other function in there is no test.
+            let mut inner = Vec::new();
+            flatten(body, source, 0, &mut inner);
+            for (statement, conditions) in inner {
+                let class = match statement.kind() {
+                    "decorated_definition" => statement.child_by_field_name("definition"),
+                    _ => Some(statement),
+                };
+                let Some(class) = class.filter(|c| ctx.local_classes.contains(&c.id())) else {
+                    continue;
+                };
+                if let (Some(own), Some(body)) = (
+                    class.child_by_field_name("name"),
+                    class.child_by_field_name("body"),
+                ) {
+                    let around = around + conditions + decorator_marks(statement, ctx);
+                    let shared = ctx.shared.contains(&text(own));
+                    let prefix = format!("{prefix}{name}::{}::", text(own));
+                    walk(body, &prefix, shared, (around, cases, &sources), ctx, tests);
+                }
+            }
         }
     }
     scope_skips
@@ -1953,6 +2117,16 @@ pub fn test_code(path: &str) -> bool {
         || parts.any(|d| matches!(d, "test" | "tests"))
 }
 
+/// A file whose classes can hold tests that test files inherit: test code, or a package's own
+/// test kit (`zarr/testing/store.py`), which `test_code` leaves out for its assertions. Not the
+/// code under test: `class TestClient(Client)` doesn't make `Client.test_connection` a test.
+pub fn shared_test_code(path: &str) -> bool {
+    test_code(path)
+        || path
+            .split('/')
+            .any(|part| matches!(part, "testing" | "testing.py"))
+}
+
 /// The module-level functions and the methods (as `.name`) `source` defines that are named
 /// like an assertion (the names `queries/python/assertions.scm` counts) but provably check
 /// nothing: no `raise`, no call but to assertions, and no assertion that can fail, a call to
@@ -2406,6 +2580,7 @@ def test_all():
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(tests[0].func.checks.len(), 8);
@@ -2437,6 +2612,7 @@ def test_x():
         let tests = super::tests(
             source,
             &super::Names::default(),
+            &Default::default(),
             &Default::default(),
             &Default::default(),
             &Default::default(),
@@ -2520,6 +2696,7 @@ def test_y():
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(tests[0].skips, 0);
@@ -2533,6 +2710,7 @@ def test_y():
             super::tests(
                 source,
                 &super::Names::default(),
+                &Default::default(),
                 &Default::default(),
                 &Default::default(),
                 &Default::default()
@@ -2597,6 +2775,7 @@ def test_a():
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
         )
         .unwrap()
         .into_iter()
@@ -2617,6 +2796,7 @@ def test_a():
             super::tests(
                 "def test_a(:\n",
                 &super::Names::default(),
+                &Default::default(),
                 &Default::default(),
                 &Default::default(),
                 &Default::default()
@@ -2670,6 +2850,7 @@ def test_a():
         let names: Vec<String> = super::tests(
             source,
             &pytest,
+            &Default::default(),
             &Default::default(),
             &Default::default(),
             &Default::default(),

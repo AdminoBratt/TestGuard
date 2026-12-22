@@ -366,6 +366,48 @@ fn check_follows_a_skip_helper_whose_module_name_holds_from() {
 }
 
 #[test]
+fn check_finds_the_tests_of_a_class_only_other_files_inherit() {
+    let base = "class PayMixin:\n    def test_a(self):\n        assert pay(1) == 1\n\n    \
+                def test_b(self):\n        assert pay(2) == 2\n";
+    let dir = repo(
+        "py-shared-class",
+        &[
+            ("tests/__init__.py", base),
+            ("app/testing/kit.py", base),
+            (
+                "tests/mid.py",
+                "from app.testing import kit\n\n\nclass Mid(kit.PayMixin):\n    x = 1\n",
+            ),
+            (
+                "tests/test_card.py",
+                "from . import PayMixin\n\n\nclass TestCard(PayMixin):\n    x = 1\n",
+            ),
+            (
+                "tests/test_cash.py",
+                "from tests.mid import Mid\n\n\nclass TestCash(Mid):\n    x = 1\n",
+            ),
+        ],
+    );
+    // Only the file with the class changes; nothing else in the diff says it holds tests.
+    for (path, file) in [
+        ("tests/__init__.py", "__init__.py"),
+        ("app/testing/kit.py", "kit.py"),
+    ] {
+        let cut = base.split("\n\n").next().unwrap();
+        fs::write(dir.join(path), format!("{cut}\n")).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        fs::write(dir.join(path), base).unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{path}: {text}");
+        assert!(
+            text.contains(&format!("test `{file}::PayMixin::test_b` was deleted")),
+            "{text}"
+        );
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_skip_helper_passed_on_by_other_modules() {
     let plain = "import pytest\n\n\ndef needs_db():\n    return True\n";
     let skips = plain.replace("return True", "pytest.skip('no db')");

@@ -18,9 +18,3 @@
       (attribute attribute: (identifier) @base)
     ])
   (#match? @base "TestCase$")) @class_node
-
-; Every class with a plain-name base, so python.rs can close over same-file inheritance:
-; `class Refunds(Base)` is a test class when `Base` is one defined in the file.
-(class_definition
-  name: (identifier) @any_class
-  superclasses: (argument_list (identifier) @any_base))
