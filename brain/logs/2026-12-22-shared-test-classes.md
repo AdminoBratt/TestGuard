@@ -29,8 +29,8 @@ found, tests testguard doesn't see at all, without more honest blocks or slower 
 | 15 of round 3's 56, those with the most | 735 | 4, plus 97 in nltk files the probe left unparseable (they block) |
 
 The 23 are right to leave out: classes nothing inherits (statsmodels' own comment says "these
-tests are never run") and web controllers in cherrypy. After merging PR 112 the probe lists 17 more
-or so: fixtures and helper methods named `test_*`, which pytest doesn't run either.
+tests are never run") and web controllers in cherrypy. After merging PR 112 the probe lists 17 more:
+fixtures and helper methods named `test_*`, which pytest doesn't run either.
 
 **Real commits**, this branch against the branch of PR 115 it builds on:
 
