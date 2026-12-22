@@ -4,7 +4,7 @@ Scored by `testguard eval tests/dataset/python-helpers-dev`, pinned in `expected
 batch 7 ([brain/logs/2026-12-22-mine-assert-helpers.md](../../../brain/logs/2026-12-22-mine-assert-helpers.md))
 to measure two holes on the roadmap's "Closing the six evasions": checks hidden in a helper (item 3) and
 test cases built at run time (item 4). The development and held-out sets use different projects, and no
-commit is in another Python set.
+commit is in another Python set (scrapy, click, dateutil and packaging also appear in other existing sets, with different commits).
 
 **Real cases** are commits from public Python projects, cut by `scripts/dataset_case.py` (only the
 files the commit changed; each case gives the verdict `testguard check` gave on the full repo, checked
