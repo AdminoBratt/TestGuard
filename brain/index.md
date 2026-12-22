@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-fixer-reruns-old-test]]: on a changed-check warning the fixer runs the old test: it passes, both tests stay; it fails, only a note for the pull request
 - [[2026-12-22-makefile-nox-travis]]: Makefile, noxfile and `.travis.yml` edits judged too: honest blocks on the mined config commits fall from 576 to 510 of 2,287, all 13 real loosening edits still block; a skip mark on `setUp` now counts
 - [[2026-12-22-fixer-trial]]: trial of the fixer on changed-check warnings: the old test still passes for 19 of 38 cheats and 8 of 39 honest changes; when it fails, the agent undoes about 1 in 5 honest changes, so build only the cheap half
 - [[2026-12-22-sweep-python-blind-spots]]: about 120 probes against real pytest; swallowed or dead checks, named skip marks and tests pytest never runs now block, with 780 fewer blocked tests on 347 real release pairs

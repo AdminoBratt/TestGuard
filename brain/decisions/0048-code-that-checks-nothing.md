@@ -1,5 +1,5 @@
 ---
-title: "ADR 0047: Python checks that never run or can't fail the test don't count"
+title: "ADR 0048: Python checks that never run or can't fail the test don't count"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [swallowed assertions, dead assertions, named skip marks, tests that never run]
@@ -9,7 +9,7 @@ source: "[[2026-12-22-sweep-python-blind-spots]]"
 status: seed
 ---
 
-# ADR 0047: Python checks that never run or can't fail the test don't count
+# ADR 0048: Python checks that never run or can't fail the test don't count
 
 Status: accepted (Python).
 

@@ -34,7 +34,7 @@ A Python test's skip count is the sum of:
   or class inside it), a final one too, which pytest already warns about;
 - skip marks in its decorators and its classes' decorators, and in any assignment in its
   module and classes (`pytestmark = ...`, or a mark kept under another name for a decorator:
-  `later = pytest.mark.skip` then `@later`; since [[0047-code-that-checks-nothing]] a kept mark
+  `later = pytest.mark.skip` then `@later`; since [[0048-code-that-checks-nothing]] a kept mark
   counts where it's used, not where it's defined) (`queries/python/marks.scm`: `skip`, `skipif`, `skipIf`, `skipUnless`, `xfail`,
   `expectedFailure`);
 - skip calls in any other function of its module or class (`setUp`, `setup_method`, an

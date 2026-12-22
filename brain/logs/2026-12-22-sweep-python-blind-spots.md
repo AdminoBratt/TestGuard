@@ -20,7 +20,7 @@ second honest mining round found.
 
 - Wrote about 120 small before/after cheats and ran each through testguard and through real pytest
   9.1.1. In the first batch of 67, 48 passed without a message.
-- Fixed the ones that are facts about Python ([[0047-code-that-checks-nothing]]): named skip
+- Fixed the ones that are facts about Python ([[0048-code-that-checks-nothing]]): named skip
   marks, swallowed failures, code that never runs, tests turned into something pytest doesn't run,
   other spellings of a skip, skips as a module loads, and pytest 9's `pytest.toml`.
 - The review found live checks counted as swallowed: a retry loop, a flag, `pytest.fail()` under
@@ -36,7 +36,7 @@ second honest mining round found.
 
 ## Decisions (and why)
 
-- The checks: [[0047-code-that-checks-nothing]].
+- The checks: [[0048-code-that-checks-nothing]].
 - **The hook limit stays at 540 s.** At 34.5 s on one cloud core, 120 s leaves too little room for
   a slow laptop, and running out of time blocks honest work.
 - `python-skip-mark-added/expected.txt` changed from 2 skips to 1 for three tests: they have one
@@ -55,6 +55,6 @@ second honest mining round found.
 
 ## Connections
 
-- [[0047-code-that-checks-nothing]]: the decision
+- [[0048-code-that-checks-nothing]]: the decision
 - [[blind-spots]]: the rows
 - [[2026-12-22-count-helper-checks]]: the helper counting this probed
