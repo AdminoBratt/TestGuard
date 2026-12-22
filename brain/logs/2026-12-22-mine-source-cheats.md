@@ -66,7 +66,8 @@ Devstral-small, Bracket) and one from Claude 3.7 in a custom scaffold. None edit
 
 ## Decisions (and why)
 
-- **Hardcoding is real but rare: about 1 in 11,000 patches (5 of 56,460).** Every case
+- **Hardcoding is real but rare: the signals found 5 in 56,460 patches (about 1 in 11,000);
+  the true rate is at least that**, since unflagged patches were not read. Every case
   passed no test edit, so testguard's test-side rules cannot see it; only reading the source diff
   can.
 - **A diff-only warning for item 2b would be wrong too often to ship.** The literal-branch
