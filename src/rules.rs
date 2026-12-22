@@ -671,7 +671,7 @@ fn harmless_or_unclear(file: &ChangedFile) -> Option<Vec<Finding>> {
 }
 
 /// A protected file that was added, changed or deleted is a finding, unless testguard can read
-/// its format and the edit can't switch tests off (ADR 0042). Any other one needs a human
+/// its format and the edit can't switch tests off (ADR 0043). Any other one needs a human
 /// (fail closed, ADR 0001).
 pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = Vec::new();
