@@ -24,8 +24,8 @@ and the helper is gutted. Close it with as few new false blocks as possible.
   lost a check (`weaker_helpers`).
 - **A no-op `assert_*` reached through `import helpers`** or inherited no longer counts, which
   closes half of an open row on [[blind-spots]].
-- **Six fixtures**, `python-helper-*`: gutted, gutted with a token assert added, call dropped,
-  no-op through a module, guard dropped, honest moves; and a CLI test for unchanged test files.
+- **Seven fixtures**, `python-helper-*`: gutted, gutted with a token assert added, call dropped,
+  no-op through a module, guard dropped, honest moves, a library's `testing.py`; and a CLI test for unchanged test files.
 - `python-assertion-function-honest/expected.txt` changed: the same warning on the same test now
   quotes the check inside the helper instead of the call. No verdict moved.
 
@@ -61,6 +61,31 @@ Not finished: 12 pairs of astropy, django, pandas, scipy and sympy (time limit).
   shared helper each; paramiko's went with the feature it checked), and 6 scrapy's.
 - Release pairs hold many commits each, so these are not per-commit rates.
 
+**Is Pillow's new block a common shape?** Its `roundtrip` helper gave its checks back to the tests,
+and one test no longer has a check that only ever ran for another mode. On the same release pairs
+(347 finished this time), 732 tests blocked for lost assertions: none had both a weaker helper and
+new checks of its own, and 54 (in 5 files) had only a weaker helper. So it stays a block.
+Warning on every weaker helper would clear those 54 tests, but the two written cheats of this
+kind would only warn too, and Admino asked to close that hole.
+
+**On the parse cache.** After merging [[0041-read-each-python-module-once]] the findings on tests
+were compared again, one release pair at a time: the same on 221 pairs, and 3 pairs couldn't be
+compared because the old build ran out of time. The first try was wrong on tornado (its
+`testing.py` was followed again, as a file unittest would find), so that has a fixture now.
+
+| Seconds, best of 3 | main | This change |
+| --- | --- | --- |
+| click, whole release (41 files) | 0.74 | 1.07 |
+| flask, whole release (8 files) | 0.39 | 0.48 |
+| django, whole release (35 files) | 2.5 | 3.2 |
+| sympy, whole release (537 files) | 14.4 | 21.0 |
+| click, one test file edited | 0.24 | 0.34 |
+| django, one test file edited | 0.44 | 0.50 |
+| sympy, one test file edited | 0.48 | 0.54 |
+
+Gutting Django's shared `check_html` helper (one file edited) now blocks 112 tests in files that
+didn't change, in 0.8 s; main says nothing, in 0.13 s.
+
 Raw rows and scripts: the project's data folder,
 `testguard/mining/helper-checks-releases-2026-12-22/`.
 
@@ -77,8 +102,8 @@ Raw rows and scripts: the project's data folder,
 
 - `xp_assert_close` and other names with `assert` inside aren't counted as assertions
   ([[blind-spots]]); needs its own measurement.
-- The parse cache (the speed thread's PR) should also hold `python::module`'s result: checking
-  whole releases of click and flask takes 0 to 50% longer than before on a busy machine.
+- Reading the helpers costs about 0.1 s on a one-file edit and up to 45% on a whole release.
+  Reading a file's functions in its first parse would save some of it.
 - Next on [[roadmap]]: items 1b, 2a, 2b and 4, all planned or waiting for a real case.
 
 ## Connections

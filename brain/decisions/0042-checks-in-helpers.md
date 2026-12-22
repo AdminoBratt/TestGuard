@@ -55,11 +55,13 @@ commits in the mining were false blocks ([[2026-12-22-mine-assert-helpers]]).
   it reaches for this test, so a base class with an empty `assert_csv` that the test's own class
   overrides still counts.
 - Counting each function once keeps "call `check` in a loop instead of three times" passing.
-- In Rust, `python::module` lists one file's functions and `Helpers` in `lib.rs` follows calls
-  between files, the same split as Go's helpers. `Helpers` keeps parsed files in a
-  `RefCell<HashMap<..>>`: a `RefCell` lets a method that only borrows `self` still fill its
-  cache, checked at run time, like a private `Dictionary` field in C#. The parsed file sits in
-  an `Rc`, a counted shared pointer, so handing it out copies nothing.
+- In Rust, `Module::code` lists one file's functions and `Helpers` in `lib.rs` follows calls
+  between files, the same split as Go's helpers. It uses the shared modules of
+  [[0041-read-each-python-module-once]]: the functions sit in a `OnceLock`, a slot that is
+  filled on first use and is safe when several cores ask at once, like Go's `sync.Once`. That
+  costs such a file a second parse; keeping every tree for later would cost far more memory.
+- An unchanged test file is compared only if it leads to changed test code (`touched`), so a
+  gutted helper is still found and the other files stay cheap.
 
 ## Consequences
 
