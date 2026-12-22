@@ -40,6 +40,23 @@ it: home-assistant still took over five minutes.
 - Parsing and reading use every core, through the same helper the Go files use
   ([[0019-hook-speed]]).
 
+Extended the same day, after following helpers ([[0044-checks-in-helpers]]) and run-time cases
+([[0045-shrinking-case-sources]]) had cost some of it back ([[2026-12-22-speed-round-2]]):
+
+- **Leave out code whose text lacks the word.** Finding every `def` used to visit every node of
+  the tree. Now the places of the word `def` are looked up first, and a branch without one is
+  never entered, like using a book's index instead of leafing through it. The same goes for
+  `class`, `return`, the skip words and `if False`.
+- **One parse for both questions.** The functions a test calls and the module's imports come out
+  of the same parse, and an unchanged test file is read once instead of once per side.
+- **A changed module that gives its importers the same skips, classes and assertion functions
+  brings in no tests.** pandas' `series.py` mentions `skipna`, so every edit to it used to read
+  hundreds of test files (`Module::same_for_importers`).
+- **Finding the files that name a word is done inside testguard**, on every core, instead of by
+  `git grep`, which tries every word on every line: a new Django release has thousands of words.
+- **The helper search runs on every core**, biggest file first, and Python's queries compile in
+  the background while git's answers are read.
+
 Rust choices:
 
 - **`static LazyLock<Mutex<HashMap<..>>>`** for the two memos: one shared table, made on first
@@ -71,6 +88,12 @@ Rust choices:
 - What is left is mostly real work: parsing the test files a changed helper reaches, and git
   comparing every file by content, which guards against edits hidden by a reset timestamp.
   On home-assistant that git step alone is most of the check.
+- After the extension, on 403 small edits cut from releases of 31 projects: median 0.19 s to
+  0.13 s, 90th percentile 0.64 s to 0.32 s, slowest 3.8 s to 1.2 s, which is faster than before
+  the helper rules (0.14 s, 0.41 s, 1.7 s). On 52 whole releases: median 3.1 s to 0.7 s, slowest
+  30 s to 8.8 s. Exit code and output are the same on all of them.
+- An unchanged test file that is broken on both sides no longer blocks an edit to a source module
+  it imports, unless that edit changes what the module gives its importers.
 - A module two imports away from a changed test is no longer read unless a base class leads
   there, so a broken test file that far away no longer turns up by luck ([[blind-spots]]).
 

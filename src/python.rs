@@ -1,7 +1,7 @@
 //! Parses Python test files with tree-sitter. Pure: text in, tests out.
 
-use crate::parse::matches;
-use std::collections::{HashMap, HashSet};
+use crate::parse::{matches, matches_at};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tree_sitter::{Node, Parser, Query};
 
@@ -32,6 +32,17 @@ static CONFTEST: LazyLock<Result<Query, String>> = LazyLock::new(|| {
     Query::new(&tree_sitter_python::LANGUAGE.into(), PY_CONFTEST).map_err(|e| e.to_string())
 });
 
+/// Compiles the queries now rather than on first use.
+pub fn prepare() {
+    std::thread::scope(|s| {
+        // The slowest one on its own thread.
+        s.spawn(|| LazyLock::force(&SKIPS));
+        for query in [&TESTS, &ASSERTIONS, &MARKS, &CONFTEST] {
+            LazyLock::force(query);
+        }
+    });
+}
+
 /// Parses Python source; any syntax error is an `Err` (ADR 0001).
 pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
     let mut parser = Parser::new();
@@ -60,7 +71,7 @@ pub fn conftest_parts(source: &str) -> Result<Vec<(String, String)>, String> {
     // A fixture or helper that skips (an autouse fixture can skip every test in the folder).
     let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
     let mut defs = Vec::new();
-    functions(tree.root_node(), &mut defs);
+    functions(tree.root_node(), source, &mut defs);
     for def in defs {
         if let (Some(name), Some(body)) = (
             def.child_by_field_name("name"),
@@ -115,7 +126,7 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
         for text in texts {
             let tree = parse(text).ok()?;
             let mut defs = Vec::new();
-            functions(tree.root_node(), &mut defs);
+            functions(tree.root_node(), text, &mut defs);
             let body = defs.first()?.child_by_field_name("body")?;
             let mut cursor = body.walk();
             for s in body.named_children(&mut cursor) {
@@ -537,15 +548,16 @@ const SKIP_WORDS: [&str; 13] = [
 
 impl Module {
     fn read(source: &str) -> Result<Facts, String> {
-        let tree = parse(source)?;
-        let root = tree.root_node();
-        let query = TESTS.as_ref().map_err(|e| e.clone())?;
+        Module::read_tree(parse(source)?.root_node(), source)
+    }
+
+    fn read_tree(root: Node, source: &str) -> Result<Facts, String> {
         let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
         let mut facts = Facts {
             imports: imports(root, source),
             skips: HashMap::new(),
             hollow: HashSet::new(),
-            classes: classes(&matches(query, root, source), source),
+            classes: classes(&class_matches(root, source)?, source),
         };
         if may_skip(source) {
             facts.skips = exported_skips(root, source)?;
@@ -564,13 +576,17 @@ impl Module {
             .ok()
     }
 
-    pub fn parses(&self) -> bool {
-        self.facts().is_some()
+    /// `facts`, but without a parse if its text fails `may`. The text is searched only while it
+    /// isn't parsed: a test's every call to a helper asks.
+    fn facts_if(&self, may: fn(&str) -> bool) -> Option<&Facts> {
+        if self.parsed.get().is_none() && !may(&self.source) {
+            return None;
+        }
+        self.facts()
     }
 
-    /// Whether `skips` or `hollow` has to parse it.
-    pub fn may_weaken(&self) -> bool {
-        may_skip(&self.source) || may_be_hollow(&self.source)
+    pub fn parses(&self) -> bool {
+        self.facts().is_some()
     }
 
     pub fn imports(&self) -> &[Import] {
@@ -579,20 +595,57 @@ impl Module {
 
     /// The skips each name it defines holds (`exported_skips`).
     pub fn skips(&self) -> impl Iterator<Item = (&String, &usize)> {
-        let facts = may_skip(&self.source).then(|| self.facts()).flatten();
+        let facts = self.facts_if(may_skip);
         facts.into_iter().flat_map(|f| &f.skips)
     }
 
     /// Its assertion functions that check nothing (`hollow_in`).
     pub fn hollow(&self) -> impl Iterator<Item = &String> {
-        let facts = may_be_hollow(&self.source).then(|| self.facts()).flatten();
+        let facts = self.facts_if(may_be_hollow);
         facts.into_iter().flat_map(|f| &f.hollow)
     }
 
-    /// Its functions and classes, for the tests that call them. Read by a parse of its own,
-    /// since few modules are asked for it and keeping every tree would take too much memory.
+    /// Its functions and classes, for the tests that call them. Not read with the rest, since few
+    /// modules are asked for it, and keeping every tree for later would take too much memory.
     pub fn code(&self) -> Option<&Code> {
-        self.code.get_or_init(|| code(&self.source)).as_ref().ok()
+        let read = || {
+            let tree = parse(&self.source)?;
+            // The rest from the same parse, if nothing asked for it yet.
+            self.parsed
+                .get_or_init(|| Module::read_tree(tree.root_node(), &self.source));
+            code(tree.root_node(), &self.source)
+        };
+        self.code.get_or_init(read).as_ref().ok()
+    }
+
+    /// Whether every file that imports from it reads the same with `other` in its place: the same
+    /// skips, hollow assertions, classes and base class imports. Not enough for test code, whose
+    /// functions are followed too (`code`).
+    pub fn same_for_importers(&self, other: &Module) -> bool {
+        let (Some(a), Some(b)) = (self.facts(), other.facts()) else {
+            return false;
+        };
+        let classes = |f: &Facts| {
+            let mut all: Vec<_> = f
+                .classes
+                .iter()
+                .map(|c| {
+                    let bases: BTreeSet<String> = c.bases.iter().cloned().collect();
+                    (c.name.clone(), bases, c.test_case, c.constructor)
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        let bases = |m: &Module| -> BTreeSet<(String, String, String)> {
+            m.base_imports(true)
+                .map(|i| (i.module.clone(), i.name.clone(), i.local.clone()))
+                .collect()
+        };
+        a.skips == b.skips
+            && a.hollow == b.hollow
+            && classes(a) == classes(b)
+            && bases(self) == bases(other)
     }
 
     /// The names of the test classes it defines, for the files that import them as base
@@ -634,6 +687,14 @@ fn may_be_hollow(source: &str) -> bool {
     })
 }
 
+/// Whether it may hold an `if False:`, `if None:` or `if 0:` (`@dead` in skips.scm).
+fn may_be_dead(source: &str) -> bool {
+    source.split("if").skip(1).any(|rest| {
+        rest.trim_start_matches(|c: char| !c.is_alphanumeric())
+            .starts_with(['F', 'N', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+    })
+}
+
 /// Every module asked for so far, by its text: a test file's imports lead to the same modules
 /// again and again, and parsing is most of a run.
 static MODULES: LazyLock<Mutex<HashMap<String, Arc<Module>>>> = LazyLock::new(Default::default);
@@ -654,9 +715,27 @@ pub fn module(source: &str) -> Arc<Module> {
 
 /// Parses these modules on every core, so asking them something later is quick.
 pub fn parse_all<'a>(modules: impl Iterator<Item = &'a Arc<Module>>) {
+    crate::on_every_core(&biggest_first(modules), |m| m.parses());
+}
+
+/// The same for those whose `skips` or `hollow` has to parse them.
+pub fn parse_weakening<'a>(modules: impl Iterator<Item = &'a Arc<Module>>) {
+    crate::on_every_core(&biggest_first(modules), |m| {
+        (may_skip(&m.source) || may_be_hollow(&m.source)) && m.parses()
+    });
+}
+
+/// `Module::code` of these modules, read on every core.
+pub fn read_code<'a>(modules: impl Iterator<Item = &'a Arc<Module>>) {
+    crate::on_every_core(&biggest_first(modules), |m| m.code().is_some());
+}
+
+/// Each module once, since a core that asks for one being parsed can only wait.
+fn biggest_first<'a>(modules: impl Iterator<Item = &'a Arc<Module>>) -> Vec<&'a Arc<Module>> {
     let mut modules: Vec<_> = modules.collect();
-    modules.sort_by_key(|m| std::cmp::Reverse(m.source.len()));
-    crate::on_every_core(&modules, |m| m.parses());
+    modules.sort_by_key(|m| (std::cmp::Reverse(m.source.len()), Arc::as_ptr(m)));
+    modules.dedup_by_key(|m| Arc::as_ptr(m));
+    modules
 }
 
 /// The tests in one Python test file: `test*` functions at module level or in test classes,
@@ -676,16 +755,21 @@ pub fn tests(
     let tree = parse(source)?;
     let root = tree.root_node();
     let query = TESTS.as_ref().map_err(|e| e.clone())?;
-    let found = matches(query, root, source);
+    let mut defs = Vec::new();
+    functions(root, source, &mut defs);
     let mut test_fns = HashSet::new();
-    for m in &found {
+    for m in defs.iter().flat_map(|d| matches_at(query, *d, source)) {
         if let Some(name) = m.get("name")
             && pytest.function(&source[name.byte_range()])
         {
             test_fns.extend(name.parent().map(|f| f.id()));
         }
     }
-    let (test_classes, _) = test_classes(&classes(&found, source), pytest, base_classes);
+    let (test_classes, _) = test_classes(
+        &classes(&class_matches(root, source)?, source),
+        pytest,
+        base_classes,
+    );
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut hollow = hollow_in(root, source, assertions);
     hollow.extend(imported_hollow.iter().cloned());
@@ -712,6 +796,10 @@ pub fn tests(
 
 /// Where `name` stands as a whole word in `source`, in code, strings and comments alike.
 pub fn mentions(source: &str, name: &str) -> Vec<usize> {
+    // Far quicker than `match_indices`, and most searches find nothing.
+    if !source.contains(name) {
+        return Vec::new();
+    }
     let word = |c: char| c.is_alphanumeric() || c == '_';
     source
         .match_indices(name)
@@ -773,7 +861,7 @@ fn helpers(root: Node, ctx: &Ctx) -> Vec<Helper> {
         .map(|(_, name, _)| *name)
         .collect();
     let mut defs = Vec::new();
-    functions(root, &mut defs);
+    functions(root, source, &mut defs);
     let tests: Vec<std::ops::Range<usize>> = defs
         .iter()
         .filter(|d| ctx.test_fns.contains(&d.id()))
@@ -825,7 +913,7 @@ fn plain_mark(value: Node, ctx: &Ctx) -> bool {
                     && a.child_by_field_name("name").map(text) == Some("reason")
             })
         })
-        && matches(ctx.marks, value, ctx.source).len() == 1
+        && skip_marks(ctx.marks, value, ctx.source) == 1
         && skip_calls(ctx.skips, value, ctx.source) == 0
         && imported_uses(value, ctx) == 0
 }
@@ -887,7 +975,7 @@ fn walk(
                 let on = right.is_some_and(|r| text(r) == "True");
                 // `pytestmark = pytest.mark.skip`, or a mark kept for later: `later = pytest.mark.xfail`.
                 scope_skips += right.map_or(0, |r| {
-                    matches(ctx.marks, r, source).len() + imported_uses(r, ctx)
+                    skip_marks(ctx.marks, r, source) + imported_uses(r, ctx)
                 });
                 match left.kind() {
                     "identifier" if text(left) == "__test__" && !on => return scope_skips,
@@ -973,7 +1061,9 @@ fn walk(
                         .child_by_field_name("parameters")
                         .map_or(0, |p| imported_uses(p, ctx))
                     + body.map_or(0, |b| {
-                        skip_calls(ctx.skips, b, source) + returns(b) + imported_uses(b, ctx)
+                        skip_calls(ctx.skips, b, source)
+                            + returns(b, source)
+                            + imported_uses(b, ctx)
                     }),
                 module_skips: 0,
                 idle: ctx
@@ -1048,7 +1138,7 @@ fn decorator_marks(wrapper: Node, ctx: &Ctx) -> usize {
     wrapper
         .named_children(&mut cursor)
         .filter(|d| d.kind() == "decorator")
-        .map(|d| matches(ctx.marks, d, ctx.source).len() + imported_uses(d, ctx))
+        .map(|d| skip_marks(ctx.marks, d, ctx.source) + imported_uses(d, ctx))
         .sum()
 }
 
@@ -1060,6 +1150,7 @@ fn imported_uses(node: Node, ctx: &Ctx) -> usize {
     }
     let mut count = 0;
     let mut stack = vec![node];
+    let mut cursor = node.walk();
     while let Some(n) = stack.pop() {
         if n.kind() == "identifier" {
             count += ctx
@@ -1068,7 +1159,7 @@ fn imported_uses(node: Node, ctx: &Ctx) -> usize {
                 .copied()
                 .unwrap_or(0);
         }
-        stack.extend(n.named_children(&mut n.walk()));
+        stack.extend(n.named_children(&mut cursor));
     }
     count
 }
@@ -1202,7 +1293,7 @@ fn exported_skips(root: Node, source: &str) -> Result<HashMap<String, usize>, St
                 text(name),
                 (
                     skip_calls(skips, body, source),
-                    matches(marks, body, source).len(),
+                    skip_marks(marks, body, source),
                 ),
             );
         }
@@ -1226,7 +1317,7 @@ fn exported_skips(root: Node, source: &str) -> Result<HashMap<String, usize>, St
             continue;
         };
         // The marks in the value, and in the body of each module function it calls.
-        let mut count = matches(marks, right, source).len();
+        let mut count = skip_marks(marks, right, source);
         let mut stack = vec![right];
         while let Some(n) = stack.pop() {
             if n.kind() == "call"
@@ -1280,7 +1371,11 @@ fn literal_values<'t>(values: Node<'t>, source: &str) -> Option<Node<'t>> {
 /// outside nested defs.
 fn parametrizes<'t>(node: Node<'t>, source: &str) -> Vec<(Node<'t>, Node<'t>)> {
     let mut found = Vec::new();
+    if !source[node.byte_range()].contains("parametrize") {
+        return found;
+    }
     let mut stack = vec![node];
+    let mut cursor = node.walk();
     while let Some(n) = stack.pop() {
         if n.kind() == "function_definition" {
             continue;
@@ -1306,7 +1401,7 @@ fn parametrizes<'t>(node: Node<'t>, source: &str) -> Vec<(Node<'t>, Node<'t>)> {
                 found.push((arg(0, "argnames").unwrap_or(n), values));
             }
         }
-        stack.extend(n.named_children(&mut n.walk()));
+        stack.extend(n.named_children(&mut cursor));
     }
     found
 }
@@ -1359,9 +1454,10 @@ fn case_source(node: Node, source: &str) -> Source {
     let mut own: HashSet<&str> = HashSet::new();
     // Each node, whether it's under an `if`, and whether its collections still count.
     let mut stack = vec![(node, false, true)];
+    let mut cursor = node.walk();
     while let Some((n, gated, counting)) = stack.pop() {
         let mut children: Vec<Node> = n
-            .named_children(&mut n.walk())
+            .named_children(&mut cursor)
             .filter(|c| c.kind() != "comment")
             .collect();
         let callee = n.child_by_field_name("function").map_or("", text);
@@ -1498,22 +1594,53 @@ fn module_list<'t>(id: Node<'t>, source: &str) -> Option<Node<'t>> {
 
 /// Skip calls and `raise SkipTest` anywhere in `node`.
 fn skip_calls(skips: &Query, node: Node, source: &str) -> usize {
+    if !may_skip(&source[node.byte_range()]) {
+        return 0;
+    }
     matches(skips, node, source)
         .iter()
         .filter(|m| m.contains_key("skip"))
         .count()
 }
 
+/// Skip marks anywhere in `node`.
+fn skip_marks(marks: &Query, node: Node, source: &str) -> usize {
+    if !may_skip(&source[node.byte_range()]) {
+        return 0;
+    }
+    matches(marks, node, source).len()
+}
+
 /// The `return`s that end the test itself, not those of a def, lambda or class inside it.
-fn returns(node: Node) -> usize {
-    match node.kind() {
-        "return_statement" => 1,
-        "function_definition" | "lambda" | "class_definition" => 0,
-        _ => {
-            let mut cursor = node.walk();
-            node.named_children(&mut cursor).map(returns).sum()
+fn returns(node: Node, source: &str) -> usize {
+    fn count(node: Node, at: &[usize]) -> usize {
+        match node.kind() {
+            _ if !holds(node, at) => 0,
+            "return_statement" => 1,
+            "function_definition" | "lambda" | "class_definition" => 0,
+            _ => {
+                let mut cursor = node.walk();
+                node.named_children(&mut cursor).map(|n| count(n, at)).sum()
+            }
         }
     }
+    count(node, &places(node, "return", source))
+}
+
+/// Where `keyword` stands in the text of `node`, so a walk can leave out the code without it,
+/// which is nearly all of a file. Looked up once, not at each level: a level at a time,
+/// 50,000 nested `not`s would be read 50,000 times.
+fn places(node: Node, keyword: &str, source: &str) -> Vec<usize> {
+    source[node.byte_range()]
+        .match_indices(keyword)
+        .map(|(at, _)| node.start_byte() + at)
+        .collect()
+}
+
+/// Whether one of the places `at` (`places`) is in `node`.
+fn holds(node: Node, at: &[usize]) -> bool {
+    let next = at.partition_point(|&p| p < node.start_byte());
+    at.get(next).is_some_and(|&p| p < node.end_byte())
 }
 
 /// What one function checks and calls.
@@ -1551,7 +1678,7 @@ fn func(
     helper: bool,
 ) -> Func {
     let mut defs = Vec::new();
-    functions(body, &mut defs);
+    functions(body, source, &mut defs);
     let name = |d: &Node| {
         d.child_by_field_name("name")
             .map(|n| &source[n.byte_range()])
@@ -1561,15 +1688,17 @@ fn func(
         .filter(|d| !name(d).is_some_and(|n| uses_name(body, n, d.byte_range(), source)))
         .map(|d| d.byte_range())
         .collect();
-    dead.extend(
-        matches(skips, body, source)
+    if may_be_dead(&source[body.byte_range()]) {
+        let found = matches(skips, body, source);
+        let never = found
             .iter()
             .filter(|m| {
                 m.get("literal")
                     .is_some_and(|l| l.kind() != "integer" || &source[l.byte_range()] == "0")
             })
-            .filter_map(|m| m.get("dead").map(|d| d.byte_range())),
-    );
+            .filter_map(|m| m.get("dead").map(|d| d.byte_range()));
+        dead.extend(never);
+    }
     if helper {
         let end = always_returns(body, source);
         dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
@@ -1586,6 +1715,7 @@ fn func(
         .collect();
     let mut calls = Vec::new();
     let mut stack = vec![body];
+    let mut cursor = body.walk();
     while let Some(n) = stack.pop() {
         if n.kind() == "call"
             && live(&n)
@@ -1614,7 +1744,7 @@ fn func(
                 });
             }
         }
-        stack.extend(n.named_children(&mut n.walk()));
+        stack.extend(n.named_children(&mut cursor));
     }
     Func {
         checks: counted.iter().map(|a| check_text(*a, source)).collect(),
@@ -1654,9 +1784,7 @@ pub struct Code {
     pub sources: HashMap<String, Source>,
 }
 
-fn code(source: &str) -> Result<Code, String> {
-    let tree = parse(source)?;
-    let root = tree.root_node();
+fn code(root: Node, source: &str) -> Result<Code, String> {
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
     let mut out = Code::default();
@@ -1796,7 +1924,7 @@ pub fn test_code(path: &str) -> bool {
 /// another such function not counting (`def assert_ok(x): pass`, `assert True`, a docstring).
 fn hollow_in(root: Node, source: &str, assertions: &Query) -> HashSet<String> {
     let mut defs = Vec::new();
-    functions(root, &mut defs);
+    functions(root, source, &mut defs);
     let named: Vec<(String, Node)> = defs
         .iter()
         .filter_map(|d| {
@@ -2052,14 +2180,43 @@ fn uses_name(node: Node, name: &str, skip: std::ops::Range<usize>, source: &str)
 }
 
 /// Every function definition in `node`, at any depth.
-fn functions<'t>(node: Node<'t>, out: &mut Vec<Node<'t>>) {
-    if node.kind() == "function_definition" {
+fn functions<'t>(node: Node<'t>, source: &str, out: &mut Vec<Node<'t>>) {
+    definitions(
+        node,
+        "function_definition",
+        &places(node, "def", source),
+        out,
+    );
+}
+
+/// Every node of `kind` in `node`, at any depth. `at` is where the keyword each one starts with
+/// stands (`places`).
+fn definitions<'t>(node: Node<'t>, kind: &str, at: &[usize], out: &mut Vec<Node<'t>>) {
+    if !holds(node, at) {
+        return;
+    }
+    if node.kind() == kind {
         out.push(node);
     }
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
-        functions(child, out);
+        definitions(child, kind, at, out);
     }
+}
+
+/// What `queries/python/tests.scm` finds for each class.
+fn class_matches<'t>(
+    root: Node<'t>,
+    source: &str,
+) -> Result<Vec<HashMap<String, Node<'t>>>, String> {
+    let query = TESTS.as_ref().map_err(|e| e.clone())?;
+    let mut found = Vec::new();
+    let at = places(root, "class", source);
+    definitions(root, "class_definition", &at, &mut found);
+    Ok(found
+        .into_iter()
+        .flat_map(|class| matches_at(query, class, source))
+        .collect())
 }
 
 #[cfg(test)]
@@ -2090,6 +2247,82 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn what_a_text_search_leaves_out_holds_nothing() {
+        // Each check that reads the text first must agree with a search of the whole tree.
+        let source = "class A(B):\n    class C(D.TestCase): pass\n    async def f(self):\n        \
+                      if x:\n            def g(): return 1\n            return\n\
+                      @pytest.mark.skipif(\n  True)\ndef test_a(x=lambda: 0):\n    \
+                      if \\\n  False:\n        assert x\n    if None: skip()\n    if 0x0: assert y\n\
+                      if a:\n    class E(A): x = 'def class return'\n";
+        let tree = super::parse(source).unwrap();
+        let root = tree.root_node();
+        let query = |q: &'static super::LazyLock<Result<super::Query, String>>, name: &str| {
+            let found = super::matches(q.as_ref().unwrap(), root, source);
+            let mut at: Vec<_> = found
+                .iter()
+                .filter_map(|m| Some(m.get(name)?.byte_range()))
+                .map(|r| (r.start, r.end))
+                .collect();
+            at.sort();
+            at
+        };
+        let mut defs = Vec::new();
+        super::functions(root, source, &mut defs);
+        let bodies = defs.iter().map(|d| d.child_by_field_name("body").unwrap());
+        let mut bodies: Vec<_> = bodies.map(|b| (b.start_byte(), b.end_byte())).collect();
+        bodies.sort();
+        assert_eq!(bodies.len(), 3);
+        assert_eq!(bodies, query(&super::TESTS, "body"));
+        for name in ["class", "class_node", "any_class", "any_base"] {
+            let found = super::class_matches(root, source).unwrap();
+            let found = found.iter().filter_map(|m| Some(m.get(name)?.byte_range()));
+            let mut found: Vec<_> = found.map(|r| (r.start, r.end)).collect();
+            found.sort();
+            assert_eq!(found, query(&super::TESTS, name), "{name}");
+        }
+        let dead = query(&super::SKIPS, "dead");
+        assert_eq!(dead.len(), 3);
+        for (_, end) in dead {
+            // Up to this one alone, so an earlier one can't answer for it.
+            let start = source[..end].rfind("if ").unwrap();
+            assert!(super::may_be_dead(&source[start..end]));
+        }
+        assert!(!super::may_be_dead(
+            "if x:\n    assert 1\nelif not False: pass"
+        ));
+        let test_a = defs.last().unwrap().child_by_field_name("body").unwrap();
+        assert_eq!(super::returns(test_a, source), 0);
+        let f = defs[0].child_by_field_name("body").unwrap();
+        assert_eq!(super::returns(f, source), 1);
+    }
+
+    #[test]
+    fn only_a_change_an_importer_can_see_matters() {
+        let base = "from a import Base, other\nimport pytest\n\
+                    class T(Base):\n    def x(self, skipna): return 1\n\
+                    def needs_db(): pytest.skip()\ndef assert_ok(x): assert x\n";
+        let same = |old: &str, new: &str| {
+            let new = super::module(&base.replace(old, new));
+            super::module(base).same_for_importers(&new)
+        };
+        assert!(same("return 1", "return 2"));
+        assert!(same(", other", ""));
+        // A class is no longer a test class, by its base, its own import or its constructor.
+        assert!(!same("T(Base)", "T"));
+        assert!(!same("from a", "from b"));
+        assert!(!same("def x", "def __init__"));
+        // A skip is added, a skip helper renamed, an assertion function emptied.
+        assert!(!same(
+            "def assert_ok",
+            "needs_x = pytest.mark.skip\ndef assert_ok"
+        ));
+        assert!(!same("needs_db", "needs_it"));
+        assert!(!same("assert x\n", "pass\n"));
+        // It can't be read.
+        assert!(!same("return 1", "return ("));
     }
 
     #[test]

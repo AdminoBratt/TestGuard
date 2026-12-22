@@ -447,6 +447,10 @@ pub fn changed_files(
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
     }
+    // Not at the start with Go's: they would slow a check with no Python in it.
+    if changed.keys().any(|p| p.ends_with(".py")) {
+        std::thread::spawn(python::prepare);
+    }
     // The last value wins, as in git. Only a plain true counts (a bare key is true): any other
     // value reads as no sparse checkout, so a missing file counts as deleted.
     let sparse = config
@@ -673,6 +677,13 @@ pub fn changed_files(
     let mut importers_by_name = BTreeSet::new();
     let mut case_tests = BTreeSet::new();
     let mut no_config = HashSet::new();
+    let tracked: Vec<&str> = index
+        .split('\0')
+        .filter_map(|entry| entry.split_once(' '))
+        .filter(|(tag, path)| *tag != "?" && path.ends_with(".py"))
+        .map(|(_, path)| path)
+        .collect();
+    let mut skip_words = BTreeSet::new();
     for path in changed.keys().filter(|p| p.ends_with(".py")) {
         let is_test = is_python_test(path, &files);
         if is_test {
@@ -688,14 +699,22 @@ pub fn changed_files(
                 .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
         let word = module_word(path);
         if skips && !word.is_empty() {
-            for importer in git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])? {
-                load_configs(&importer, &mut files, &mut no_config, &load_if_present)?;
-                if is_python_test(&importer, &files) {
-                    importers_by_name.insert(importer);
-                }
-            }
+            skip_words.insert(word.to_string());
         }
     }
+    for importer in naming(root, &tracked, &skip_words) {
+        load_configs(&importer, &mut files, &mut no_config, &load_if_present)?;
+        if is_python_test(&importer, &files) {
+            importers_by_name.insert(importer);
+        }
+    }
+    // Both versions of the changed test code, for the two searches below.
+    let code = files
+        .iter()
+        .filter(|f| f.before != f.after && f.path.ends_with(".py") && python::test_code(&f.path))
+        .flat_map(|f| [&f.before, &f.after]);
+    let code: Vec<_> = code.flatten().map(|text| python::module(text)).collect();
+    python::read_code(code.iter());
     // The test files that may take their `parametrize` cases from something that shrank.
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
         let smaller = smaller_sources(file);
@@ -705,15 +724,30 @@ pub fn changed_files(
         if smaller.is_empty() || word.is_empty() {
             continue;
         }
-        let mut args = vec!["-w", "-F"];
-        args.extend(smaller.iter().flat_map(|n| ["-e", n.as_str()]));
-        args.extend(["--", "*.py"]);
-        case_tests.extend(git_grep(root, &args)?.into_iter().filter(|path| {
+        let users = naming(root, &tracked, &smaller).into_iter();
+        case_tests.extend(users.filter(|path| {
             let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
             text.contains("parametrize") && !python::mentions(&text, word).is_empty()
         }));
     }
-    python_tests.extend(reaching(root, importers_by_name, &changed));
+    // A changed module that gives its importers what it gave before can't change a test
+    // (`skipna` is no skip), and a package's core modules have hundreds of test files.
+    let mut matters: BTreeSet<&String> = changed.keys().collect();
+    if !importers_by_name.is_empty() {
+        let modules: Vec<&ChangedFile> = files
+            .iter()
+            .filter(|f| f.before != f.after && f.path.ends_with(".py"))
+            .filter(|f| !python::test_code(&f.path) && !is_python_test(&f.path, &files))
+            .collect();
+        let same = crate::on_every_core(&modules, |f| match (&f.before, &f.after) {
+            (Some(old), Some(new)) => python::module(old).same_for_importers(&python::module(new)),
+            _ => false,
+        });
+        for (file, _) in modules.iter().zip(same).filter(|(_, same)| *same) {
+            matters.remove(&file.path);
+        }
+    }
+    python_tests.extend(reaching(root, importers_by_name, &changed, &matters));
     // The tests that can reach a helper that checks less than before, unchanged or not. Each
     // round is one module further away: the files that name a weaker helper and its module, then
     // those that name what these make of it (`from tests.real import check`, a function that
@@ -737,16 +771,17 @@ pub fn changed_files(
         let mut names = BTreeSet::from(["import *".to_string()]);
         for (path, weak) in &weaker {
             if let Some(folder) = path.strip_suffix("conftest.py") {
-                found.extend(naming(root, weak, &format!("{folder}*.py"))?);
+                let inside = tracked.iter().filter(|p| p.starts_with(folder));
+                found.extend(naming(root, &inside.copied().collect::<Vec<_>>(), weak));
             }
             words.insert(module_word(path).to_string());
             names.extend(weak.iter().cloned());
         }
-        let by_module: HashSet<String> = naming(root, &words, "*.py")?.into_iter().collect();
-        let mut by_name = naming(root, &names, "*.py")?;
+        let by_module: HashSet<String> = naming(root, &tracked, &words).into_iter().collect();
+        let mut by_name = naming(root, &tracked, &names);
         by_name.retain(|path| by_module.contains(path) || package_of(path, &weaker));
         found.extend(by_name);
-        let mut next: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut read = HashSet::new();
         for path in found {
             load_configs(&path, &mut files, &mut no_config, &load_if_present)?;
             if is_python_test(&path, &files) {
@@ -757,12 +792,14 @@ pub fn changed_files(
             if !files.iter().any(|f| f.path == path) {
                 files.push(load(&path)?);
             }
-            let before = files.iter().find(|f| f.path == path);
-            if let Some(text) = before.and_then(|f| f.before.as_deref()) {
-                next.insert(path.clone(), passes_on(&path, text, &weaker));
-            }
+            read.insert(path);
         }
-        weaker = next;
+        let read: Vec<&ChangedFile> = files.iter().filter(|f| read.contains(&f.path)).collect();
+        let next = crate::on_every_core(&read, |f| {
+            let text = f.before.as_deref()?;
+            Some((f.path.clone(), passes_on(&f.path, text, &weaker)))
+        });
+        weaker = next.into_iter().flatten().collect();
     }
     // The modules those import, then the ones these import base classes from, as far as
     // `crate::BASE_HOPS` reads them. `follow` is the files whose imports the next round reads:
@@ -1012,12 +1049,38 @@ fn module_word(path: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
-/// The files matching `pattern` that hold one of `words`.
-fn naming(root: &Path, words: &BTreeSet<String>, pattern: &str) -> Result<Vec<String>, String> {
-    let mut args = vec!["-w", "-F"];
-    args.extend(words.iter().flat_map(|w| ["-e", w.as_str()]));
-    args.extend(["--", pattern]);
-    git_grep(root, &args)
+/// The files in `paths` that hold one of `words` (`python::mentions`). Not `git grep`, which
+/// tries every word on every line: a new release of Django has thousands of them.
+fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> {
+    if words.is_empty() {
+        return Vec::new();
+    }
+    // A few words are searched for one by one; with many, each word of the file is looked up.
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
+    let (lookup, search): (Vec<&String>, Vec<&String>) = words
+        .iter()
+        .partition(|w| words.len() > 8 && !w.is_empty() && w.chars().all(in_word));
+    let lookup: HashSet<&str> = lookup.into_iter().map(String::as_str).collect();
+    let found = crate::on_every_core(paths, |path| {
+        let path = root.join(path);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            // Deleted, so not a test any more. Anything else fails when the file is loaded.
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let names = search
+            .iter()
+            .any(|w| !python::mentions(&text, w).is_empty())
+            || !lookup.is_empty()
+                && text
+                    .split(|c| !in_word(c))
+                    .any(|word| lookup.contains(word));
+        // A link's target is read under its own name.
+        names && !path.is_symlink()
+    });
+    let named = paths.iter().zip(found).filter(|(_, named)| *named);
+    named.map(|(path, _)| path.to_string()).collect()
 }
 
 /// Whether `path` is in the folder of a package in `weaker`, which it can import as `.`.
@@ -1080,15 +1143,19 @@ fn passes_on(
     weaker: &BTreeMap<String, BTreeSet<String>>,
 ) -> BTreeSet<String> {
     let module = python::module(source);
-    let Some(code) = module.code() else {
-        return BTreeSet::new();
-    };
     let names_in = |module: &str| -> Vec<&String> {
         let paths = crate::python_module_paths(path, module);
         let found = paths.iter().filter_map(|p| weaker.get(p));
         found.flatten().collect()
     };
     let mut names = BTreeSet::new();
+    for conftest in crate::conftests(path) {
+        names.extend(weaker.get(&conftest).into_iter().flatten().cloned());
+    }
+    if !names.is_empty() {
+        // Needed below anyway, and one parse answers both.
+        module.code();
+    }
     for import in module.imports() {
         // `helpers.check()`: the function's own name is enough for `users`.
         names.extend(names_in(&import.as_module()).into_iter().cloned());
@@ -1099,13 +1166,10 @@ fn passes_on(
             names.insert(import.local.clone());
         }
     }
-    for conftest in crate::conftests(path) {
-        names.extend(weaker.get(&conftest).into_iter().flatten().cloned());
+    if names.is_empty() {
+        return names;
     }
-    match names.is_empty() {
-        true => names,
-        false => users(code, names),
-    }
+    module.code().map_or(BTreeSet::new(), |c| users(c, names))
 }
 
 /// `names`, and the functions and classes of a file that call or extend one of them, however
@@ -1143,16 +1207,16 @@ fn users(code: &python::Code, names: BTreeSet<String>) -> BTreeSet<String> {
 /// The functions and assigned names of a test-code file that may make fewer cases than before,
 /// and those that use one, however deep. `rules::shrunk_sources` decides, once the tests that
 /// use them are read.
-fn smaller_sources(file: &ChangedFile) -> Vec<String> {
+fn smaller_sources(file: &ChangedFile) -> BTreeSet<String> {
     let (Some(before), Some(after)) = (&file.before, &file.after) else {
-        return Vec::new();
+        return BTreeSet::new();
     };
     if !python::test_code(&file.path) || before == after {
-        return Vec::new();
+        return BTreeSet::new();
     }
     let (before, after) = (python::module(before), python::module(after));
     let (Some(before), Some(after)) = (before.code(), after.code()) else {
-        return Vec::new();
+        return BTreeSet::new();
     };
     let mut todo: Vec<&str> = Vec::new();
     let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -1182,14 +1246,16 @@ fn smaller_sources(file: &ChangedFile) -> Vec<String> {
         .collect()
 }
 
-/// The files in `tests` whose `from` imports lead to a changed Python file within
-/// `crate::BASE_HOPS`. The others read the same before and after the change, so nothing in them
-/// can be a finding, and a common module name (`const`, `utils`) matches thousands of them.
+/// The files in `tests` whose `from` imports lead to one of `matters`, the changed files that can
+/// make a difference, within `crate::BASE_HOPS`. The others read the same before and after the
+/// change, so nothing in them can be a finding, and a common module name (`const`, `utils`)
+/// matches thousands of them.
 /// Only the text is searched, which is far quicker than parsing.
 fn reaching(
     root: &Path,
     tests: BTreeSet<String>,
     changed: &BTreeMap<String, String>,
+    matters: &BTreeSet<&String>,
 ) -> BTreeSet<String> {
     let mut importers: HashMap<String, Vec<String>> = HashMap::new();
     let mut seen: HashSet<String> = tests.iter().cloned().collect();
@@ -1209,7 +1275,9 @@ fn reaching(
         let mut next = Vec::new();
         for (path, modules) in round.iter().zip(found) {
             for module in modules {
-                if !changed.contains_key(&module) && seen.insert(module.clone()) {
+                // One that matters makes a difference by itself; any other, changed or not, still
+                // passes on what it imports.
+                if !matters.contains(&module) && seen.insert(module.clone()) {
                     next.push(module.clone());
                 }
                 importers.entry(module).or_default().push(path.clone());
@@ -1218,7 +1286,7 @@ fn reaching(
         round = next;
     }
     let mut reached = BTreeSet::new();
-    let mut todo: Vec<&String> = changed.keys().collect();
+    let mut todo: Vec<&String> = matters.iter().copied().collect();
     while let Some(path) = todo.pop() {
         for importer in importers.get(path).into_iter().flatten() {
             if reached.insert(importer.clone()) {
