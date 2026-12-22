@@ -110,7 +110,8 @@ Today, `testguard check [<base>]` (default `main`):
 2. `check` parses each version, on every core, biggest file first, an unchanged file once
    ([[0019-hook-speed]]); a file that won't parse becomes a finding and is left out.
    A Python module that others import is read once per run however many files lead to it, and
-   parsed only if its text can matter ([[0041-read-each-python-module-once]]).
+   parsed only if its text can matter; which files name a changed helper is searched inside
+   testguard, not with `git grep` ([[0041-read-each-python-module-once]]).
    Per side, it settles which funcs skip their caller (across packages, through go.mod) and
    which types are testify suites, since those can live in another file.
 3. The deleted-test rule compares the tests before and after (package + build constraints +

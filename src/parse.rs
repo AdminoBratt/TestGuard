@@ -397,13 +397,35 @@ pub(crate) fn matches<'t>(
         .collect()
 }
 
+/// `matches`, but only of the patterns that start at `node` itself, not further down.
+pub(crate) fn matches_at<'t>(
+    query: &Query,
+    node: Node<'t>,
+    source: &str,
+) -> Vec<HashMap<String, Node<'t>>> {
+    let mut cursor = QueryCursor::new();
+    cursor.set_max_start_depth(Some(0));
+    collect(query, cursor, node, source)
+        .into_iter()
+        .map(|(_, found)| found)
+        .collect()
+}
+
 /// `matches`, each with the index of the pattern that matched.
 fn matches_with_pattern<'t>(
     query: &Query,
     node: Node<'t>,
     source: &str,
 ) -> Vec<(usize, HashMap<String, Node<'t>>)> {
-    let mut cursor = QueryCursor::new();
+    collect(query, QueryCursor::new(), node, source)
+}
+
+fn collect<'t>(
+    query: &Query,
+    mut cursor: QueryCursor,
+    node: Node<'t>,
+    source: &str,
+) -> Vec<(usize, HashMap<String, Node<'t>>)> {
     let mut found = cursor.matches(query, node, source.as_bytes());
     let mut all = Vec::new();
     while let Some(m) = found.next() {

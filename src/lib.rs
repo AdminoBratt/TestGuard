@@ -39,8 +39,8 @@ pub struct Finding {
     pub message: String,
 }
 
-/// Compiles the tree-sitter queries, which takes about 20 ms, so `main` can do it on another
-/// thread while git runs (ADR 0019). `check` does it anyway if this wasn't called.
+/// Compiles the tree-sitter queries for Go, which takes about 20 ms, so `main` can do it on
+/// another thread while git runs (ADR 0019). `check` does it anyway if this wasn't called.
 pub fn prepare() {
     parse::prepare();
 }
@@ -126,11 +126,22 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
         .filter(|f| python_names(&f.path, files).is_ok_and(|n| !n.is_test_file(&f.path)))
         .copied()
         .collect();
-    let python = on_every_core(&python_files, |f| {
+    // Biggest first, so no core is left with a big one at the end; then back in input order.
+    let size = |f: &ChangedFile| {
+        f.after
+            .as_ref()
+            .or(f.before.as_ref())
+            .map_or(0, String::len)
+    };
+    let mut jobs: Vec<(usize, &ChangedFile)> = python_files.iter().copied().enumerate().collect();
+    jobs.sort_by_key(|(_, f)| std::cmp::Reverse(size(f)));
+    let mut python = on_every_core(&jobs, |(i, f)| {
         let touched = touched.contains(f.path.as_str());
-        python_versions(f, files, &old_modules, &new_modules, touched)
+        let versions = python_versions(f, files, &old_modules, &new_modules, touched);
+        (*i, versions)
     });
-    for (old, new) in python {
+    python.sort_by_key(|(i, _)| *i);
+    for (_, (old, new)) in python {
         match (old, new) {
             (Ok(old), Ok(new)) => {
                 before.extend(old);
@@ -248,7 +259,7 @@ fn python_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>)
         .filter(|f| f.path.ends_with(".py"))
         .filter_map(|f| Some((f.path.as_str(), python::module(side(f)?))))
         .collect();
-    python::parse_all(modules.values().filter(|m| m.may_weaken()));
+    python::parse_weakening(modules.values());
     modules
 }
 
@@ -311,12 +322,20 @@ fn python_versions(
     // compare. Most test files read are like this, there only because a changed one imports
     // from them.
     let parsed = |m: &Modules| m.get(f.path.as_str()).is_some_and(|m| m.parses());
-    if f.before == f.after && old == new && !touched && parsed(new_modules) {
+    let same = f.before == f.after && old == new;
+    if same && !touched && parsed(new_modules) {
         return (Ok(Vec::new()), Ok(Vec::new()));
     }
+    let read = |source: &Option<String>, from: &Imported| match source {
+        Some(text) => python::tests(text, &pytest, &from.skips, &from.base_classes, &from.hollow),
+        None => Ok(Vec::new()),
+    };
+    let before = read(&f.before, &old);
+    // Only what the helpers check can differ, and `python_tests` asks that.
+    let after = (!same).then(|| read(&f.after, &new));
     (
-        python_tests(f, &f.before, "base", &pytest, &old, old_modules),
-        python_tests(f, &f.after, "changed", &pytest, &new, new_modules),
+        python_tests(f, &before, "base", old_modules),
+        python_tests(f, after.as_ref().unwrap_or(&before), "changed", new_modules),
     )
 }
 
@@ -668,15 +687,10 @@ pub fn conftests(path: &str) -> Vec<String> {
 /// rules match tests by folder, as Go's packages are.
 fn python_tests(
     f: &ChangedFile,
-    source: &Option<String>,
+    tests: &Result<Vec<python::PyTest>, String>,
     version: &str,
-    pytest: &python::Names,
-    imported: &Imported,
     modules: &Modules,
 ) -> PythonTests {
-    let Some(source) = source else {
-        return Ok(Vec::new());
-    };
     let helpers = Helpers {
         modules,
         test_file: &f.path,
@@ -687,14 +701,7 @@ fn python_tests(
         ..helpers
     };
     let file = f.path.rsplit('/').next().unwrap_or(&f.path);
-    let tests = python::tests(
-        source,
-        pytest,
-        &imported.skips,
-        &imported.base_classes,
-        &imported.hollow,
-    )
-    .map_err(|e| Finding {
+    let tests = tests.as_ref().map_err(|e| Finding {
         warn: false,
         path: f.path.clone(),
         message: format!(
@@ -703,14 +710,14 @@ fn python_tests(
         ),
     })?;
     Ok(tests
-        .into_iter()
-        .map(|t| (helpers.checks(&f.path, &t), t))
+        .iter()
+        .map(|t| (helpers.checks(&f.path, t), t))
         .map(|(found, t)| rules::Test {
             path: f.path.clone(),
             build: String::new(),
             build_key: String::new(),
             name: format!("{file}::{}", t.name),
-            body: t.body,
+            body: t.body.clone(),
             assertions: found.checks.len(),
             checks: found.checks,
             guards: found.guards,
@@ -732,11 +739,11 @@ fn python_tests(
             cases: t.cases,
             sources: t
                 .sources
-                .into_iter()
+                .iter()
                 .map(|s| {
                     let mut size = rules::CaseSize::default();
                     sources.cases(&f.path, &s.source, &mut HashSet::new(), &mut size);
-                    (s.names, s.literal, size)
+                    (s.names.clone(), s.literal, size)
                 })
                 .collect(),
             hard_skips: 0,

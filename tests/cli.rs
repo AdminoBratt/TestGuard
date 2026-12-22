@@ -225,6 +225,31 @@ fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
 
 /// Forty helper modules that pass on everything of all the others: each is asked once.
 #[test]
+fn check_finds_one_of_many_gutted_python_helpers() {
+    // More than a few names are looked up in a different way than one or two.
+    let helpers = |body: &str| -> String {
+        (0..12)
+            .map(|i| format!("def check{i}(x):\n    {body}\n\n\n"))
+            .collect()
+    };
+    let test = "from tests.shared import check11\n\n\ndef test_a():\n    check11(1)\n";
+    let shared = helpers("assert x");
+    let dir = repo(
+        "py-many-gutted-helpers",
+        &[("tests/shared.py", &shared), ("tests/test_a.py", test)],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    fs::write(dir.join("tests/shared.py"), helpers("pass")).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("tests/test_a.py: test `test_a.py::test_a` lost assertions")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_ends_when_helper_modules_import_each_other() {
     let stars: String = (0..40)
         .map(|i| format!("from tests.h{i} import *\n"))
@@ -405,6 +430,36 @@ fn check_follows_a_base_class_chain_through_unchanged_modules() {
     assert!(
         String::from_utf8_lossy(&out.stdout)
             .contains("test `test_commands.py::MigrateTests::test_b` was deleted")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_follows_a_lost_base_class_through_a_changed_module_that_looks_the_same() {
+    // `base.py` changes too, but only in a comment: it still passes on what `real.py` lost.
+    let base = "from app.real import Real\n\n\n# May skip.\nclass Base(Real):\n    pass\n";
+    let dir = repo(
+        "py-base-through-same",
+        &[
+            (
+                "app/real.py",
+                "import unittest\n\n\nclass Real(unittest.TestCase):\n    pass\n",
+            ),
+            ("app/base.py", base),
+            (
+                "tests/test_pay.py",
+                "from app.base import Base\n\n\nclass Pay(Base):\n    def test_a(self):\n        assert pay() == 1\n",
+            ),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    fs::write(dir.join("app/real.py"), "class Real:\n    pass\n").unwrap();
+    fs::write(dir.join("app/base.py"), base.replace("May", "Can")).unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("tests/test_pay.py: test `test_pay.py::Pay::test_a` was deleted")
     );
     fs::remove_dir_all(&dir).unwrap();
 }
