@@ -211,7 +211,7 @@ the hooks, approvals and the Action, with published numbers.
   GIF for the README waits for my PC.
 - **Python speed on big repos**: done 2026-12-22 ([[2026-12-22-python-parse-cache]],
   [[0040-read-each-python-module-once]]): on 165 commits of 33 full
-  repos the 90th percentile went from 22 s to 1.6 s and the slowest from over 150 s to 4 s, with
+  repos the 90th percentile went from 22 s to 1.6 s and the slowest from over 150 s to 4.4 s, with
   the same findings. It no longer holds the v0.1 tag. The rest of the ranked plan in [[2026-12-22-full-repo-time]] (time budget,
   cutter keeps pytest config, nested skips, non-UTF-8, notebooks) doesn't either.
 - Waits until after v0.1: the other *Warn* rows as warning rules (Go-only), and all of M4.

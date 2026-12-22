@@ -972,13 +972,16 @@ pub struct Import {
 /// The modules `source` may import from, read off the text without parsing it: every
 /// `from <module> import` in it, so at least the ones `imports` finds.
 pub fn mentioned_modules(source: &str) -> HashSet<String> {
-    let keyword = |word: &str| matches!(word, "import" | "import*") || word.starts_with("import(");
-    source
-        .split("from")
-        .skip(1)
-        .filter_map(|rest| {
+    // `import *`, `import*;` and `import(a)`, but not `importer`.
+    let keyword = |word: &str| {
+        word.strip_prefix("import")
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    mentions(source, "from")
+        .into_iter()
+        .filter_map(|at| {
             // `from a . b import c` is legal, and so is a `\` before a line end.
-            let words = rest
+            let words = source[at + "from".len()..]
                 .split(|c: char| c.is_whitespace() || c == '\\')
                 .filter(|w| !w.is_empty());
             let mut module = String::new();
@@ -1536,13 +1539,17 @@ mod tests {
     #[test]
     fn mentioned_modules_finds_every_from_import() {
         let source = "from a.b import c\nfrom .d import(e)\nfrom . f \\\n import *\nfrom g import*\n\
-                      if x:\n    from .importer import h\n";
+                      if x:\n    from .importer import h\n\
+                      from .from_env import i\nfrom .load_from_db import j\nfrom .data_from import k\n\
+                      from l.fromage import m\nfrom from_n import o\nfrom.p import q;from .r import*;x=1\n\
+                      from .s import*#noqa\n# from here on, not an import\nfrom .t import u\n";
         let found = super::mentioned_modules(source);
-        for import in super::module(source).imports() {
+        let module = super::module(source);
+        assert_eq!(module.imports().len(), 14);
+        for import in module.imports() {
             let module = import.module.replace(' ', "");
             assert!(found.contains(&module), "{module} not in {found:?}");
         }
-        assert_eq!(found.len(), 5);
     }
 
     #[test]

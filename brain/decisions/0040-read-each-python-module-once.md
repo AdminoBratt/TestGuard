@@ -63,8 +63,9 @@ Rust choices:
 
 ## Consequences
 
-- On the same 165 commits of 33 projects: **median 0.3 s, 90th percentile 1.6 s, slowest 4.0 s**,
-  from 1.0 s, 22 s and over 150 s. The old version did not finish the slowest two in 20 minutes.
+- On the same 165 commits of 33 projects: **median 0.4 s, 90th percentile 1.6 s, slowest 4.4 s**,
+  from 1.0 s, 22 s and over 150 s. With the files not yet in memory (a first run after a
+  restart) it was 0.6 s, 2.3 s and 7.1 s. The old version did not finish the slowest two in 20 minutes.
 - Exit code and findings are identical on all 165. For the two the old version never finished,
   the comparison is with a build that parses once but still reads every file the old one read.
 - What is left is mostly real work: parsing the test files a changed helper reaches, and git

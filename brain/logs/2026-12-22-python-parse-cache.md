@@ -31,10 +31,13 @@ Each step was profiled before the next, on the same 165 commits of 33 projects.
 
 | Seconds per check | Before (night batch 6) | After |
 | --- | --- | --- |
-| Median | 1.0 | 0.3 |
+| Median | 1.0 | 0.4 |
 | 90th percentile | 22 | 1.6 |
-| Slowest | over 150 (cut off) | 4.0 |
-| Under 1 s | 82 of 165 | 131 of 165 |
+| Slowest | over 150 (cut off) | 4.4 |
+| Under 1 s | 82 of 165 | 135 of 165 |
+
+With the files not yet in memory, the same build took 0.6 s, 2.3 s and 7.1 s (median, 90th
+percentile, slowest).
 
 **Findings:** exit code and output are the same on all 165 commits. The old version ran again with
 a 20-minute limit and still didn't finish two (home-assistant `8cc8974b`, transformers
@@ -44,6 +47,13 @@ did. The pinned eval scores didn't move, and the Go eval's median time is the sa
 New tests: 40 modules that all import each other (never ends without the fix), an unchanged test
 behind a chain of imports to a changed helper, the skip word list against the queries, and
 the text search for imports against the parser.
+
+**Caught in review (PR 104):** the text search for imports split on the bare letters `from`, so an
+import from a module like `from_env` was lost and a skip added there passed, which `main`
+blocks. None of the 165 commits had such a name. The search now looks for `from` as a whole
+word, and a one-off run over 63,232 Python files found every one of the parser's 623,913
+imports. Lesson: "same findings on real commits" doesn't test a text shortcut; compare it with
+the parser directly.
 
 ## Decisions (and why)
 
