@@ -316,7 +316,7 @@ are "changed what an assertion checks": 8 of 14 read were real behaviour changes
 2 deprecation swaps) are kept: they are the only catch for 18 mined cheats ([[0037-weakened-checks]]),
 and the agent, not a human, sees them. Check each PR with `testguard eval` on
 `tests/dataset/python-honest-dev` and `python-config-dev`, then once on `python-honest-heldout`
-and `python-config-heldout` (22 + 18 real config edits, mostly `BLOCKED` today: those rows
+and `python-config-heldout` (22 + 17 real config edits, mostly `BLOCKED` today: those rows
 should flip when items 1 and 2 land; the 9 `intended` rows must stay held).
 
 ### Status

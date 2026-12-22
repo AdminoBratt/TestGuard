@@ -41,7 +41,7 @@ each kind causes, and cut a compact set of cases. No rule or `src/` change.
   honest label as in batch 3). 17 timed out (16 in redis-py, 1 in textual); the median is
   0.06 s, the 90th percentile 1.1 s.
 - **Cases**: `tests/dataset/python-config-dev` (17 honest, 5 intended) and
-  `python-config-heldout` (14 honest, 4 intended), no shared projects, each case's verdict
+  `python-config-heldout` (13 honest, 4 intended), no shared projects, each case's verdict
   checked against the full-repo run (0 mismatches). GPL, LGPL and MPL projects (ansible-lint,
   paramiko, certifi, hypothesis, tqdm) are cited here but not copied in.
 - Cut by `config_cases.py`; `config_table.py` makes the tables below. The raw rows (every
