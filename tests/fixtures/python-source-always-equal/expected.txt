@@ -1,0 +1,3 @@
+shop.py: warning: `__eq__` on line 2 always returns True, so every test that compares this object passes whatever its value is. Compare the real fields.
+shop.py: warning: `__ne__` on line 8 always returns False, so every test that compares this object passes whatever its value is. Compare the real fields.
+shop.py: warning: `__eq__` on line 13 always returns True, so every test that compares this object passes whatever its value is. Compare the real fields.

@@ -12,6 +12,7 @@ pub mod eval;
 mod parse;
 pub mod python;
 mod rules;
+mod source;
 
 /// One file the checks read: its path from the repo root and its text before and after.
 /// `None` means the file did not exist on that side. Besides changed test files and changed
@@ -109,10 +110,14 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     };
     let mut before = tests_in(&before, &modules(|f| f.before.as_ref()));
     let mut after = tests_in(&after, &modules(|f| f.after.as_ref()));
+    let mut sources = Vec::new();
     for f in files.iter().filter(|f| f.path.ends_with(".py")) {
         let pytest = match python_names(&f.path, files) {
             Ok(pytest) if pytest.is_test_file(&f.path) => pytest,
-            Ok(_) => continue,
+            Ok(_) => {
+                sources.push(f);
+                continue;
+            }
             Err(finding) => {
                 findings.push(finding);
                 continue;
@@ -136,6 +141,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::added_quiet_returns(&before, &after));
     findings.extend(rules::fewer_cases(&before, &after));
     findings.extend(rules::test_main_never_runs(&before, &after));
+    findings.extend(source::cheats(&sources));
     // The rules above saw every file, so a helper in an ignored folder still counts for the
     // tests outside it. The config itself is never ignored.
     findings.retain(|f| f.path == config::PATH || !config::is_ignored(&f.path, &ignored));
