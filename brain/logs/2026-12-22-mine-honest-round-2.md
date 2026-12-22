@@ -23,7 +23,7 @@ Measured at `main` e7c507d; PR 103 (checks counted through helpers) landed after
 
 - **Re-measure**: `testguard check <sha>^` with `main` at `e7c507d` on the same 19 projects as
   night batch 3 (729 commits, the 587 labelled `keeps` by `honest_scan.py`).
-- **Fresh projects**: 34 Python projects in no earlier batch (checked by name against `brain/`,
+- **Fresh projects**: 34 Python projects in no earlier honest-commit batch (geopandas, statsmodels, bokeh and seaborn were used before for release-pair or cheat mining; checked by name against `brain/`,
   `tests/dataset*` and the mining folder): coveragepy, pyflakes, tenacity, cachetools, Python-Markdown,
   prompt-toolkit, ipython, django-debug-toolbar, yarl, multidict, websockets, python-socketio,
   flask-sqlalchemy, wtforms, babel, sentry-python, docker-py, scikit-image, statsmodels, seaborn,
@@ -78,8 +78,8 @@ look honest but read worse than they are: `intnum == 40` split into `obj is not 
 check is still there. Splitting an assertion into a None-guard and the original is common in typed
 code; matching the old assertion against the new ones before warning would remove them.
 
-**Weakenings that get through**: none of the 1,360 commits is a real weakening that passed (83
-`changes` passes and warns read or scanned: new tests with `skipif`, renames, ports). One hole
+**Weakenings that get through**: none found among the commits read or scanned (the 105 read and the 83 `changes`
+passes and warns: new tests with `skipif`, renames, ports). The 1,255 labelled only mechanically were not read, so this is a floor, not a rate. One hole
 showed up on the way and reproduces on a four-line file: **a skip or xfail mark kept in a
 variable and applied by name passes silently** (`skip_it = pytest.mark.skip(...)` already in the
 file; `@skip_it` added to a test, or `pytestmark = skip_it`: exit 0, no warning). Real case:
