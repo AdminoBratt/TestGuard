@@ -61,7 +61,7 @@ are protected and read for test names. `tox.toml`, `.coveragerc.toml` and `poe_t
   forms that need a guess (a retry loop, `applymarker`, a mock of the code under test) are on
   [[blind-spots]] instead.
 - **A named mark counts where it's used.** That closes the hole found in
-  the second honest mining round (scikit-image `0bb4967`) and removes a false block: a new mark used by
+  [[2026-12-22-mine-honest-round-2]] (scikit-image `0bb4967`) and removes a false block: a new mark used by
   one test used to block every test in the file.
 - `sys.exit()` in an imported module doesn't count, because scripts honestly end that way.
 - In Rust, `dead_code` is one recursive function with a `match` on the kind of node, like a
