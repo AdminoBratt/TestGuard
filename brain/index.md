@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-loop-round-1-holes]]: 50 new projects, 92 fresh cheats (88 silent) and the ranking of round 1: expected values behind a name first
 - [[2026-12-22-windows-timing]]: `main` timed on Windows: Go hook median 145 ms, Python checks on 12 full repos median 1.0 s and 90th percentile 4.0 s
 - [[2026-12-22-improvement-loop]]: the round workflow written down, with a stats page and the starting row
 - [[2026-12-22-agent-judge-trial]]: trial of a second agent as the judge of findings: it clears 58 of 78 honest changes but also 14 of 78 cheats; a persuasive author changed nothing. Idea dropped
