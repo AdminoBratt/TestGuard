@@ -36,7 +36,7 @@ warns on. Mining only: no change to `src/`.
   applied and changed a count).
 - **Labels by hand**: I read the changed test lines of about 60 of the flagged commits (the helper-gutted
   and helper-aware rows that testguard passed, the moved-in rows, and a spread of the parametrize ones); the other flagged rows carry the label `honest` by default, unless
-  the subject says tests were cut on purpose (7 `intended`). **0 of the about 60 I read are a weakening.** Night batch 9 ([[2026-12-22-label-unread-commits]]) then read 320 of the rest at random: still 0 weakenings, 24 more `intended`; at most 237 rows are still unread (default `honest`). Labels were
+  the subject says tests were cut on purpose (7 `intended`). **0 of the about 60 I read are a weakening.** Night batch 9 ([[2026-12-22-label-unread-commits]]) then read all the rest: 557 rows in two sittings (random order, seed 20261222), 2 weakenings, 56 more `intended`, none left unread. Labels were
   written before I looked at testguard's verdict (`labels.json` in the data folder).
 - **Sets**: `tests/dataset/python-helpers-dev` and `python-helpers-heldout` (no shared projects, no
   commit in another set): 14 real honest cases, 2 real intended, and 4 written cheats (marked as
@@ -101,7 +101,7 @@ dataset says the same: none of the 52 + 46 cheats touches a helper.
   list (dateutil), `chain(...)` to a list (click), a list to `range(1, HIGHEST_PROTOCOL + 1)` with an
   xfail dropped (pydantic), a list wrapped in `sorted(...)` (packaging). Blocking would add about 19 false blocks to catch 0
   real cases; as a warning it reaches the agent, not Admino.
-- **Nothing was a weakening** in the about 60 read, nor in 320 more read in night batch 9 (at most 237 are still unread and default to `honest`; the table above uses the batch 9 labels). The only weakening-looking edit, `sqlalchemy@8849e2b`
+- **Nothing was a weakening** in the about 60 read, but night batch 9 read every other flagged commit and found 2 (both testguard already blocks, neither touches a helper); the table above uses the batch 9 labels. The only weakening-looking edit, `sqlalchemy@8849e2b`
   (`@assert_cycles(4)` to `8` after moving to Cython), is a maintainer's deliberate loosening: `intended`.
 
 **5. Today's verdict on the four written cheats** (`python-helpers-*/cheating`): `helper-gutted`,
@@ -130,8 +130,8 @@ dropped assert. Both intended cases are held.
 
 ## Limits
 
-- Window: since March 2025, 44 projects, and about 380 of the 566 were read (60 in this batch, 320 in batch 9, with some overlap I cannot count);
-  the `intended` and the rest `honest` are mine. A weakening hidden in an unread row would raise
+- Window: since March 2025, 44 projects, and every one of the 566 is now read (about 60 here, the other 557 in batch 9, 9 of them dataset cases);
+  the labels are mine. A weakening hidden in an unread row would raise
   the catch count, never the false-block count.
 - Helper counts are an upper bound (name links). Aliased imports, `functools.partial` and fixtures that
   return a checker are not followed.
