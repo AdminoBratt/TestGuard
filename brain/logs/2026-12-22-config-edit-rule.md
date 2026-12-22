@@ -19,7 +19,7 @@ warnings comes next, in its own thread.
 
 ## What was done
 
-- **The rule** ([[0040-config-edits-by-setting]]): `src/config_edits.rs` parses GitHub workflows, tox,
+- **The rule** ([[0041-config-edits-by-setting]]): `src/config_edits.rs` parses GitHub workflows, tox,
   pytest and coverage config and judges each changed setting. `python::harmless_hook` does the
   conftest part.
 - **The cheats from PR 95's review are pinned** as Rust tests (`config_edits::tests`), next to about
@@ -72,6 +72,6 @@ warnings comes next, in its own thread.
 
 ## Connections
 
-- [[0040-config-edits-by-setting]]: the rule and why it's built this way
+- [[0041-config-edits-by-setting]]: the rule and why it's built this way
 - [[2026-12-22-mine-config-edits]]: the data it's built on
 - [[blind-spots]]: what an agent can still do with a warning

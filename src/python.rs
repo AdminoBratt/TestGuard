@@ -33,7 +33,7 @@ static CONFTEST: LazyLock<Result<Query, String>> = LazyLock::new(|| {
 });
 
 /// Parses Python source; any syntax error is an `Err` (ADR 0001).
-fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
+pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_python::LANGUAGE.into())
@@ -1334,7 +1334,7 @@ fn vacuous(assertion: Node, source: &str) -> bool {
 }
 
 /// Whether `node` is always truthy (`want` true) or always falsy (`want` false), from literals.
-fn always(node: Node, want: bool, source: &str) -> bool {
+pub(crate) fn always(node: Node, want: bool, source: &str) -> bool {
     let text = &source[node.byte_range()];
     let mut cursor = node.walk();
     let children: Vec<Node> = node

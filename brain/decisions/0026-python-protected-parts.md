@@ -11,7 +11,7 @@ status: seed
 
 # ADR 0026: Python config is protected by the part that picks the tests
 
-> Since 2026-12-22 not every edit blocks: [[0040-config-edits-by-setting]] judges the changed setting.
+> Since 2026-12-22 not every edit blocks: [[0041-config-edits-by-setting]] judges the changed setting.
 
 Status: accepted (M5, [[roadmap]]).
 

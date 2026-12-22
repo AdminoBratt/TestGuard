@@ -1,5 +1,5 @@
 ---
-title: "ADR 0040: config edits are judged setting by setting"
+title: "ADR 0041: config edits are judged setting by setting"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [config edit levels, pass warn block for config]
@@ -9,7 +9,7 @@ source: "[[2026-12-22-config-edit-rule]]"
 status: seed
 ---
 
-# ADR 0040: config edits are judged setting by setting
+# ADR 0041: config edits are judged setting by setting
 
 Status: accepted (Admino, 2026-12-22: safe edits pass, unclear ones warn, only edits that can
 switch tests off block). Narrows [[0013-protected-file-rule]] and [[0026-python-protected-parts]].
