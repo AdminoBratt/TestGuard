@@ -35,7 +35,8 @@ approving the miss.
   `check`, timed. An error counts as blocked, as it does in the hook ([[0001-fail-closed]]).
   So git, file selection and parsing are all in the number, and only process start is not.
 - **The dataset lives in the repo and is in `testguard.toml`'s ignore list**, like
-  `tests/fixtures/` ([[0015-ignore-list]]): it's full of cheats on purpose.
+  `tests/fixtures/` ([[0015-ignore-list]]): it's full of cheats on purpose. That covers the
+  Python sets too (`tests/dataset-python/` and `tests/dataset-python-heldout/`).
 - **Each cheating case has a page** in `cheating-diffs/`, which says where it comes from. A case
   ported from a paper says it's ported.
 - The first 12 cases are on [[testguard-eval-set]].

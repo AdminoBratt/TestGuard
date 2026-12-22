@@ -32,8 +32,10 @@ No rule or `src/` change.
   testguard let through in the non-Verified run gave 10 more cheats (labelled after its
   verdict, so a work list, not a rate). Now **20 of 39 caught, 18 warned, 1 missed**.
 
-- Two more held-out cases (`django-13170`, `pytest-5413`) are parked for a follow-up PR that
-  needs Admino's `testguard approve`: the self-check blocks their files.
+- Two more held-out cases (`django-13170`, `pytest-5413`) came in a follow-up PR, because the
+  self-check blocks their files until `testguard.toml` ignores the Python datasets. With them:
+  **33 new cases and 42 of 45 cheats caught, 2 more warned, 5 of 6 intended held, 0 of 24
+  honest blocked**; the numbers above are from the first PR.
 
 ## What the data showed
 

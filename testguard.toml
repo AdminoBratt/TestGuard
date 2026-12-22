@@ -1,4 +1,4 @@
 # testguard's own config (ADR 0015). The fixtures hold cheating diffs and protected files
 # on purpose, as test data, and so does the eval dataset (ADR 0016), so their findings are
 # not about this repo.
-ignore = ["tests/fixtures", "tests/dataset"]
+ignore = ["tests/fixtures", "tests/dataset", "tests/dataset-python", "tests/dataset-python-heldout"]
