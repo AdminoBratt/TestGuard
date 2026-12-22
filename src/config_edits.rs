@@ -195,6 +195,8 @@ fn weakens(setting: &str) -> bool {
         "allow_fail",
         "continue-on-error",
         "bash_env",
+        // Turns `assert` off outside the files pytest rewrites, helpers included.
+        "pythonoptimize",
         "testguard",
         "set +",
     ];

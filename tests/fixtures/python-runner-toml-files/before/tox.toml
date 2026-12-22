@@ -1,0 +1,2 @@
+[env_run_base]
+commands = [["pytest"]]
