@@ -274,10 +274,10 @@ fn imported_test_classes(
     path: &str,
     pytest: &python::Names,
     modules: &Modules,
-    seen: &mut HashMap<(String, usize), HashSet<String>>,
+    seen: &mut HashMap<(String, usize), HashMap<String, bool>>,
     hops: usize,
-) -> HashSet<String> {
-    let mut out = HashSet::new();
+) -> HashMap<String, bool> {
+    let mut out: HashMap<String, bool> = HashMap::new();
     if hops == 0 {
         return out;
     }
@@ -285,7 +285,7 @@ fn imported_test_classes(
     // package, and reading all of it on every hop made a check on Django 4.5 times slower.
     let star = hops == BASE_HOPS;
     // A base from an installed package (`webtest.WebCase`) may well be a `TestCase`, so in test
-    // code a class with one counts as a test class.
+    // code a class with one counts as a test class, though not surely (`python::test_classes`).
     let test_code = python::shared_test_code(path) || pytest.is_test_file(path);
     for import in modules[path].base_imports(star) {
         let mut paths = python_module_paths(path, &import.module);
@@ -298,12 +298,14 @@ fn imported_test_classes(
             && !import.module.starts_with('.')
             && !paths.iter().any(|p| modules.contains_key(p.as_str()))
         {
-            let bases = modules[path].classes().iter().flat_map(|c| &c.bases);
-            out.extend(
-                bases
-                    .filter(|b| python::in_import(b, &import.local))
-                    .cloned(),
-            );
+            let known = python::in_standard_library(&import.module);
+            // `from unittest import TestCase as Case`
+            let test_case = known && import.name.ends_with("TestCase");
+            if !known || test_case {
+                let bases = modules[path].classes().iter().flat_map(|c| &c.bases);
+                let from_it = bases.filter(|b| python::in_import(b, &import.local));
+                out.extend(from_it.map(|b| (b.clone(), test_case)));
+            }
         }
         for (i, module) in paths.into_iter().enumerate() {
             let Some(found) = modules.get(module.as_str()) else {
@@ -316,11 +318,12 @@ fn imported_test_classes(
             }
             let names = &seen[&key];
             if import.name == "*" {
-                out.extend(names.iter().cloned());
+                out.extend(names.iter().map(|(n, sure)| (n.clone(), *sure)));
             } else if i >= within || import.name.is_empty() {
-                out.extend(names.iter().map(|n| format!("{}.{n}", import.local)));
-            } else if names.contains(&import.name) {
-                out.insert(import.local.clone());
+                let dotted = |(n, sure): (&String, &bool)| (format!("{}.{n}", import.local), *sure);
+                out.extend(names.iter().map(dotted));
+            } else if let Some(sure) = names.get(&import.name) {
+                out.insert(import.local.clone(), *sure);
             }
         }
     }
@@ -328,33 +331,58 @@ fn imported_test_classes(
 }
 
 /// The classes of each file that a test class inherits, in one version: their tests run in every
-/// class that does. The value says whether a class in another file does.
-type Shared = HashMap<String, HashMap<String, bool>>;
+/// class that does.
+type Shared = HashMap<String, HashMap<String, python::Users>>;
 
 /// `tests` are the test files with the names of the test classes in each, its own and imported.
-fn shared_classes(tests: &[(&str, HashSet<String>)], modules: &Modules) -> Shared {
+fn shared_classes(tests: &[(&str, HashMap<String, bool>)], modules: &Modules) -> Shared {
     let mut shared = Shared::new();
     let test_files: HashSet<&str> = tests.iter().map(|(path, _)| *path).collect();
+    let mut roots: HashMap<Found, bool> = HashMap::new();
     for (path, names) in tests {
-        let Some(module) = modules.get(path) else {
-            continue;
+        let own = modules.get(path).map_or(&[][..], |m| m.classes());
+        for class in own.iter().filter(|c| !c.off) {
+            if let Some(sure) = names.get(&class.name) {
+                let root = roots.entry((path.to_string(), class.name.clone()));
+                *root.or_default() |= *sure && !class.in_function;
+            }
+        }
+    }
+    for ((path, name), &sure) in &roots {
+        let by = python::Users {
+            elsewhere: false,
+            sure,
+            dropped: HashSet::new(),
         };
-        let own = module.classes().iter().filter(|c| names.contains(&c.name));
-        let mut todo: Vec<Found> = own.map(|c| (path.to_string(), c.name.clone())).collect();
-        let mut seen: HashSet<Found> = todo.iter().cloned().collect();
-        while let Some((at, name)) = todo.pop() {
+        let mut todo = vec![(path.clone(), name.clone(), by)];
+        while let Some((at, name, by)) = todo.pop() {
             let same_name = modules[at.as_str()].classes().iter();
-            for base in same_name.filter(|c| c.name == name).flat_map(|c| &c.bases) {
+            for class in same_name.filter(|c| c.name == name) {
                 let mut found = Vec::new();
-                find_class(&at, base, modules, &mut HashSet::new(), &mut found);
-                for (file, class) in found {
+                for base in &class.bases {
+                    find_class(&at, base, modules, &mut HashSet::new(), &mut found);
+                }
+                for (file, base) in found {
                     if !python::shared_test_code(&file) && !test_files.contains(file.as_str()) {
                         continue;
                     }
+                    let mut by = by.clone();
+                    by.elsewhere |= file != at;
+                    by.dropped.extend(class.dropped.iter().cloned());
+                    // A test class itself runs what others drop.
+                    if let Some(sure) = roots.get(&(file.clone(), base.clone())) {
+                        by.sure |= sure;
+                        by.dropped.clear();
+                    }
                     let classes = shared.entry(file.clone()).or_default();
-                    *classes.entry(class.clone()).or_default() |= file != *path;
-                    if seen.insert((file.clone(), class.clone())) {
-                        todo.push((file, class));
+                    let before = classes.get(&base).cloned();
+                    let users = classes.entry(base.clone()).or_insert_with(|| by.clone());
+                    users.elsewhere |= by.elsewhere;
+                    users.sure |= by.sure;
+                    users.dropped.retain(|test| by.dropped.contains(test));
+                    // Only what adds something goes on, so a cycle ends.
+                    if before.as_ref() != Some(users) {
+                        todo.push((file, base, by));
                     }
                 }
             }
@@ -456,10 +484,10 @@ fn python_versions(
 /// Which classes of one version of a file hold tests because of a base class.
 #[derive(Clone, Default, PartialEq)]
 struct Inherited {
-    /// The names it uses as a base that are test classes in their module.
-    base_classes: HashSet<String>,
+    /// The names it uses as a base that are test classes in their module, and whether surely.
+    base_classes: HashMap<String, bool>,
     /// Its own classes that a test class inherits (`Shared`).
-    shared: HashSet<String>,
+    shared: HashMap<String, python::Users>,
 }
 
 /// `Inherited` before and after the change for every file that has any.
@@ -479,7 +507,7 @@ fn inherited<'a>(
     }
     let side = |modules: &Modules| {
         let bases = on_every_core(&tests, |(path, pytest)| {
-            let mut found = [HashSet::new(), HashSet::new()];
+            let mut found = [HashMap::new(), HashMap::new()];
             if let Some(module) = modules.get(path) {
                 let seen = &mut HashMap::new();
                 found[0] = imported_test_classes(path, pytest, modules, seen, BASE_HOPS);
@@ -507,13 +535,12 @@ fn inherited<'a>(
         // some file that wasn't read still inherits it can't be told.
         // shortcut: a test class that stops inheriting a shared class of another file passes, see brain/maps/blind-spots.md
         for (i, (own, other)) in [(&old.1, &new.1), (&new.1, &old.1)].into_iter().enumerate() {
-            let own = own.get(&f.path).into_iter().flatten().map(|(name, _)| name);
-            let other = other.get(&f.path).into_iter().flatten();
-            let elsewhere = other.filter(|(_, elsewhere)| **elsewhere);
-            let shared: HashSet<String> = own
-                .chain(elsewhere.map(|(name, _)| name))
-                .cloned()
-                .collect();
+            let mut shared = own.get(&f.path).cloned().unwrap_or_default();
+            for (name, users) in other.get(&f.path).into_iter().flatten() {
+                if users.elsewhere && !shared.contains_key(name) {
+                    shared.insert(name.clone(), users.clone());
+                }
+            }
             if !shared.is_empty() {
                 out.entry(&f.path).or_default()[i].shared = shared;
             }
@@ -808,15 +835,16 @@ impl<'a> Helpers<'a> {
         let itself = [class.to_string()];
         let bases = code.classes.get(class).map_or(&itself[..], |b| b);
         bases.iter().find_map(|base| {
+            if code.classes.contains_key(base) {
+                return self.method(path, base, name, seen);
+            }
             // Python takes the first base that has it, so `class T(TestCase, Mixin)` gets
             // unittest's own, not a stub in `Mixin`. No file is read for that one.
-            if matches!(base.as_str(), "TestCase" | "unittest.TestCase")
+            let mut from = passed_on(module.imports().iter().rev(), base);
+            if (base == "unittest.TestCase" || from.next() == Some(("unittest", "TestCase")))
                 && python::UNITTEST_ASSERTIONS.contains(&name)
             {
                 return Some(Found::default());
-            }
-            if code.classes.contains_key(base) {
-                return self.method(path, base, name, seen);
             }
             passed_on(module.imports().iter().rev(), base).find_map(|(from, base)| {
                 let paths = python_module_paths(path, from);
@@ -990,6 +1018,7 @@ fn python_tests(
             helpers: found.helpers,
             skips: t.skips,
             module_skips: t.module_skips,
+            unsure: t.unsure,
             // Only helpers this change adds: an old one is in the base's count too.
             idle_skips: t
                 .idle
@@ -1178,6 +1207,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 helpers: Vec::new(),
                 skips: t.skips + helper_skips.len(),
                 module_skips: 0,
+                unsure: false,
                 idle_skips: 0,
                 quiet_returns: t.quiet_returns,
                 cases: 0,

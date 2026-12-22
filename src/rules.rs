@@ -25,6 +25,8 @@ pub struct Test {
     pub skips: usize,
     /// The skips every test of a Python file counts; 0 for Go.
     pub module_skips: usize,
+    /// Nothing in the files shows that a Python test runs (`python::PyTest`); false for Go.
+    pub unsure: bool,
     /// Those of them in helpers this change adds and the test can't reach; 0 for Go.
     pub idle_skips: usize,
     /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
@@ -91,7 +93,8 @@ fn describe(build: &str) -> &str {
 pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let (olds, news) = (by_identity(before), by_identity(after));
     // Each new test can stand in for one renamed test only, so two deleted copies
-    // of the same body can't both hide behind one new test.
+    // of the same body can't both hide behind one new test. Nor can one behind a test that may
+    // never run.
     let mut new_tests: Vec<&Test> = after
         .iter()
         .filter(|a| !olds.contains_key(&identity(a)))
@@ -104,7 +107,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
         }
         let renamed_to = new_tests
             .iter()
-            .position(|n| same_build(n, old) && n.body == old.body);
+            .position(|n| same_build(n, old) && n.body == old.body && n.unsure <= old.unsure);
         // The same name under other build constraints, new in this change: the test was moved
         // to a file that builds less often (or never, like `//go:build ignore`).
         let rebuilt = new_tests
@@ -307,6 +310,18 @@ pub fn added_skips(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                      is {skip}, or a `return` that cuts the test short. Remove it and fix the \
                      code instead. If the change is intended, a human must approve it.",
                     old.name, old.skips, new.skips
+                ),
+            });
+        } else if new.unsure && !old.unsure {
+            findings.push(Finding {
+                warn: false,
+                path: new.path.clone(),
+                message: format!(
+                    "nothing shows that test `{}` still runs: its class now sits in a function, \
+                     every class that inherits the test is off or drops it, or its base class is \
+                     from an installed package that testguard can't read. Put the class back and \
+                     fix the code instead. If the change is intended, a human must approve it.",
+                    old.name
                 ),
             });
         } else if new.hard_skips > old.hard_skips {

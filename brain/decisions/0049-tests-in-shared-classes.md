@@ -35,13 +35,18 @@ never opened the shared one: [[2026-12-22-mine-python-round-3]] found about 1,65
   it doesn't.
 - **A base from an installed package** (`webtest.WebCase`) counts as a test class in test code: the
   package isn't there to read, and in a test file such a class with `test*` methods nearly
-  always is one.
+  always is one. A base from Python's own library doesn't (`class Fake(Path)`), except a `TestCase`.
 - **A `TestCase` made inside a function** (`def make(kind): class _T(TestCase)`) counts, except in a
   test, where it's test data.
+- **A test that ran for sure and now only may run blocks** ("nothing shows that test ... still
+  runs"). Without this, the rules above would let an agent switch a test off and have it still
+  count: give its class a base testguard can't read, wrap it in a function nobody calls, or leave
+  only subclasses that are off (`__test__ = False`) or drop the test (`test_a = None`). A test
+  that was unsure before and still is gives no finding.
 - **`__test__ = <expression>`** is one skip, not off. `__test__ = False` in a shared class is a skip
   too, since a subclass can switch it back on.
 - In `class T(TestCase, Mixin)` the `assertEqual` is unittest's, as Python has it, not a stub in the
-  mixin.
+  mixin. Only when `TestCase` really comes from `unittest`: a project's own class of that name is read.
 
 ## Why
 
@@ -50,8 +55,10 @@ never opened the shared one: [[2026-12-22-mine-python-round-3]] found about 1,65
   add is on [[blind-spots]].
 - The tests keep pytest-like ids unique per file ([[0025-python-test-identity]]), so no rule changed.
   A test moved from `TestCard` up into a new `PayMixin` in the same file is still paired with itself.
-- **In Rust:** `HashMap<String, HashMap<String, bool>>` holds file, class, and whether another file
-  uses it. It is a `Dictionary` of dictionaries in C# terms; a graph type would be more code for one
+- **A yes/no "unsure", not an extra skip:** a skip count would print "1 before, 2 now" for a test
+  with no skip in it, and removing a real skip could hide the new doubt.
+- **In Rust:** `HashMap<String, HashMap<String, Users>>` holds file, class, and what is known about
+  the test classes that use it. It is a `Dictionary` of dictionaries in C# terms; a graph type would be more code for one
   walk. The walk keeps its own `Vec` of what's left to visit, so a long chain can't overflow the
   stack.
 

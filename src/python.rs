@@ -399,6 +399,9 @@ pub struct PyTest {
     /// The part of `skips` that every test of the file counts: module-level skips and marks,
     /// and the skips of the module's functions.
     pub module_skips: usize,
+    /// Nothing here shows that it runs: `test_classes` isn't sure of its class, the class sits in
+    /// a function, or every class that inherits it drops it.
+    pub unsure: bool,
     /// The part of `module_skips` in helpers this test can't reach, by name (`helpers`).
     pub idle: Vec<(String, usize)>,
     /// Cases the literal `parametrize` lists around the test make (`literal_cases`).
@@ -418,11 +421,12 @@ struct Helper {
 struct Ctx<'a> {
     source: &'a str,
     test_fns: HashSet<usize>,
-    test_classes: HashSet<usize>,
+    /// By definition, whether it surely runs (`test_classes`).
+    test_classes: HashMap<usize, bool>,
     /// Those of them that count inside a function too (`def make(kind): class _T(TestCase)`).
     local_classes: HashSet<usize>,
-    /// Names of classes that test classes inherit from.
-    shared: &'a HashSet<String>,
+    /// The classes that test classes inherit from.
+    shared: &'a HashMap<String, Users>,
     assertions: &'a Query,
     skips: &'a Query,
     marks: &'a Query,
@@ -446,6 +450,23 @@ pub struct Class {
     test_case: bool,
     /// The names of the functions in its body.
     methods: Vec<String>,
+    /// The names its body sets to `None`: `test_a = None` drops an inherited test.
+    pub dropped: Vec<String>,
+    /// `__test__ = False` in its body, or a later `del` of it: it runs nothing itself.
+    pub off: bool,
+    /// Made when a function is called, if it ever is.
+    pub in_function: bool,
+}
+
+/// The test classes that inherit one class, taken together.
+#[derive(Clone, PartialEq)]
+pub struct Users {
+    /// One of them is in another file.
+    pub elsewhere: bool,
+    /// One of them surely runs.
+    pub sure: bool,
+    /// The tests that each of them drops.
+    pub dropped: HashSet<String>,
 }
 
 impl Class {
@@ -477,43 +498,82 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
             bases: bases(def, source),
             test_case: false,
             methods: methods(def, source),
+            dropped: set_to(def, |value| value.kind() == "none", source),
+            off: set_to(def, |v| matches!(v.kind(), "false" | "none"), source)
+                .contains(&"__test__".to_string())
+                || deleted_after(def, source),
+            in_function: std::iter::successors(def.parent(), Node::parent)
+                .any(|n| n.kind() == "function_definition"),
         });
         class.test_case |= m.contains_key("class_node");
     }
     classes.into_values().collect()
 }
 
+/// The names a class body gives a value that `is` accepts.
+fn set_to(class: Node, is: fn(Node) -> bool, source: &str) -> Vec<String> {
+    let Some(body) = class.child_by_field_name("body") else {
+        return Vec::new();
+    };
+    body.named_children(&mut body.walk())
+        .filter_map(|statement| statement.named_child(0))
+        .filter(|a| a.kind() == "assignment" && a.child_by_field_name("right").is_some_and(is))
+        .filter_map(|a| a.child_by_field_name("left"))
+        .map(|left| source[left.byte_range()].to_string())
+        .collect()
+}
+
+/// Whether a `del` next to the class, further down, takes its name away.
+fn deleted_after(class: Node, source: &str) -> bool {
+    let name = class.child_by_field_name("name").map(|n| n.byte_range());
+    let wrapper = class
+        .parent()
+        .filter(|p| p.kind() == "decorated_definition");
+    std::iter::successors(wrapper.unwrap_or(class).next_named_sibling(), |n| {
+        n.next_named_sibling()
+    })
+    .filter(|n| n.kind() == "delete_statement")
+    .flat_map(|n| source[n.byte_range()].split(|c: char| c == ',' || c.is_whitespace()))
+    .any(|word| name.clone().is_some_and(|n| word == &source[n]))
+}
+
 /// The test classes among `classes`, as the ids of their definitions and as names: pytest's
 /// `python_classes`, unittest `TestCase` subclasses, and a subclass of one in the same file
-/// or of a name in `base_classes`, however deep the chain.
+/// or of a name in `base_classes`, however deep the chain. The value says whether it surely is
+/// one: a base from an installed package can't be read.
 fn test_classes(
     classes: &[Class],
     pytest: &Names,
-    base_classes: &HashSet<String>,
-) -> (HashSet<usize>, HashSet<String>) {
-    let mut ids = HashSet::new();
-    let mut names: HashSet<String> = base_classes.clone();
+    base_classes: &HashMap<String, bool>,
+) -> (HashMap<usize, bool>, HashMap<String, bool>) {
+    let mut ids = HashMap::new();
+    let mut names = base_classes.clone();
     let own: HashSet<&str> = classes.iter().map(|c| c.name.as_str()).collect();
     for c in classes {
         if c.test_case || (!pytest.unittest_only && pytest.class(&c.name) && !c.constructor()) {
-            ids.insert(c.id);
-            names.insert(c.name.clone());
+            ids.insert(c.id, true);
+            names.insert(c.name.clone(), true);
         }
     }
     loop {
-        let before = names.len();
+        let mut changed = false;
         for c in classes {
             let known = |b: &String| {
                 // `class TestCard(Shared.Cases)`, with `class Cases` inside `class Shared`.
                 let nested = b.split_once('.').filter(|(outer, _)| own.contains(outer));
-                names.contains(b) || nested.is_some_and(|_| names.contains(last(b)))
+                names.get(b).max(nested.and_then(|_| names.get(last(b))))
             };
-            if c.bases.iter().any(known) {
-                ids.insert(c.id);
-                names.insert(c.name.clone());
+            let Some(&sure) = c.bases.iter().filter_map(known).max() else {
+                continue;
+            };
+            if ids.get(&c.id) < Some(&sure) {
+                ids.insert(c.id, sure);
+                let named = names.entry(c.name.clone()).or_default();
+                *named |= sure;
+                changed = true;
             }
         }
-        if names.len() == before {
+        if !changed {
             break;
         }
     }
@@ -687,28 +747,35 @@ impl Module {
         self.classes().iter().any(|c| c.name == name)
     }
 
-    /// Its classes with test methods that no test class of its own inherits, so whether they
-    /// hold tests depends on the files that import them.
+    /// Its classes with test methods, own or inherited here, that no test class of its own surely
+    /// runs, so whether they hold tests depends on the files that import them.
     pub fn loose_classes(&self, pytest: &Names) -> impl Iterator<Item = &String> {
         let classes = self.classes();
-        let (_, mut used) = match pytest.shared_only {
+        let (_, names) = match pytest.shared_only {
             true => Default::default(),
-            false => test_classes(classes, pytest, &HashSet::new()),
+            false => test_classes(classes, pytest, &HashMap::new()),
         };
+        let runs = |c: &&Class| names.get(&c.name) == Some(&true) && !c.off && !c.in_function;
+        let mut used: HashSet<&str> = classes.iter().filter(runs).map(|c| &*c.name).collect();
+        let tests = |c: &&Class| c.methods.iter().any(|m| pytest.function(m));
+        let mut holds: HashSet<&str> = classes.iter().filter(tests).map(|c| &*c.name).collect();
         loop {
-            let before = used.len();
+            let before = used.len() + holds.len();
             for class in classes {
-                if used.contains(&class.name) {
-                    used.extend(class.bases.iter().map(|b| last(b).to_string()));
+                let mut bases = class.bases.iter().map(|b| last(b));
+                if used.contains(&*class.name) {
+                    used.extend(bases.clone());
+                }
+                if bases.any(|b| holds.contains(b)) {
+                    holds.insert(&class.name);
                 }
             }
-            if used.len() == before {
+            if used.len() + holds.len() == before {
                 break;
             }
         }
-        let tests = |c: &&Class| c.methods.iter().any(|m| pytest.function(m));
-        let loose = classes.iter().filter(tests);
-        loose.map(|c| &c.name).filter(move |n| !used.contains(*n))
+        let loose = classes.iter().map(|c| &c.name);
+        loose.filter(move |n| holds.contains(&***n) && !used.contains(&***n))
     }
 
     /// The skips each name it defines holds (`exported_skips`).
@@ -801,9 +868,9 @@ impl Module {
     pub fn test_class_names(
         &self,
         pytest: &Names,
-        base_classes: &HashSet<String>,
-    ) -> HashSet<String> {
-        self.facts().map_or(HashSet::new(), |f| {
+        base_classes: &HashMap<String, bool>,
+    ) -> HashMap<String, bool> {
+        self.facts().map_or(HashMap::new(), |f| {
             test_classes(&f.classes, pytest, base_classes).1
         })
     }
@@ -824,6 +891,23 @@ impl Module {
 
 fn may_skip(source: &str) -> bool {
     SKIP_WORDS.iter().any(|w| !mentions(source, w).is_empty())
+}
+
+/// Whether the module comes with Python: a class with a base from one holds tests only if that is
+/// a `TestCase`.
+pub fn in_standard_library(module: &str) -> bool {
+    const MODULES: &str = " abc argparse array ast asyncio base64 bdb bisect builtins bz2 calendar \
+        cmd code codecs collections concurrent configparser contextlib contextvars copy csv ctypes \
+        dataclasses datetime decimal dis distutils doctest email encodings enum fractions ftplib \
+        functools gettext graphlib gzip hashlib heapq hmac html http imaplib importlib inspect io \
+        ipaddress itertools json logging lzma mailbox math multiprocessing numbers operator optparse \
+        os pathlib pdb pickle pickletools pkgutil platform poplib pprint queue random re sched \
+        selectors shelve shlex shutil signal smtplib socket socketserver sqlite3 ssl statistics \
+        string struct subprocess symtable sys tarfile telnetlib tempfile textwrap threading time \
+        tkinter tokenize tomllib trace traceback tracemalloc turtle types typing unittest urllib \
+        uuid warnings wave weakref wsgiref xml xmlrpc zipfile zipimport zoneinfo ";
+    let top = module.split('.').next().unwrap_or(module);
+    MODULES.split_whitespace().any(|m| m == top)
 }
 
 /// Whether `base` is the name `local`, or one in the module `local`.
@@ -906,9 +990,9 @@ pub fn tests(
     source: &str,
     pytest: &Names,
     imported: &HashMap<String, usize>,
-    base_classes: &HashSet<String>,
+    base_classes: &HashMap<String, bool>,
     imported_hollow: &HashSet<String>,
-    shared: &HashSet<String>,
+    shared: &HashMap<String, Users>,
 ) -> Result<Vec<PyTest>, String> {
     let tree = parse(source)?;
     let root = tree.root_node();
@@ -924,13 +1008,16 @@ pub fn tests(
         }
     }
     let classes = classes(&class_matches(root, source)?, source);
-    let (mut all_classes, mut local_classes) = Default::default();
+    let (mut all_classes, mut local_classes) = (HashMap::new(), HashMap::new());
     if !pytest.shared_only {
         (all_classes, _) = test_classes(&classes, pytest, base_classes);
-        (local_classes, _) = test_classes(&classes, pytest, &HashSet::new());
+        (local_classes, _) = test_classes(&classes, pytest, &HashMap::new());
     }
-    let inherited = classes.iter().filter(|c| shared.contains(&c.name));
-    all_classes.extend(inherited.map(|c| c.id));
+    for class in &classes {
+        if let Some(users) = shared.get(&class.name) {
+            *all_classes.entry(class.id).or_default() |= users.sure;
+        }
+    }
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut hollow = hollow_in(root, source, assertions);
     hollow.extend(imported_hollow.iter().cloned());
@@ -938,7 +1025,7 @@ pub fn tests(
         source,
         test_fns,
         test_classes: all_classes,
-        local_classes,
+        local_classes: local_classes.into_keys().collect(),
         shared,
         assertions,
         skips: SKIPS.as_ref().map_err(|e| e.clone())?,
@@ -950,7 +1037,7 @@ pub fn tests(
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
-    let module_skips = walk(root, "", false, (0, 1, &[]), &ctx, &mut tests);
+    let module_skips = walk(root, "", None, false, (0, 1, &[]), &ctx, &mut tests);
     for test in &mut tests {
         test.module_skips = module_skips;
     }
@@ -1091,7 +1178,8 @@ fn plain_mark(value: Node, ctx: &Ctx) -> bool {
 fn walk(
     scope: Node,
     prefix: &str,
-    shared: bool,
+    shared: Option<&Users>,
+    unsure: bool,
     (inherited, inherited_cases, inherited_sources): (usize, usize, &[CaseSource]),
     ctx: &Ctx,
     tests: &mut Vec<PyTest>,
@@ -1150,7 +1238,7 @@ fn walk(
                         let computed = right.is_some_and(|r| {
                             !matches!(r.kind(), "false" | "none" | "integer" | "string")
                         });
-                        if !computed && !shared {
+                        if !computed && shared.is_none() {
                             return scope_skips;
                         }
                         scope_skips += 1;
@@ -1177,6 +1265,10 @@ fn walk(
                     let mut inner = target.walk();
                     let names: Vec<Node> = if target.kind() == "identifier" {
                         vec![target]
+                    } else if target.kind() == "attribute" {
+                        // `del PayMixin.test_b`
+                        deleted.push((i, text(target)));
+                        target.child_by_field_name("object").into_iter().collect()
                     } else {
                         target.named_children(&mut inner).collect()
                     };
@@ -1211,8 +1303,9 @@ fn walk(
     for (i, def, wrapper, name, conditions) in &defs {
         // A later def, assignment or `del` of the name replaces this one: pytest sees only that.
         let later = |all: &[(usize, String)]| all.iter().any(|(j, n)| j > i && n == name);
-        let shared = def.kind() == "class_definition" && ctx.shared.contains(name);
-        if later(&bindings) || !shared && later(&deleted) {
+        let users = (def.kind() == "class_definition").then_some(name);
+        let users = users.and_then(|name| ctx.shared.get(name));
+        if later(&bindings) || users.is_none() && later(&deleted) {
             continue;
         }
         let def = *def;
@@ -1248,6 +1341,7 @@ fn walk(
                             + imported_uses(b, ctx)
                     }),
                 module_skips: 0,
+                unsure: unsure || shared.is_some_and(|users| users.dropped.contains(name)),
                 idle: ctx
                     .helpers
                     .iter()
@@ -1257,11 +1351,20 @@ fn walk(
                 cases,
                 sources,
             });
-        } else if ctx.test_classes.contains(&def.id())
+        } else if ctx.test_classes.contains_key(&def.id())
             && let Some(body) = def.child_by_field_name("body")
         {
             let prefix = format!("{prefix}{name}::");
-            walk(body, &prefix, shared, (around, cases, &sources), ctx, tests);
+            // `del PayMixin.test_b`
+            let mut users = users.cloned();
+            if let Some(users) = &mut users {
+                let gone = deleted.iter().filter(|(j, _)| j > i);
+                let of_it = gone.filter_map(|(_, n)| n.strip_prefix(name)?.strip_prefix('.'));
+                users.dropped.extend(of_it.map(str::to_string));
+            }
+            let unsure = unsure || !ctx.test_classes[&def.id()];
+            let skips = (around, cases, &sources[..]);
+            walk(body, &prefix, users.as_ref(), unsure, skips, ctx, tests);
         } else if def.kind() == "function_definition"
             && !ctx.local_classes.is_empty()
             && !ctx.test_fns.contains(&def.id())
@@ -1285,9 +1388,11 @@ fn walk(
                     class.child_by_field_name("body"),
                 ) {
                     let around = around + conditions + decorator_marks(statement, ctx);
-                    let shared = ctx.shared.contains(&text(own));
+                    let shared = ctx.shared.get(&text(own));
                     let prefix = format!("{prefix}{name}::{}::", text(own));
-                    walk(body, &prefix, shared, (around, cases, &sources), ctx, tests);
+                    // Nothing here shows that the function is called.
+                    let skips = (around, cases, &sources[..]);
+                    walk(body, &prefix, shared, true, skips, ctx, tests);
                 }
             }
         }

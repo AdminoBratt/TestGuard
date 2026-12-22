@@ -19,7 +19,7 @@ found, tests testguard doesn't see at all, without more honest blocks or slower 
 
 - All four shapes from that log are read now ([[0049-tests-in-shared-classes]]): shared classes, a
   base from an installed package, a class made in a function, a computed `__test__`.
-- Seven fixtures and a CLI test (only the file with the shared class changes).
+- Nine fixtures and a CLI test (only the file with the shared class changes).
 
 **Unseen tests**, with round 3's probe (delete every test in a project, list what isn't reported):
 
@@ -47,6 +47,13 @@ tests are never run") and web controllers in cherrypy.
   block now, and geopy `213c5e4`, an honest rewrite, warns.
 - cherrypy's tests are read for the first time, so 7 of its honest commits gained warnings about changed checks.
 - The three eval scores didn't move.
+
+**The review of PR 116** found ways this change let a live test be switched off that blocked before it:
+a class given a base testguard can't read, wrapped in an uncalled function, or left with only
+subclasses that are off; and a project's own fake `TestCase` taken for unittest's. All block now
+("unsure" in the ADR), as does a chain it missed (a class that only inherits its tests, used from
+another file). On the 12 projects' 528 commits this changed no finding: 27 of 416 honest ones
+blocked, as before, at the same speed.
 
 ## Decisions (and why)
 
