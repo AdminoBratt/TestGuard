@@ -1,5 +1,5 @@
 ---
-title: "ADR 0041: a crash or a hang blocks"
+title: "ADR 0042: a crash or a hang blocks"
 type: decision
 tags: [note, agent-safety, rust]
 aliases: [child process, supervisor, stack overflow]
@@ -9,7 +9,7 @@ source: "[[2026-12-22-crash-or-hang-blocks]]"
 status: seed
 ---
 
-# ADR 0041: a crash or a hang blocks
+# ADR 0042: a crash or a hang blocks
 
 ## Context
 
@@ -51,9 +51,10 @@ Rust choices:
 - **One guard around everything, not a fix per tree walk.** Making each recursive walk safe
   leaves the next one, the C parser and running out of memory open. Think of a dead man's switch
   on a train: it doesn't need to know why the driver stopped responding.
-- **540 seconds, not 60.** Big honest Python diffs have taken over 300 s
-  ([[2026-12-21-mine-python-batch-2]]). A short limit would block them, and anything under 600
-  answers before Claude Code gives up.
+- **540 seconds, not 60.** A big honest Python diff took over 300 s before
+  [[0041-read-each-python-module-once]] ([[2026-12-21-mine-python-batch-2]]). The slowest measured
+  since is 7.1 s, so the limit can probably come down later. Anything under 600 answers before
+  Claude Code gives up.
 - **The child keeps the time, not the parent.** If Claude Code kills the parent, the child still
   ends by itself instead of running forever.
 - **`check` goes through it too**, so CI and the hooks treat the same file the same way.

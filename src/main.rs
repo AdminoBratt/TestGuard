@@ -23,7 +23,7 @@ const TIMED_OUT: i32 = 124;
 const STACK_BYTES: &str = "67108864";
 
 /// Runs testguard in a child process, because a stack overflow can't be caught in the process it
-/// happens in, and Claude Code lets a change through on any exit code but 2 (ADR 0041).
+/// happens in, and Claude Code lets a change through on any exit code but 2 (ADR 0042).
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|a| a == CHILD) {

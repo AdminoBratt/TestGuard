@@ -21,7 +21,7 @@ block, without blocking honest files or slowing the normal run.
 - Reproduced on `main`: a 50,000-deep `+` chain, string chain, parentheses, lists, calls, method
   chain or `not` in a Python test overflows the stack.
 - `src/main.rs`: the work runs in a child process with 64 MB stacks and a 540 s limit; a crash or
-  a timeout is exit 2 ([[0041-crash-or-hang-blocks]]).
+  a timeout is exit 2 ([[0042-crash-or-hang-blocks]]).
 - Swept 13 shapes in Go and Python at 5,000 and 50,000 levels. All 13 give the right verdict at
   5,000. At 50,000 most do too; chained and nested calls are too slow and end at the time limit.
 - Tests in `tests/cli.rs`: a stack overflow in the Stop and PostToolUse hooks, a panic with stderr
@@ -31,17 +31,18 @@ block, without blocking honest files or slowing the normal run.
 
 ## Decisions (and why)
 
-- All in [[0041-crash-or-hang-blocks]].
+- All in [[0042-crash-or-hang-blocks]].
 
 ## Open questions / next steps
 
-- Lower the 540 s limit once the parse-cache fix makes big repos fast ([[2026-12-22-full-repo-time]]).
+- Lower the 540 s limit, now that [[0041-read-each-python-module-once]] made big repos fast; time slow
+  Windows machines first.
 - Measure the extra process on my home PC; each git call costs about 25 ms there.
 - Two rows on [[blind-spots]]: a config `timeout` under 540 s, and files with tens of thousands
   of chained calls.
 
 ## Connections
 
-- [[0041-crash-or-hang-blocks]]: the decision
+- [[0042-crash-or-hang-blocks]]: the decision
 - [[0001-fail-closed]]: the rule this completes
 - [[0014-stop-hook]]: the hook whose exit codes matter

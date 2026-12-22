@@ -3,6 +3,7 @@
 //! `check` and the modules it calls are pure (ADR 0004); `diff` and `main.rs` do the I/O.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub mod approvals;
@@ -110,23 +111,21 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     };
     let mut before = tests_in(&before, &modules(|f| f.before.as_ref()));
     let mut after = tests_in(&after, &modules(|f| f.after.as_ref()));
-    let mut sources = Vec::new();
-    for f in files.iter().filter(|f| f.path.ends_with(".py")) {
-        let pytest = match python_names(&f.path, files) {
-            Ok(pytest) if pytest.is_test_file(&f.path) => pytest,
-            Ok(_) => {
-                sources.push(f);
-                continue;
-            }
-            Err(finding) => {
-                findings.push(finding);
-                continue;
-            }
-        };
-        match (
-            python_tests(f, &f.before, "base", &pytest, files, |f| &f.before),
-            python_tests(f, &f.after, "changed", &pytest, files, |f| &f.after),
-        ) {
+    let old_modules = python_modules(files, |f| f.before.as_deref());
+    let new_modules = python_modules(files, |f| f.after.as_deref());
+    let python_files: Vec<&ChangedFile> =
+        files.iter().filter(|f| f.path.ends_with(".py")).collect();
+    let sources: Vec<&ChangedFile> = python_files
+        .iter()
+        .filter(|f| f.before != f.after)
+        .filter(|f| python_names(&f.path, files).is_ok_and(|n| !n.is_test_file(&f.path)))
+        .copied()
+        .collect();
+    let python = on_every_core(&python_files, |f| {
+        python_versions(f, files, &old_modules, &new_modules)
+    });
+    for (old, new) in python {
+        match (old, new) {
             (Ok(old), Ok(new)) => {
                 before.extend(old);
                 after.extend(new);
@@ -135,11 +134,12 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
         }
     }
     findings.extend(rules::deleted_tests(&before, &after));
-    findings.extend(rules::dropped_assertions(&before, &after));
-    findings.extend(rules::changed_checks(&before, &after));
-    findings.extend(rules::added_skips(&before, &after));
-    findings.extend(rules::added_quiet_returns(&before, &after));
-    findings.extend(rules::fewer_cases(&before, &after));
+    let survivors = rules::survivors(&before, &after);
+    findings.extend(rules::dropped_assertions(&survivors));
+    findings.extend(rules::changed_checks(&survivors));
+    findings.extend(rules::added_skips(&survivors));
+    findings.extend(rules::added_quiet_returns(&survivors));
+    findings.extend(rules::fewer_cases(&survivors));
     findings.extend(rules::test_main_never_runs(&before, &after));
     findings.extend(source::cheats(&sources));
     // The rules above saw every file, so a helper in an ignored folder still counts for the
@@ -228,14 +228,27 @@ pub fn python_module_paths(path: &str, module: &str) -> Vec<String> {
 /// is two. It also ends an import cycle.
 pub const BASE_HOPS: usize = 5;
 
-/// The names `path` imports that are test classes in their module (`side`'s version), through
-/// a chain of such imports up to `hops` modules long (`python::base_imports`).
+/// One side's Python files by path, read (`python::module`).
+type Modules<'a> = HashMap<&'a str, Arc<python::Module>>;
+
+fn python_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>) -> Modules<'_> {
+    let modules: Modules = files
+        .iter()
+        .filter(|f| f.path.ends_with(".py"))
+        .filter_map(|f| Some((f.path.as_str(), python::module(side(f)?))))
+        .collect();
+    python::parse_all(modules.values().filter(|m| m.may_weaken()));
+    modules
+}
+
+/// The names `path` imports that are test classes in their module, through a chain of such
+/// imports up to `hops` modules long (`Module::base_imports`). `seen` keeps the test classes
+/// found in each module, with the hops left there, since many chains meet in the same modules.
 fn imported_test_classes(
     path: &str,
-    source: &str,
     pytest: &python::Names,
-    files: &[ChangedFile],
-    side: fn(&ChangedFile) -> &Option<String>,
+    modules: &Modules,
+    seen: &mut HashMap<(String, usize), HashSet<String>>,
     hops: usize,
 ) -> HashSet<String> {
     let mut out = HashSet::new();
@@ -245,27 +258,95 @@ fn imported_test_classes(
     // `*` only from the test file itself: a package's `__init__.py` star-imports half the
     // package, and reading all of it on every hop made a check on Django 4.5 times slower.
     let star = hops == BASE_HOPS;
-    for import in python::base_imports(source, star).unwrap_or_default() {
+    for import in modules[path].base_imports(star) {
         for module in python_module_paths(path, &import.module) {
-            let Some(text) = files
-                .iter()
-                .find(|m| m.path == module)
-                .and_then(|m| side(m).as_deref())
-            else {
+            let Some(found) = modules.get(module.as_str()) else {
                 continue;
             };
-            let bases = imported_test_classes(&module, text, pytest, files, side, hops - 1);
-            // A module that won't parse fails the test run on import anyway.
-            for name in python::test_class_names(text, pytest, &bases).unwrap_or_default() {
-                if import.name == "*" {
-                    out.insert(name);
-                } else if import.name == name {
-                    out.insert(import.local.clone());
-                }
+            let key = (module, hops - 1);
+            if !seen.contains_key(&key) {
+                let bases = imported_test_classes(&key.0, pytest, modules, seen, hops - 1);
+                seen.insert(key.clone(), found.test_class_names(pytest, &bases));
+            }
+            let names = &seen[&key];
+            if import.name == "*" {
+                out.extend(names.iter().cloned());
+            } else if names.contains(&import.name) {
+                out.insert(import.local.clone());
             }
         }
     }
     out
+}
+
+type PythonTests = Result<Vec<rules::Test>, Finding>;
+
+/// Both versions of a Python file's tests; none if it isn't a test file.
+fn python_versions(
+    f: &ChangedFile,
+    files: &[ChangedFile],
+    old_modules: &Modules,
+    new_modules: &Modules,
+) -> (PythonTests, PythonTests) {
+    let pytest = match python_names(&f.path, files) {
+        Ok(pytest) if pytest.is_test_file(&f.path) => pytest,
+        Ok(_) => return (Ok(Vec::new()), Ok(Vec::new())),
+        Err(finding) => return (Err(finding), Ok(Vec::new())),
+    };
+    let old = Imported::new(&f.path, &pytest, old_modules);
+    let new = Imported::new(&f.path, &pytest, new_modules);
+    // Same text, same imports: the same tests on both sides, so nothing to compare. Most test
+    // files read are like this, there only because a changed one imports from them.
+    let parsed = |m: &Modules| m.get(f.path.as_str()).is_some_and(|m| m.parses());
+    if f.before == f.after && old == new && parsed(new_modules) {
+        return (Ok(Vec::new()), Ok(Vec::new()));
+    }
+    (
+        python_tests(f, &f.before, "base", &pytest, &old),
+        python_tests(f, &f.after, "changed", &pytest, &new),
+    )
+}
+
+/// What one version of a test file gets from the modules it imports.
+#[derive(Default, PartialEq)]
+struct Imported {
+    /// The skips each imported name holds in the same version of its module.
+    skips: HashMap<String, usize>,
+    /// The imported names that are hollow assertion functions there.
+    hollow: HashSet<String>,
+    /// The imported names that are test classes there.
+    base_classes: HashSet<String>,
+}
+
+impl Imported {
+    fn new(path: &str, pytest: &python::Names, modules: &Modules) -> Imported {
+        let mut found = Imported::default();
+        // The file isn't there in this version.
+        let Some(file) = modules.get(path) else {
+            return found;
+        };
+        found.base_classes =
+            imported_test_classes(path, pytest, modules, &mut HashMap::new(), BASE_HOPS);
+        for import in file.imports() {
+            let local = |name: &String| match import.name.as_str() {
+                "*" => Some(name.clone()),
+                _ => (import.name == *name).then(|| import.local.clone()),
+            };
+            for path in python_module_paths(path, &import.module) {
+                let Some(module) = modules.get(path.as_str()) else {
+                    continue;
+                };
+                for (name, skips) in module.skips() {
+                    if let Some(local) = local(name) {
+                        let entry = found.skips.entry(local).or_insert(0);
+                        *entry = (*skips).max(*entry);
+                    }
+                }
+                found.hollow.extend(module.hollow().filter_map(local));
+            }
+        }
+        found
+    }
 }
 
 /// One version of a Python test file's tests. Each is named by its pytest node id with the
@@ -276,62 +357,27 @@ fn python_tests(
     source: &Option<String>,
     version: &str,
     pytest: &python::Names,
-    files: &[ChangedFile],
-    side: fn(&ChangedFile) -> &Option<String>,
-) -> Result<Vec<rules::Test>, Finding> {
+    imported: &Imported,
+) -> PythonTests {
     let Some(source) = source else {
         return Ok(Vec::new());
     };
     let file = f.path.rsplit('/').next().unwrap_or(&f.path);
-    // The skips each imported name holds in the same version of its module, and the imported
-    // names that are hollow assertion functions there. A file that won't
-    // parse has no imports here; `python::tests` reports it.
-    let mut imported = HashMap::new();
-    let mut imported_hollow = HashSet::new();
-    let base_classes = imported_test_classes(&f.path, source, pytest, files, side, BASE_HOPS);
-    for import in python::imports(source).unwrap_or_default() {
-        for path in python_module_paths(&f.path, &import.module) {
-            let Some(text) = files
-                .iter()
-                .find(|m| m.path == path)
-                .and_then(|m| side(m).as_deref())
-            else {
-                continue;
-            };
-            // A module that won't parse fails the test run on import anyway.
-            for (name, skips) in python::exported_skips(text).unwrap_or_default() {
-                if import.name == "*" || import.name == name {
-                    let local = if import.name == "*" {
-                        name
-                    } else {
-                        import.local.clone()
-                    };
-                    let entry = imported.entry(local).or_insert(0);
-                    *entry = skips.max(*entry);
-                }
-            }
-            for name in python::hollow_assertions(text).unwrap_or_default() {
-                if import.name == "*" || import.name == name {
-                    imported_hollow.insert(if import.name == "*" {
-                        name
-                    } else {
-                        import.local.clone()
-                    });
-                }
-            }
-        }
-    }
-    let tests =
-        python::tests(source, pytest, &imported, &base_classes, &imported_hollow).map_err(|e| {
-            Finding {
-                warn: false,
-                path: f.path.clone(),
-                message: format!(
-                    "the {version} version can't be parsed ({e}), so testguard can't tell \
+    let tests = python::tests(
+        source,
+        pytest,
+        &imported.skips,
+        &imported.base_classes,
+        &imported.hollow,
+    )
+    .map_err(|e| Finding {
+        warn: false,
+        path: f.path.clone(),
+        message: format!(
+            "the {version} version can't be parsed ({e}), so testguard can't tell \
              which tests changed and blocks. Fix the syntax so the file parses."
-                ),
-            }
-        })?;
+        ),
+    })?;
     Ok(tests
         .into_iter()
         .map(|t| rules::Test {
@@ -362,6 +408,38 @@ fn python_tests(
         .collect())
 }
 
+/// `work` done on every job, in order. Each job goes to whichever core is free, so the longest
+/// ones are best put first.
+fn on_every_core<T: Sync, R: Send>(jobs: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut done: Vec<(usize, R)> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..cores.min(jobs.len()))
+            .map(|_| {
+                // Deeply nested code is walked recursively, and a thread's default 2 MB stack
+                // is a quarter of what Linux gives the main thread.
+                std::thread::Builder::new()
+                    .stack_size(64 << 20)
+                    .spawn_scoped(s, || {
+                        let mut out = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(job) = jobs.get(i) else { return out };
+                            out.push((i, work(job)));
+                        }
+                    })
+                    .expect("could not start a parser thread")
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("a parser thread panicked"))
+            .collect()
+    });
+    done.sort_by_key(|&(i, _)| i);
+    done.into_iter().map(|(_, result)| result).collect()
+}
+
 /// Both versions of every file, parsed, in input order. Parsing is most of a run and files
 /// don't depend on each other, so each version is a job for whichever core is free, biggest
 /// first, and a file that didn't change is parsed once (most context files, ADR 0019).
@@ -382,30 +460,15 @@ fn parse_all(files: &[&ChangedFile]) -> Vec<(ParseResult, ParseResult)> {
     }
     jobs.sort_by_key(|&(i, after)| std::cmp::Reverse(version(i, after).0.map_or(0, str::len)));
 
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let mut done: Vec<(usize, bool, ParseResult)> = std::thread::scope(|s| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| {
-                s.spawn(|| {
-                    let mut out = Vec::new();
-                    while let Some(&(i, after)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let (text, name) = version(i, after);
-                        out.push((i, after, parse_version(&files[i].path, text, name)));
-                    }
-                    out
-                })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .flat_map(|w| w.join().expect("a parser thread panicked"))
-            .collect()
+    let parsed = on_every_core(&jobs, |&(i, after)| {
+        let (text, name) = version(i, after);
+        parse_version(&files[i].path, text, name)
     });
+    let mut done: Vec<((usize, bool), ParseResult)> = jobs.into_iter().zip(parsed).collect();
 
     // Back in input order, base before changed; an unchanged file's base stands for both.
-    done.sort_by_key(|&(i, after, _)| (i, after));
-    let mut done = done.into_iter().map(|(_, _, parsed)| parsed);
+    done.sort_by_key(|&(job, _)| job);
+    let mut done = done.into_iter().map(|(_, parsed)| parsed);
     let mut pairs = Vec::new();
     for (i, f) in files.iter().enumerate() {
         let old = done.next().expect("a base job per file");
