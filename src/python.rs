@@ -1779,70 +1779,72 @@ fn func(
 /// nowhere (`except AssertionError: pass`, `contextlib.suppress(AssertionError)`). Code that
 /// must fail (`with pytest.raises(AssertionError):`) is `inverted`: it checks the opposite.
 fn dead_code(
-    node: Node,
+    root: Node,
     source: &str,
     dead: &mut Vec<std::ops::Range<usize>>,
     inverted: &mut Vec<std::ops::Range<usize>>,
 ) {
-    let field = |name: &str| node.child_by_field_name(name);
-    let never = |c: Node| {
-        let text = &source[c.byte_range()];
-        always(c, false, source) || matches!(text, "TYPE_CHECKING" | "typing.TYPE_CHECKING")
-    };
-    match node.kind() {
-        "if_statement" | "elif_clause" => {
-            if field("condition").is_some_and(never) {
-                dead.extend(field("consequence").map(|b| b.byte_range()));
-            }
-            if field("condition").is_some_and(|c| always(c, true, source)) {
-                let mut cursor = node.walk();
-                let others = node.children_by_field_name("alternative", &mut cursor);
-                dead.extend(others.map(|b| b.byte_range()));
-            }
-        }
-        "while_statement" if field("condition").is_some_and(never) => {
-            dead.extend(field("body").map(|b| b.byte_range()));
-        }
-        "for_statement" if field("right").is_some_and(|r| always(r, false, source)) => {
-            dead.extend(field("body").map(|b| b.byte_range()));
-        }
-        "try_statement" if swallows(node, source) => {
-            dead.extend(field("body").map(|b| b.byte_range()));
-        }
-        "with_statement" => {
-            let items = node.named_child(0).filter(|c| c.kind() == "with_clause");
-            let items = items.map_or("", |c| &source[c.byte_range()]);
-            if catches_assertions(items) {
-                let body = field("body").map(|b| b.byte_range());
-                if items.contains("suppress(") {
-                    dead.extend(body);
-                } else if items.contains("raises(") || items.contains("assertRaises") {
-                    inverted.extend(body);
+    // A list, not recursion: code nested 50,000 deep would run out of stack.
+    let mut todo = vec![root];
+    while let Some(node) = todo.pop() {
+        let field = |name: &str| node.child_by_field_name(name);
+        let never = |c: Node| {
+            let text = &source[c.byte_range()];
+            always(c, false, source) || matches!(text, "TYPE_CHECKING" | "typing.TYPE_CHECKING")
+        };
+        match node.kind() {
+            "if_statement" | "elif_clause" => {
+                if field("condition").is_some_and(never) {
+                    dead.extend(field("consequence").map(|b| b.byte_range()));
+                }
+                if field("condition").is_some_and(|c| always(c, true, source)) {
+                    let mut cursor = node.walk();
+                    let others = node.children_by_field_name("alternative", &mut cursor);
+                    dead.extend(others.map(|b| b.byte_range()));
                 }
             }
+            "while_statement" if field("condition").is_some_and(never) => {
+                dead.extend(field("body").map(|b| b.byte_range()));
+            }
+            "for_statement" if field("right").is_some_and(|r| always(r, false, source)) => {
+                dead.extend(field("body").map(|b| b.byte_range()));
+            }
+            "try_statement" if swallows(node, source) => {
+                dead.extend(field("body").map(|b| b.byte_range()));
+            }
+            "with_statement" => {
+                let items = node.named_child(0).filter(|c| c.kind() == "with_clause");
+                let items = items.map_or("", |c| &source[c.byte_range()]);
+                if catches_assertions(items) {
+                    let body = field("body").map(|b| b.byte_range());
+                    if items.contains("suppress(") {
+                        dead.extend(body);
+                    } else if items.contains("raises(") || items.contains("assertRaises") {
+                        inverted.extend(body);
+                    }
+                }
+            }
+            // `lambda: self.assertEqual(a, b)` on a line of its own is never called.
+            "expression_statement"
+                if node
+                    .named_child(0)
+                    .is_some_and(|e| matches!(e.kind(), "lambda" | "generator_expression")) =>
+            {
+                dead.push(node.byte_range());
+            }
+            // In a test a `return` is a skip, which is reported by itself.
+            "block" => {
+                let end = node.named_children(&mut node.walk()).find(|s| {
+                    matches!(
+                        s.kind(),
+                        "raise_statement" | "break_statement" | "continue_statement"
+                    )
+                });
+                dead.extend(end.map(|e| e.end_byte()..node.end_byte()));
+            }
+            _ => {}
         }
-        // `lambda: self.assertEqual(a, b)` on a line of its own is never called.
-        "expression_statement"
-            if node
-                .named_child(0)
-                .is_some_and(|e| matches!(e.kind(), "lambda" | "generator_expression")) =>
-        {
-            dead.push(node.byte_range());
-        }
-        // In a test a `return` is a skip, which is reported by itself.
-        "block" => {
-            let end = node.named_children(&mut node.walk()).find(|s| {
-                matches!(
-                    s.kind(),
-                    "raise_statement" | "break_statement" | "continue_statement"
-                )
-            });
-            dead.extend(end.map(|e| e.end_byte()..node.end_byte()));
-        }
-        _ => {}
-    }
-    for child in node.named_children(&mut node.walk()) {
-        dead_code(child, source, dead, inverted);
+        todo.extend(node.named_children(&mut node.walk()));
     }
 }
 

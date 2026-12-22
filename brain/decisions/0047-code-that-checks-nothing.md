@@ -64,8 +64,8 @@ are protected and read for test names. `tox.toml`, `.coveragerc.toml` and `poe_t
   [[2026-12-22-mine-honest-round-2]] (scikit-image `0bb4967`) and removes a false block: a new mark used by
   one test used to block every test in the file.
 - `sys.exit()` in an imported module doesn't count, because scripts honestly end that way.
-- In Rust, `dead_code` is one recursive function with a `match` on the kind of node, like a
-  `switch` in Go. It fills two lists of byte ranges (`Vec<Range<usize>>`, start and end positions
+- In Rust, `dead_code` is one loop over a list of nodes with a `match` on their kind, like a
+  `switch` in Go. A loop, because recursion ran out of stack on code nested 50,000 deep. It fills two lists of byte ranges (`Vec<Range<usize>>`, start and end positions
   in the text), and a check is dropped if it starts inside one. That replaced a tree-sitter query,
   which could only see `if False`, `if None` and `if 0`.
 
