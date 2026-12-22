@@ -1113,35 +1113,43 @@ pub fn mentioned_modules(source: &str) -> HashSet<String> {
 
 /// The imports of a module, at module level (through `if`, `try` and `with`).
 fn imports(root: Node, source: &str) -> Vec<Import> {
-    let text = |n: Option<Node>| n.map_or(String::new(), |n| source[n.byte_range()].to_string());
     let mut statements = Vec::new();
     flatten(root, source, 0, &mut statements);
-    let mut out = Vec::new();
-    for (statement, _) in statements {
-        let plain = statement.kind() == "import_statement";
-        if !plain && statement.kind() != "import_from_statement" {
-            continue;
-        }
-        let module = text(statement.child_by_field_name("module_name"));
-        let mut cursor = statement.walk();
-        let mut names: Vec<(String, String)> = statement
-            .children_by_field_name("name", &mut cursor)
-            .map(|n| match n.kind() {
-                "aliased_import" => (
-                    text(n.child_by_field_name("name")),
-                    text(n.child_by_field_name("alias")),
-                ),
-                _ => (text(Some(n)), text(Some(n))),
-            })
-            .collect();
-        let mut children = statement.walk();
-        if statement
-            .named_children(&mut children)
-            .any(|c| c.kind() == "wildcard_import")
-        {
-            names.push(("*".to_string(), "*".to_string()));
-        }
-        out.extend(names.into_iter().map(|(name, local)| match plain {
+    statements
+        .into_iter()
+        .flat_map(|(statement, _)| imported(statement, source))
+        .collect()
+}
+
+/// What one statement imports; nothing if it isn't an import.
+fn imported(statement: Node, source: &str) -> Vec<Import> {
+    let text = |n: Option<Node>| n.map_or(String::new(), |n| source[n.byte_range()].to_string());
+    let plain = statement.kind() == "import_statement";
+    if !plain && statement.kind() != "import_from_statement" {
+        return Vec::new();
+    }
+    let module = text(statement.child_by_field_name("module_name"));
+    let mut cursor = statement.walk();
+    let mut names: Vec<(String, String)> = statement
+        .children_by_field_name("name", &mut cursor)
+        .map(|n| match n.kind() {
+            "aliased_import" => (
+                text(n.child_by_field_name("name")),
+                text(n.child_by_field_name("alias")),
+            ),
+            _ => (text(Some(n)), text(Some(n))),
+        })
+        .collect();
+    let mut children = statement.walk();
+    if statement
+        .named_children(&mut children)
+        .any(|c| c.kind() == "wildcard_import")
+    {
+        names.push(("*".to_string(), "*".to_string()));
+    }
+    names
+        .into_iter()
+        .map(|(name, local)| match plain {
             true => Import {
                 module: name,
                 name: String::new(),
@@ -1152,9 +1160,8 @@ fn imports(root: Node, source: &str) -> Vec<Import> {
                 name,
                 local,
             },
-        }));
-    }
-    out
+        })
+        .collect()
 }
 
 /// The names a module defines at module level that hold a skip, with how many: a function
@@ -1327,6 +1334,8 @@ pub struct Func {
     pub checks: Vec<String>,
     /// Every call by a plain or dotted name.
     pub calls: Vec<Call>,
+    /// A lambda that calls nothing (`check = lambda x: None`), so it can't fail.
+    pub noop: bool,
 }
 
 pub struct Call {
@@ -1373,10 +1382,7 @@ fn func(
             .filter_map(|m| m.get("dead").map(|d| d.byte_range())),
     );
     if helper {
-        let mut cursor = body.walk();
-        let end = body
-            .named_children(&mut cursor)
-            .find(|n| n.kind() == "return_statement");
+        let end = always_returns(body, source);
         dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
     }
     let live = |n: &Node| !dead.iter().any(|d| d.contains(&n.start_byte()));
@@ -1424,7 +1430,28 @@ fn func(
     Func {
         checks: counted.iter().map(|a| check_text(*a, source)).collect(),
         calls,
+        noop: false,
     }
+}
+
+/// The statement of a block that always leaves the function: a `return`, or an `if True:` with
+/// one in it.
+fn always_returns<'t>(block: Node<'t>, source: &str) -> Option<Node<'t>> {
+    let mut cursor = block.walk();
+    block.named_children(&mut cursor).find(|n| match n.kind() {
+        "return_statement" => true,
+        "if_statement" => {
+            let always = n
+                .child_by_field_name("condition")
+                .is_some_and(|c| match c.kind() {
+                    "integer" => &source[c.byte_range()] != "0",
+                    kind => kind == "true",
+                });
+            let body = n.child_by_field_name("consequence");
+            always && body.is_some_and(|b| always_returns(b, source).is_some())
+        }
+        _ => false,
+    })
 }
 
 /// What a call into a Python file can reach.
@@ -1446,7 +1473,46 @@ fn code(source: &str) -> Result<Code, String> {
     while let Some((scope, prefix)) = scopes.pop() {
         let mut statements = Vec::new();
         flatten(scope, source, 0, &mut statements);
-        for (statement, _) in statements {
+        for (statement, conditions) in statements {
+            // A name given a new value after its `def` is no longer that function.
+            if conditions == 0 {
+                for import in imported(statement, source) {
+                    out.functions.remove(&format!("{prefix}{}", import.local));
+                }
+            }
+            if conditions == 0
+                && let Some((name, value)) = assigned(statement, source)
+            {
+                let id = format!("{prefix}{name}");
+                match value.kind() {
+                    "lambda" => {
+                        if let Some(body) = value.child_by_field_name("body") {
+                            let mut f =
+                                func(body, source, assertions, skips, &HashSet::new(), true);
+                            f.noop = !has_call(body);
+                            out.functions.insert(id, f);
+                        }
+                    }
+                    "identifier" | "attribute" if source[value.byte_range()] != *name => {
+                        let call = Call {
+                            callee: source[value.byte_range()].to_string(),
+                            check: None,
+                            checking: true,
+                        };
+                        let calls = vec![call];
+                        let f = Func {
+                            calls,
+                            ..Default::default()
+                        };
+                        out.functions.insert(id, f);
+                    }
+                    // `check = retry(check)` still runs it.
+                    _ if mentions(&source[value.byte_range()], name).is_empty() => {
+                        out.functions.remove(&id);
+                    }
+                    _ => {}
+                }
+            }
             let def = match statement.kind() {
                 "decorated_definition" => statement.child_by_field_name("definition"),
                 _ => Some(statement),
@@ -1478,6 +1544,18 @@ fn code(source: &str) -> Result<Code, String> {
         }
     }
     Ok(out)
+}
+
+/// The name and value of a plain `name = value` statement.
+fn assigned<'t, 's>(statement: Node<'t>, source: &'s str) -> Option<(&'s str, Node<'t>)> {
+    let assignment = statement
+        .named_child(0)
+        .filter(|a| statement.kind() == "expression_statement" && a.kind() == "assignment")?;
+    let name = assignment
+        .child_by_field_name("left")
+        .filter(|l| l.kind() == "identifier")?;
+    let value = assignment.child_by_field_name("right")?;
+    Some((&source[name.byte_range()], value))
 }
 
 /// A file whose functions can hold a test's checks: a test file by its usual names, a

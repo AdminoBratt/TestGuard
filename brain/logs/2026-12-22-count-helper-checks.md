@@ -89,6 +89,22 @@ didn't change, in 0.8 s; main says nothing, in 0.13 s.
 Raw rows and scripts: the project's data folder,
 `testguard/mining/helper-checks-releases-2026-12-22/`.
 
+**After the review of PR 103.** The reviewer's hand-made cases found one false block and two
+silent cheats, all from helpers behind another module: a helper moved to a new module and passed
+on by the old one blocked, gutting one behind such a module was missed, and so was deleting a
+helper and putting a no-op in its place. All three are fixed, each with a fixture
+(`python-helper-reexport-honest`, `python-helper-reexport-gutted`, `python-helper-replaced`) that
+also runs through git with the tests unchanged. Findings on tests stayed the same on 229 release
+pairs, so real releases don't show these shapes; hand-made cases do. Gutting Django's
+`check_html` now blocks 145 tests instead of 112: the rest inherit it through another test file.
+The search for callers was cubic (3,000 chained helpers took 26 s for the reviewer) and is now
+about 1 s.
+
+Following helpers across modules costs more time. Against main (before PRs 105 and 106), best of 3:
+a one-file edit goes from 0.28 to 0.34 s (click), 0.43 to 0.52 s (sympy) and 0.38 to 0.57 s
+(django); a whole release from 0.72 to 1.20 s (click), 0.41 to 0.54 s (flask), 2.4 to 3.2 s
+(django) and 12.3 to 21.5 s (sympy). The table above is from before the review.
+
 ## Decisions (and why)
 
 - **Guards warn.** `assert data is not None` in a loader isn't what the test checks (scrapy

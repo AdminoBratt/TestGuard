@@ -403,6 +403,9 @@ fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -
     out
 }
 
+/// A function's file and its id there (`python::Code::functions`).
+type Found = (String, String);
+
 /// What a test checks, counting the functions it calls.
 #[derive(Default)]
 struct HelperChecks {
@@ -483,7 +486,8 @@ impl<'a> Helpers<'a> {
             let checks = self.expand(&found.0, helper, class, checking, seen, out);
             out.helpers.push((call.callee.clone(), helper.checks.len()));
             // `def assert_ok(x): pass`, with no override that checks anything either.
-            let checks_nothing = checks.is_empty() && module.hollow().any(|h| *h == name);
+            let hollow = helper.noop || module.hollow().any(|h| *h == name);
+            let checks_nothing = checks.is_empty() && hollow;
             if let Some(i) = call.check.filter(|_| checks_nothing || !checks.is_empty()) {
                 own[i] = None;
             }
@@ -502,65 +506,91 @@ impl<'a> Helpers<'a> {
     /// The file and id of the function `callee` names in `path`: a method of the test's own
     /// class or one it extends (`self.check`), a function of the module, an imported one, or a
     /// fixture in a conftest.py. By import and scope, never by name alone.
-    fn resolve(&self, path: &str, callee: &str, class: (&str, &str)) -> Option<(String, String)> {
+    fn resolve(&self, path: &str, callee: &str, class: (&str, &str)) -> Option<Found> {
+        // Each lookup asks a module for a name once, so an import cycle ends.
+        let seen = &mut HashSet::new();
         match callee.rsplit_once('.') {
-            Some(("self" | "cls", name)) => self.method(class.0, class.1, name, BASE_HOPS),
+            Some(("self" | "cls", name)) => self.method(class.0, class.1, name, seen),
             Some((object, name)) => {
                 let (module, _) = self.module(path)?;
                 let imported = module.imports().iter().rfind(|i| i.local == object)?;
-                self.function(path, &imported.as_module(), name)
+                self.function(path, &imported.as_module(), name, seen)
             }
-            None => {
-                let (module, code) = self.module(path)?;
-                if code.functions.contains_key(callee) {
-                    return Some((path.to_string(), callee.to_string()));
-                }
-                module
-                    .imports()
-                    .iter()
-                    .rev()
-                    .filter(|i| i.local == callee || i.name == "*")
-                    .find_map(|i| {
-                        let name = if i.name == "*" { callee } else { &i.name };
-                        self.function(path, &i.module, name)
-                    })
-                    .or_else(|| {
-                        conftests(path).into_iter().rev().find_map(|p| {
-                            let found = self.module(&p)?.1.functions.contains_key(callee);
-                            found.then(|| (p, callee.to_string()))
-                        })
-                    })
-            }
+            None => self.named(path, callee, seen).or_else(|| {
+                let mut conftests = conftests(path).into_iter().rev();
+                conftests.find_map(|p| self.named(&p, callee, seen))
+            }),
         }
     }
 
     /// The function `name` of the module `path` imports as `module`.
-    fn function(&self, path: &str, module: &str, name: &str) -> Option<(String, String)> {
-        python_module_paths(path, module).into_iter().find_map(|p| {
-            let found = self.module(&p)?.1.functions.contains_key(name);
-            found.then(|| (p, name.to_string()))
-        })
+    fn function(
+        &self,
+        path: &str,
+        module: &str,
+        name: &str,
+        seen: &mut HashSet<Found>,
+    ) -> Option<Found> {
+        let mut paths = python_module_paths(path, module).into_iter();
+        paths.find_map(|p| self.named(&p, name, seen))
+    }
+
+    /// The function `name` is in `path`: its own, or one it imports, through any modules that
+    /// only pass it on (a package's `__init__.py`).
+    fn named(&self, path: &str, name: &str, seen: &mut HashSet<Found>) -> Option<Found> {
+        let (module, code) = self.module(path)?;
+        let found = (path.to_string(), name.to_string());
+        if code.functions.contains_key(name) {
+            return Some(found);
+        }
+        if !seen.insert(found) {
+            return None;
+        }
+        passed_on(module, name).find_map(|(from, name)| self.function(path, from, name, seen))
     }
 
     /// The method `name` of `class` in `path`, or of the first base class that has it.
-    fn method(&self, path: &str, class: &str, name: &str, hops: usize) -> Option<(String, String)> {
+    fn method(
+        &self,
+        path: &str,
+        class: &str,
+        name: &str,
+        seen: &mut HashSet<Found>,
+    ) -> Option<Found> {
         let (module, code) = self.module(path)?;
         let id = format!("{class}::{name}");
         if code.functions.contains_key(&id) {
             return Some((path.to_string(), id));
         }
-        // Also ends a loop of classes that extend each other.
-        let hops = hops.checked_sub(1)?;
-        code.classes.get(class)?.iter().find_map(|base| {
+        if !seen.insert((path.to_string(), id)) {
+            return None;
+        }
+        // Its bases, or the class itself where this module only passes it on.
+        let itself = [class.to_string()];
+        let bases = code.classes.get(class).map_or(&itself[..], |b| b);
+        bases.iter().find_map(|base| {
             if code.classes.contains_key(base) {
-                return self.method(path, base, name, hops);
+                return self.method(path, base, name, seen);
             }
-            let imported = module.imports().iter().rfind(|i| &i.local == base)?;
-            python_module_paths(path, &imported.module)
-                .iter()
-                .find_map(|p| self.method(p, &imported.name, name, hops))
+            passed_on(module, base).find_map(|(from, base)| {
+                let paths = python_module_paths(path, from);
+                paths.iter().find_map(|p| self.method(p, base, name, seen))
+            })
         })
     }
+}
+
+/// The modules `name` can come from in `module`, with its name there, the last import first.
+fn passed_on<'a>(
+    module: &'a python::Module,
+    name: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let imports = module.imports().iter().rev();
+    imports.filter_map(move |i| match i.name.as_str() {
+        "" => None,
+        "*" => Some((i.module.as_str(), name)),
+        theirs => (i.local == name).then_some((i.module.as_str(), theirs)),
+    })
 }
 
 /// The conftest.py files whose fixtures `path` can use, the nearest last.
