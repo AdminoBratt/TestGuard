@@ -229,7 +229,7 @@ fn whole(node: Node) -> Bound {
 }
 
 /// Every node in `node`, in source order, but not in the functions and classes inside it.
-fn own_code(node: Node) -> Vec<Node> {
+pub(crate) fn own_code(node: Node) -> Vec<Node> {
     let mut out = Vec::new();
     let mut stack = vec![node];
     while let Some(n) = stack.pop() {

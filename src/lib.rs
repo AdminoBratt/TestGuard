@@ -160,6 +160,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::dropped_assertions(&survivors));
     findings.extend(rules::changed_checks(&survivors));
     findings.extend(rules::changed_expected_values(&survivors));
+    findings.extend(rules::lost_calls(&survivors));
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
@@ -744,6 +745,8 @@ struct HelperChecks {
     direct: usize,
     /// The functions it calls, as called, with how many each holds.
     helpers: Vec<(String, usize)>,
+    /// The calls that end up in code testguard doesn't follow and can fail the test, as written.
+    calls: Vec<String>,
 }
 
 /// The functions Python tests call for their checks, in one version of the files.
@@ -792,13 +795,14 @@ impl<'a> Helpers<'a> {
         // The calls made for their checks first, so a function called both ways counts as those.
         let (first, rest): (Vec<_>, Vec<_>) = func.calls.iter().partition(|c| c.checking);
         for call in first.into_iter().chain(rest) {
-            let Some(found) = self.resolve(path, &call.callee, class) else {
-                continue;
-            };
-            let Some((module, helper)) = self
-                .module(&found.0)
-                .and_then(|(m, code)| Some((m, code.functions.get(&found.1)?)))
-            else {
+            let counts = call.check.is_none() && !call.caught;
+            let found = self.resolve(path, &call.callee, class);
+            let Some((found, (module, helper))) = found.and_then(|found| {
+                let (module, code) = self.module(&found.0)?;
+                let helper = code.functions.get(&found.1)?;
+                Some((found, (module, helper)))
+            }) else {
+                out.calls.extend(counts.then(|| call.callee.clone()));
                 continue;
             };
             let name = match found.1.rsplit_once("::") {
@@ -809,11 +813,16 @@ impl<'a> Helpers<'a> {
                 if let Some(i) = call.check.filter(|_| checks_nothing) {
                     own[i] = None;
                 }
+                out.calls.extend(counts.then(|| call.callee.clone()));
                 continue;
             }
             seen.insert(found.clone(), false);
             let checking = checking && call.checking;
+            let calls = out.calls.len();
             let mut checks = self.expand(&found.0, helper, class, checking, seen, out);
+            if call.caught {
+                out.calls.truncate(calls);
+            }
             if call.inverted {
                 checks = checks.iter().map(|c| format!("fails: {c}")).collect();
             }
@@ -1111,6 +1120,7 @@ fn python_tests(
             guards: found.guards,
             direct: found.direct,
             helpers: found.helpers,
+            calls: [&t.decorators[..], &found.calls].concat(),
             skips: t.skips,
             module_skips: t.module_skips,
             runs: t.runs,
@@ -1308,6 +1318,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 quiet_returns: t.quiet_returns,
                 cases: 0,
                 sources: Vec::new(),
+                calls: Vec::new(),
                 expected: Vec::new(),
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,

@@ -24,6 +24,8 @@ pub struct Test {
     pub direct: usize,
     /// The functions a Python test calls, with the assertions in each; empty for Go.
     pub helpers: Vec<(String, usize)>,
+    /// The calls in it and in those functions whose crash fails a Python test; empty for Go.
+    pub calls: Vec<String>,
     pub skips: usize,
     /// The skips every test of a Python file counts; 0 for Go.
     pub module_skips: usize,
@@ -327,6 +329,69 @@ pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                     None => String::new(),
                 },
             ),
+        })
+        .collect()
+}
+
+/// A test without an assertion checks that its calls don't fail, so losing one of them, or
+/// catching its error, is losing a check (ADR 0051). A warning, once per change, since many tests
+/// can share a helper. Only the last part of a name counts, so `db.save()` can become `save()`.
+pub fn lost_calls(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+    let key = |call: &str| {
+        let name = call.rsplit('.').next().unwrap_or(call);
+        name.trim_start_matches('@').to_string()
+    };
+    let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    for (old, new) in survivors {
+        // Already a blocking finding.
+        if old.assertions > 0 || gained_skips(old, new) {
+            continue;
+        }
+        let mut left: Vec<String> = new.calls.iter().map(|c| key(c)).collect();
+        let mut gone = Vec::new();
+        for call in &old.calls {
+            match left.iter().position(|c| *c == key(call)) {
+                Some(i) => {
+                    left.swap_remove(i);
+                }
+                None => gone.push(call),
+            }
+        }
+        if !gone.is_empty() {
+            let tests = found.entry((&new.path, gone)).or_default();
+            tests.push(&old.name);
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, gone), tests)| {
+            let mut names: Vec<String> = Vec::new();
+            for call in gone {
+                let name = short(&call.split_whitespace().collect::<Vec<_>>().join(" "));
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            let more = names.len().saturating_sub(3);
+            names.truncate(3);
+            Finding {
+                warn: true,
+                path: path.clone(),
+                message: format!(
+                    "test `{}`{} no assertion, only calls that must not fail, and lost `{}`{} (or \
+                     now catches the error). Check that the test still fails when the code breaks.",
+                    tests[0],
+                    match tests.len() {
+                        1 => " had".to_string(),
+                        n => format!(" and {} more had", n - 1),
+                    },
+                    names.join("`, `"),
+                    match more {
+                        0 => String::new(),
+                        n => format!(" and {n} more"),
+                    },
+                ),
+            }
         })
         .collect()
 }

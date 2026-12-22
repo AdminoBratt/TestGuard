@@ -21,8 +21,8 @@ to put back, and the code is what you change. Warnings are different: see "Chang
    the notes from "Changed checks" under the heading "For the pull request", so the main session
    can add them to its description.
 
-Changed checks (a warning that a check in a test, or a value it compares with, was changed, not a
-blocking finding):
+Changed checks (a warning that a check in a test or a value it compares with was changed, or that a
+test without an assertion lost a call, not a blocking finding):
 
 The old test decides, not you. For each test named in such a warning:
 
