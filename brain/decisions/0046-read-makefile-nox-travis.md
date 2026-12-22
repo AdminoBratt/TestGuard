@@ -34,7 +34,9 @@ if it can switch tests off or can't be read.
   `.PHONY`, their order) must be the same text as before, or it blocks. Then no edit can take a
   target over or change what a name means, and one question is left: what the changed line does.
   A target the tests may need (named for tests or anywhere outside its own rule, the first one,
-  `all`, `ci`, or one that calls `make`) takes only lint tools, prints and installs. Any other
+  `all`, `ci`, or one that calls `make`) takes only lint tools, prints and installs. If the file
+  puts target names together (`$(addprefix ...)`, `$(P)$(Q)`, `build/*`, `include`), that is every
+  target. Any other
   target's recipe warns, and blocks if the new line deletes test files. A file with `$(eval ...)`,
   `$(call ...)`, `define`, `.ONESHELL`, `.RECIPEPREFIX` or `.SECONDEXPANSION` blocks on any edit.
 - **`noxfile.py`** (`src/noxfile.rs`) only gets the edits that need no understanding of the code:
@@ -52,23 +54,23 @@ Rust choices:
 
 ## Why
 
-- Ordered by honest blocks cleared: Travis 45, Makefile 12, nox 10.
+- Ordered by honest blocks cleared: Travis 45, Makefile 11, nox 10.
 - **The full nox reader was built and dropped.** It judged sessions one by one, took 550 lines and
   cleared about 6 more commits than the 100-line one. A noxfile is Python in one process, so any
   line can change what nox does next: the most code for the riskiest format.
 - **The full Makefile reader was built and dropped too.** It followed variables, prerequisites and
-  the default target, and cleared 25 commits instead of 12. The review found 12 ways past it, all
+  the default target, and cleared 25 commits instead of 11. The review found 12 ways past it, all
   in make's odd corners (`endif = 1` sets a variable, a rule with only a tab is an empty recipe).
   Each could be closed, but nothing said the list ended there. Listing what may change, instead
   of what may not, makes make's other corners block by themselves.
 
 ## Consequences
 
-- Honest blocks fall from 576 to 509 of 2,287 (67 fewer, 61 now warn and 6 pass). No commit newly
+- Honest blocks fall from 576 to 510 of 2,287 (66 fewer, 60 now warn and 6 pass). No commit newly
   blocks. All 13 real loosening edits from [[2026-12-22-mine-config-edits]] still block.
 - One of the 145 commits labelled as changing tests no longer blocks: pyOpenSSL `f46314f` (a newer
   minimum cryptography version). It still warns, and the config edit weakens no test.
-- 81 of the 148 still block: changed test commands and jobs, any other code in a noxfile (30), and
+- 82 of the 148 still block: changed test commands and jobs, any other code in a noxfile (30), and
   Makefile variables, headers and new targets.
 - New ways through that only warn are on [[blind-spots]].
 

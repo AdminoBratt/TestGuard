@@ -24,14 +24,14 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
 
 | Honest commits (2,287) | Before | After |
 | --- | --- | --- |
-| Blocked | 576 (25%) | 509 (22%) |
-| Warned | 708 | 769 |
+| Blocked | 576 (25%) | 510 (22%) |
+| Warned | 708 | 768 |
 | Passed | 1,003 | 1,009 |
 
 | Blocks only this file caused | Before | Cleared |
 | --- | --- | --- |
 | `.travis.yml` | 66 | 45 |
-| Makefile | 42 | 12 |
+| Makefile | 42 | 11 |
 | `noxfile.py` | 40 | 10 |
 
 - **No weakening gets through that blocked before**, as far as the data shows: all 13 real
@@ -50,8 +50,9 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
 - **The review of PR 109 found 16 ways past** (12 Makefile, 2 Travis, 2 nox). All block now and are
   pinned as tests. First I closed them one by one, at no cost in honest commits; then I turned the
   Makefile reader around, so that only comments and recipe lines may change and the rest of
-  the file must stay the same text. That costs 13 honest commits (25 cleared to 12) and is half
-  the code.
+  the file must stay the same text. That is half the code and, with the second review's three gaps closed (a repo's own
+  `bin/ruff`, a name before a `\`, names make puts together), costs 14 honest commits (25
+  cleared to 11).
 - Eval scores: unchanged on every dataset.
 
 ## Decisions (and why)
@@ -66,9 +67,9 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
 
 ## Open questions / next steps
 
-1. Item 6 on [[roadmap]], the direction of a change, is the next saving on config: most of the 509
+1. Item 6 on [[roadmap]], the direction of a change, is the next saving on config: most of the 510
    left are changed test commands and job conditions.
-2. New Makefile targets and version variables still block; 13 commits wait there, only worth it with
+2. New Makefile targets and version variables still block; 14 commits wait there, only worth it with
    an equally strict rule.
 
 ## Connections

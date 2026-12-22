@@ -152,8 +152,39 @@ fn fills_in(word: &str, name: &str) -> bool {
     start != word && start != end && name.starts_with(start) && name.ends_with(end)
 }
 
+/// Whether make puts a name together here, so the name itself needn't stand in the file:
+/// `$(addprefix pr,ep)`, `$(P)$(Q)`, `$(X:%=pr%)`, `pre[p]`, `build//x`, `GO = $(MAKE)`.
+fn builds_names(text: &str) -> bool {
+    let word = |w: &str| {
+        let refs = w.matches('$').count() - 2 * w.matches("$$").count();
+        let short = w.split('$').skip(1);
+        let short = short.filter(|r| r.starts_with(|c: char| c.is_ascii_alphanumeric()));
+        refs > 1
+            || short.count() > 0
+            || w.contains(['%', '*', '?', '[', '\\'])
+            || w.replace("://", "").contains("//")
+            || w.contains("/./")
+            || w.contains("/../")
+    };
+    let functions = [
+        "addprefix",
+        "addsuffix",
+        "patsubst",
+        "subst",
+        "foreach",
+        "join",
+        "wildcard",
+        "file",
+        "shell",
+    ];
+    text.split(['(', '{'])
+        .filter_map(|f| f.split_whitespace().next())
+        .any(|f| functions.contains(&f))
+        || text.replace("\\\n", " ").split_whitespace().any(word)
+}
+
 fn bare(word: &str) -> &str {
-    word.trim_matches(['@', '-', '+', ';', '&', '|', '(', ')', '"', '\''])
+    word.trim_matches(['@', '-', '+', ';', '&', '|', '(', ')', '"', '\'', '\\'])
         .trim_start_matches(['.', '/'])
 }
 
@@ -182,7 +213,27 @@ fn reached(all: &[Statement], at: usize, names: &[String]) -> bool {
     let mut recipe = all[at].recipe.iter().chain(under.flat_map(|s| &s.recipe));
     // `make` alone makes the first one.
     let first = |s: &Statement| !s.text.starts_with('.') && targets(&s.text).is_some();
+    // A variable that no rule, other variable or `$(MAKE)` line uses names no target.
+    let used = |s: &Statement| {
+        let left = separator(&s.text).map(|at| s.text[..at].trim_end_matches(['?', '+', '!', ' ']));
+        let name = left
+            .and_then(|l| l.split_whitespace().last())
+            .unwrap_or_default();
+        targets(&s.text).is_some()
+            || all.iter().any(|o| {
+                (!std::ptr::eq(o, s) && o.text.contains(name))
+                    || o.recipe.iter().any(|l| recursive(l) && l.contains(name))
+            })
+    };
+    let hidden = |s: &Statement| {
+        (s.text.starts_with('.') && !s.text.starts_with(".PHONY"))
+            || s.text.contains("include ")
+            || (s.text.contains("MAKE") && targets(&s.text).is_none())
+            || (builds_names(&s.text) && used(s))
+            || s.recipe.iter().any(|l| recursive(l) && builds_names(l))
+    };
     names.iter().any(runs)
+        || all.iter().any(hidden)
         || all.iter().position(first) == Some(at)
         || all[at].text.contains(';')
         || recipe.any(|l| runs_tests(l) || recursive(l))
@@ -225,7 +276,12 @@ fn tidy(line: &str) -> String {
             .and_then(|r| r.split_once([')', '}']));
         match name {
             Some((name, after)) if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => {
-                rest = after.strip_prefix("/bin/").unwrap_or(after);
+                // Any other folder may hold a script the edit's author wrote.
+                let venv = name.to_lowercase().contains("env");
+                rest = after
+                    .strip_prefix("/bin/")
+                    .filter(|_| venv)
+                    .unwrap_or(after);
                 if rest.len() == after.len() {
                     out.push_str(match name {
                         "MAKE" => "make",
@@ -498,6 +554,45 @@ clean:
             edit(&venv, "$(VENV)/bin/pip install -e .", "./other.sh"),
             Block
         );
+        // Every way to need `prep` without its name standing in the file.
+        let prep = |needs: &str, extra: &str, rule: &str| {
+            let base = MAKE.replace("test: venv", &format!("test: {needs}"));
+            let base = base.replace(
+                "docs:\n",
+                &format!("{extra}\n{rule}:\n\t./prep.sh\n\ndocs:\n"),
+            );
+            edit(&base, "\t./prep.sh", "\t./prep.sh\n\trm -rf src")
+        };
+        assert_eq!(prep("venv", "", "prep"), Warn);
+        assert_eq!(
+            prep("venv", "RELEASE_ID = $(shell git describe)", "prep"),
+            Warn
+        );
+        for (needs, extra, rule) in [
+            ("prep", "", "prep"),
+            ("lint prep\\\n venv", "", "prep"),
+            ("$(addprefix pr,ep)", "", "prep"),
+            ("$(addsuffix ep,pr)", "", "prep"),
+            ("$(patsubst %,pr%,ep)", "", "prep"),
+            ("$(X:%=pr%)", "X = ep", "prep"),
+            ("$(P)$(Q)", "P = pr\nQ = ep", "prep"),
+            ("$Pep", "P = pr", "prep"),
+            ("$(X)", "X = $(shell cat needs.txt)", "prep"),
+            ("pre[p]", "", "prep"),
+            ("build/*", "", "build/x"),
+            ("build//x", "", "build/x"),
+            ("./build/../prep", "", "prep"),
+            ("venv", "-include needs.mk", "prep"),
+            ("venv", "ci2:\n\t$(MAKE) $(addprefix pr,ep)\n", "prep"),
+            ("venv", "GO = $(MAKE)\nci2:\n\t$(GO) prep\n", "prep"),
+            ("nothere", "", ".DEFAULT"),
+            ("foo.o", ".SUFFIXES: .c .o", ".c.o"),
+        ] {
+            assert_eq!(prep(needs, extra, rule), Block, "{needs} {extra} {rule}");
+        }
+        // The edit's author can add `bin/ruff` to the repo.
+        let own = "test: venv\n\t$(CURDIR)/bin/ruff .\n";
+        assert_eq!(edit(MAKE, "test: venv\n", own), Block);
         // A recipe under an `ifdef` that never holds.
         let never = MAKE.replace(recipe, &format!("{recipe}\nifdef NEVER\n\t@echo no\nendif"));
         let moved = never
