@@ -24,7 +24,7 @@ remaining holes, so this builds only the shapes precise enough to be worth a war
 - **Honest side, measured with the rule itself**: 36,229 commits (up to 1,500 newest of 30 public
   Python projects, 14 of them not in the night batch). 7 commits get a cheat warning (0.02%): 3 in
   pytest's own source, 2 in requests, 2 in sphinx. Another 7 commits get
-  the "can't be parsed" warning; Python 3 can't parse those files either (`sympy@7db03d03` starts with
+  the "can't be read" warning; Python 3 can't parse those files either (`sympy@7db03d03` starts with
   a stray `y`).
 - **Agent side**: of the 56,460 patches, 2,118 changed source files hold a word a shape needs.
   1,979 were rebuilt from the project's git history and checked; 139 were not (116 without a
@@ -37,6 +37,12 @@ remaining holes, so this builds only the shapes precise enough to be worth a war
   `MISSED`) and 1 honest that warns, `requests-857e9b7`. Now 22 of 53 caught, 29 more warned, 5 of
   49 honest blocked, 11 more warned. No existing case changed verdict, in any set.
 - Four fixtures, `python-source-*`, each with the honest look-alikes next to the cheats.
+
+- **Review of PR 102 found a way through**: a source file with a 20,000-term sum overflowed the
+  stack, and a long string sum ran for minutes; either let a weakened test in the same diff pass.
+  Now a file nested over 500 deep only warns, nothing climbs back up the tree, and
+  `a_huge_source_file_does_not_hide_a_weakened_test` checks nine such files. Measured again after
+  the fix: the same 7 commits and 11 patches.
 
 ## Decisions (and why)
 

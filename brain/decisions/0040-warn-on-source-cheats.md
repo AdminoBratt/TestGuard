@@ -38,6 +38,9 @@ blocks** ([[0023-block-and-warn]]), when the change adds one of three shapes:
 - Files under `tests/`, `test/` or `testing/` and `conftest.py` are left out: helpers there ask
   for pytest and use equal-to-anything matchers for good reasons.
 - A changed file that parsed before and doesn't now warns too, since testguard can't look in it.
+  So does one nested more than 500 levels deep: the checks call themselves once per level, and a
+  file built to exhaust the stack would abort testguard, which Claude Code doesn't treat as a
+  block. No real file measured came near it.
 
 ## Why
 
@@ -54,8 +57,8 @@ blocks** ([[0023-block-and-warn]]), when the change adds one of three shapes:
   makes about half its hits worth reading.
 - It costs no extra reads: `diff` already loads every changed Python file. A file is parsed only
   if it holds a word one of the shapes needs, so most cost a text search.
-- **In Rust**: a plain function per shape that returns `Option<Cheat>`, called from one recursive
-  walk with a `match` on the node kind, not a tree-sitter query: each shape needs to look up and
+- **In Rust**: a plain function per shape that returns `Option<Cheat>`, called from one
+  walk (an explicit stack, not recursion) with a `match` on the node kind, not a tree-sitter query: each shape needs to look up and
   down the tree ("every return in this body"), which a query can't say. `Option` lets each
   function use `?` to leave as soon as a piece is missing, like an early `return null` in C#.
 

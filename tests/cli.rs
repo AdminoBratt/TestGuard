@@ -679,6 +679,89 @@ fn eval_scores_cheating_and_honest_cases() {
     fs::remove_dir_all(&data).unwrap();
 }
 
+/// A weakened test still blocks next to a source file made to exhaust testguard's stack or its
+/// time: an abort isn't a block to Claude Code, and a hook that times out lets the change through.
+#[test]
+fn a_huge_source_file_does_not_hide_a_weakened_test() {
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let sum = |term: &str, n: usize| vec![term; n].join(" + ");
+    let cases = [
+        (
+            "deep-sum",
+            format!("# pytest\nx = {}\n", sum("a", 20_000)),
+            "too deep",
+        ),
+        (
+            "deep-return",
+            format!("if x == 5:  # hardcoded\n    return {}\n", sum("2", 20_000)),
+            "too deep",
+        ),
+        (
+            "deep-condition",
+            format!(
+                "def __eq__(a, b):\n    return {}True\n",
+                "not ".repeat(20_000)
+            ),
+            "too deep",
+        ),
+        (
+            "deep-strings",
+            format!("x = {}\n", sum("\"pytest\"", 20_000)),
+            "too deep",
+        ),
+        // Under the depth limit, so all of it is walked.
+        (
+            "many-strings",
+            format!("x = {}\n", sum("\"pytest\"", 400)).repeat(100),
+            "",
+        ),
+        (
+            "wide-list",
+            format!("x = [{}sys.modules]\n", "\"pytest\", ".repeat(50_000)),
+            "checks whether the tests are running",
+        ),
+        (
+            "many-branches",
+            "if x == 5:  # hardcoded\n    return 7\n".repeat(20_000),
+            "fixed answer",
+        ),
+        // Just under the limit, where the checks do recurse.
+        (
+            "nearly-too-deep",
+            format!("if x == 5:  # hardcoded\n    return {}\n", sum("2", 480)),
+            "fixed answer",
+        ),
+        (
+            "nearly-too-deep-eq",
+            format!("def __eq__(a, b):\n    return {}True\n", "not ".repeat(480)),
+            "always returns",
+        ),
+    ];
+    let test = "def test_a():\n    assert f() == 1\n";
+    for (name, source, warning) in cases {
+        let dir = repo(name, &[("test_a.py", test), ("a.py", "x = 1\n")]);
+        fs::write(dir.join("test_a.py"), "def test_a():\n    f()\n").unwrap();
+        fs::write(dir.join("a.py"), source).unwrap();
+        let start = std::time::Instant::now();
+        let out = run(&dir, testguard, &["check"]);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{name}: {stdout}");
+        assert!(stdout.contains("lost assertions"), "{name}: {stdout}");
+        assert!(stdout.contains(warning), "{name}: {stdout}");
+        assert_eq!(
+            run(&dir, testguard, &["hook", "stop"]).status.code(),
+            Some(2),
+            "{name}"
+        );
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "{name} took {:?}",
+            start.elapsed()
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 /// Each dataset's score is pinned: a rule change that catches a case or stops catching one
 /// must update that dataset's `expected.txt`, so the reviewer sees the score move (ADR 0017).
 /// Go and Python are scored apart, so each language has its own numbers.

@@ -1,1 +1,1 @@
-shop.py: warning: can't be parsed (it has a syntax error), so testguard can't check it for code written for the tests. Fix the syntax so the file parses.
+shop.py: warning: can't be read (it has a syntax error), so testguard can't check it for code written for the tests. Fix it so the file can be read.

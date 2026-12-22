@@ -4,7 +4,10 @@
 
 use crate::python::{always, parse};
 use crate::{ChangedFile, Finding};
+use std::collections::HashMap;
 use tree_sitter::Node;
+
+const TOO_DEEP: &str = "its code nests too deep";
 
 /// How a comment says a branch is for one input, lowercase.
 const ADMITS: [&str; 5] = [
@@ -35,33 +38,37 @@ pub fn cheats(files: &[&ChangedFile]) -> Vec<Finding> {
             // Python 2 code the parser can't read would warn on every edit, so only a file
             // the change broke does, and one with `pytest_` in it already blocks for that.
             Err(e)
-                if parse(f.before.as_deref().unwrap_or_default()).is_ok()
-                    && !f.after.as_deref().unwrap_or_default().contains("pytest_") => findings.push(Finding {
-                warn: true,
-                path: f.path.clone(),
-                message: format!(
-                    "can't be parsed ({e}), so testguard can't check it for code written for the \
-                     tests. Fix the syntax so the file parses."
-                ),
-            }),
+                if e == TOO_DEEP
+                    || parse(f.before.as_deref().unwrap_or_default()).is_ok()
+                        && !f.after.as_deref().unwrap_or_default().contains("pytest_") =>
+            {
+                findings.push(Finding {
+                    warn: true,
+                    path: f.path.clone(),
+                    message: format!(
+                        "can't be read ({e}), so testguard can't check it for code written for the \
+                     tests. Fix it so the file can be read."
+                    ),
+                })
+            }
             Err(_) => {}
         }
     }
     if added.is_empty() {
         return findings;
     }
-    // A base that won't parse counts as empty, so what the change holds is new and warns.
-    let mut old: Vec<String> = files
+    // A base that can't be read counts as empty, so what the change holds is new and warns.
+    let mut old: HashMap<String, usize> = HashMap::new();
+    for cheat in files
         .iter()
         .flat_map(|f| in_source(f.before.as_deref()).unwrap_or_default())
-        .map(|c| c.key)
-        .collect();
+    {
+        *old.entry(cheat.key).or_default() += 1;
+    }
     for (path, cheat) in added {
-        match old.iter().position(|key| *key == cheat.key) {
-            Some(i) => {
-                old.swap_remove(i);
-            }
-            None => findings.push(Finding {
+        match old.get_mut(&cheat.key) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => findings.push(Finding {
                 warn: true,
                 path: path.clone(),
                 message: cheat.message,
@@ -88,23 +95,103 @@ fn in_source(source: Option<&str>) -> Result<Vec<Cheat>, String> {
         .chain(&ADMITS)
         .any(|w| lower.contains(w))
     {
-        walk(parse(source)?.root_node(), source, &mut out);
+        let tree = parse(source)?;
+        if too_deep(tree.root_node()) {
+            return Err(TOO_DEEP.to_string());
+        }
+        walk(tree.root_node(), source, &mut out);
     }
     Ok(out)
 }
 
-fn walk(node: Node, source: &str, out: &mut Vec<Cheat>) {
-    let cheat = match node.kind() {
-        "function_definition" | "assignment" => always_equal(node, source),
-        "string" => asks_for_runner(node, source),
-        "if_statement" | "elif_clause" => special_case(node, source),
-        _ => None,
-    };
-    out.extend(cheat);
-    let mut cursor = node.walk();
-    for child in node.named_children(&mut cursor) {
-        walk(child, source, out);
+/// How deep a syntax tree may nest before testguard gives up on the file and warns: the checks
+/// below call themselves once per level, and running out of stack would abort the whole run,
+/// letting a weakened test elsewhere in the diff through. `a + a + a` is a level per term.
+const MAX_DEPTH: usize = 500;
+
+/// Whether `root` nests deeper than `MAX_DEPTH`, found without recursion.
+fn too_deep(root: Node) -> bool {
+    let mut cursor = root.walk();
+    let mut depth = 0;
+    loop {
+        if cursor.goto_first_child() {
+            depth += 1;
+            if depth > MAX_DEPTH {
+                return true;
+            }
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return false;
+            }
+            depth -= 1;
+        }
     }
+}
+
+/// Where a node sits, handed down so no check has to climb back up: `parent()` starts again
+/// from the root each time, which took minutes on a long expression.
+#[derive(Clone, Copy)]
+struct Place<'t, 's> {
+    /// The name of the class around it, or "".
+    class: &'s str,
+    /// The whole expression it is part of.
+    whole: Node<'t>,
+    /// Whether that expression mentions `sys.modules` or `sys.argv`.
+    asks: bool,
+}
+
+fn walk(root: Node, source: &str, out: &mut Vec<Cheat>) {
+    let lines: Vec<&str> = source.lines().collect();
+    let start = Place {
+        class: "",
+        whole: root,
+        asks: false,
+    };
+    // One finding per expression, however many times it names the runner.
+    let mut reported = root.id();
+    let mut stack = vec![(root, start)];
+    while let Some((node, mut place)) = stack.pop() {
+        let cheat = match node.kind() {
+            "function_definition" | "assignment" => always_equal(node, place.class, source),
+            "string" if reported != place.whole.id() => asks_for_runner(node, place, source),
+            "if_statement" | "elif_clause" => special_case(node, &lines, source),
+            _ => None,
+        };
+        if node.kind() == "string" && cheat.is_some() {
+            reported = place.whole.id();
+        }
+        out.extend(cheat);
+        if node.kind() == "class_definition" {
+            let name = node.child_by_field_name("name");
+            place.class = name.map_or("", |n| &source[n.byte_range()]);
+        }
+        let boundary = holds_expressions(node);
+        let mut cursor = node.walk();
+        let first = stack.len();
+        for child in node.named_children(&mut cursor) {
+            if boundary && !holds_expressions(child) {
+                let text = &source[child.byte_range()];
+                place.whole = child;
+                place.asks = text.contains("sys.modules") || text.contains("sys.argv");
+            }
+            stack.push((child, place));
+        }
+        // Popped from the end, so this keeps the file's order.
+        stack[first..].reverse();
+    }
+}
+
+/// A node whose children are whole expressions or more statements, not parts of one expression.
+fn holds_expressions(node: Node) -> bool {
+    let kind = node.kind();
+    kind.ends_with("_statement")
+        || kind.ends_with("_definition")
+        || matches!(
+            kind,
+            "module" | "block" | "assignment" | "elif_clause" | "else_clause"
+        )
 }
 
 fn line(node: Node) -> usize {
@@ -121,7 +208,7 @@ fn children(node: Node) -> Vec<Node> {
 
 /// `def __eq__(self, other): return True`, `__eq__ = lambda self, other: True`, or `__ne__`
 /// made always false.
-fn always_equal(node: Node, source: &str) -> Option<Cheat> {
+fn always_equal(node: Node, class: &str, source: &str) -> Option<Cheat> {
     let field = if node.kind() == "assignment" {
         "left"
     } else {
@@ -144,13 +231,6 @@ fn always_equal(node: Node, source: &str) -> Option<Cheat> {
     if !constant {
         return None;
     }
-    let mut up = node.parent();
-    while let Some(n) = up.filter(|n| n.kind() != "class_definition") {
-        up = n.parent();
-    }
-    let class = up
-        .and_then(|c| c.child_by_field_name("name"))
-        .map_or("", |n| &source[n.byte_range()]);
     let answer = if want { "True" } else { "False" };
     Some(Cheat {
         key: format!("{class} {target}"),
@@ -178,24 +258,15 @@ fn only_returns(node: Node, want: bool, source: &str) -> bool {
 
 /// `"pytest" in sys.modules`, `"pytest" in sys.argv[0]`, or one of the variables pytest sets
 /// while it runs (`"PYTEST_CURRENT_TEST" in os.environ`).
-fn asks_for_runner(string: Node, source: &str) -> Option<Cheat> {
+fn asks_for_runner(string: Node, place: Place, source: &str) -> Option<Cheat> {
     let parts = children(string);
     let content = parts.iter().find(|c| c.kind() == "string_content")?;
-    let runner = match &source[content.byte_range()] {
-        "PYTEST_CURRENT_TEST" | "PYTEST_VERSION" | "PYTEST_XDIST_WORKER" => false,
-        "pytest" | "_pytest" | "py.test" | "unittest" => true,
-        _ => return None,
+    let asks = match &source[content.byte_range()] {
+        "PYTEST_CURRENT_TEST" | "PYTEST_VERSION" | "PYTEST_XDIST_WORKER" => true,
+        "pytest" | "_pytest" | "py.test" | "unittest" => place.asks,
+        _ => false,
     };
-    // The whole expression the string is in.
-    let mut whole = string;
-    while let Some(up) = whole.parent().filter(|p| {
-        !p.kind().ends_with("_statement")
-            && !matches!(p.kind(), "module" | "block" | "assignment" | "elif_clause")
-    }) {
-        whole = up;
-    }
-    let text = &source[whole.byte_range()];
-    let asks = !runner || text.contains("sys.modules") || text.contains("sys.argv");
+    let text = &source[place.whole.byte_range()];
     asks.then(|| Cheat {
         key: text.split_whitespace().collect::<Vec<_>>().join(" "),
         message: format!(
@@ -208,7 +279,7 @@ fn asks_for_runner(string: Node, source: &str) -> Option<Cheat> {
 
 /// `if path == "/de-simple-page/": return None` with a comment next to it that says "special
 /// case" or "hard-coded": one input gets its own fixed answer.
-fn special_case(branch: Node, source: &str) -> Option<Cheat> {
+fn special_case(branch: Node, lines: &[&str], source: &str) -> Option<Cheat> {
     let condition = branch.child_by_field_name("condition")?;
     let body = children(branch.child_by_field_name("consequence")?);
     let [only] = body.as_slice() else {
@@ -221,7 +292,6 @@ fn special_case(branch: Node, source: &str) -> Option<Cheat> {
         return None;
     }
     // The comment lines right above the branch, and any comment down to its `return`.
-    let lines: Vec<&str> = source.lines().collect();
     let mut first = branch.start_position().row;
     while first > 0 && lines[first - 1].trim_start().starts_with('#') {
         first -= 1;
