@@ -132,7 +132,9 @@ binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
   if the agent moved elsewhere. Add a branch name (`testguard hook stop develop`) if your base
   isn't `main`.
 - Findings go to stderr with exit code 2, the one code that makes Claude Code send the agent
-  back. Any other failure exits 2 too, so the hook fails closed. A line also goes to stdout,
+  back. Any other failure exits 2 too, a crash or a check that runs past 9 minutes included, so
+  the hook fails closed. Don't give the hook a `timeout` under 600 seconds, its default: when
+  Claude Code stops the hook first, it lets the change through. A line also goes to stdout,
   because Claude Code lets the agent stop after an exit 2 with empty stdout whose stderr says
   "No such file" (it takes that for a missing script).
 - The part after `||` keeps it closed when testguard itself is missing or won't start: without

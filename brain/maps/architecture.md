@@ -53,7 +53,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Second brain | `brain/`, `CLAUDE.md`, `.claude/commands/` | Knowledge and project memory, so every Claude session starts with the full picture | Claude sessions, me in Obsidian |
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
-| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]); `hook post-tool-use` does the same after each file edit, to warn early ([[0024-post-tool-use-warning]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
+| CLI entry | `src/main.rs` | Starts itself again as a child process that does the work, and turns a crash, a stack overflow or 540 s without an answer into exit 2 ([[0041-crash-or-hang-blocks]]). The child parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]); `hook post-tool-use` does the same after each file edit, to warn early ([[0024-post-tool-use-warning]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
 | Diff | `src/diff.rs` | Reads the repo, merge base, base files and config in-process with gitoxide ([[0033-gitoxide-in-the-hook-path]]) and runs `git` (with `core.fsmonitor` and replace objects off; the merge base is with the remotes' copies of the base branch, else the local branch, before a tag of the same name, in gix too, [[0039-local-guard-bypass]]) for changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and reads their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git, gix |
@@ -125,7 +125,8 @@ Today, `testguard check [<base>]` (default `main`):
    is needed.
 2. Steps 1 to 4 above run unchanged.
 3. Findings go to stderr under one header line and the exit code is 2, which sends the agent
-   back to work with that text. Any error exits 2 too. No findings: exit 0.
+   back to work with that text. Any error exits 2 too, and so does a child process that crashed
+   or ran out of time ([[0041-crash-or-hang-blocks]]). No findings: exit 0.
 4. Before step 3, `main` drops findings a human approved for this exact diff
    ([[0020-approvals]]); a store it can't read blocks. `check` does the same.
 

@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-crash-or-hang-blocks]]: a crash, stack overflow or hang of testguard ends in a block, and deeply nested code is checked
 - [[2026-12-22-local-guard-bypass]]: item 6 of the six evasions: a commit on local `main` is checked until a remote has it, and `approve` refuses in the agent's shell
 - [[2026-12-22-label-unread-commits]]: night batch 9: all 557 remaining flagged commits read, 2 small weakenings (both blocked today) and 59 `intended`, none touching a helper; item 3 still recommended
 - [[2026-12-22-mine-source-cheats]]: night batch 8: 56,460 agent patches and 6,404 honest commits for cheating in the source; the signals found 5 hardcoded answers (1 in 11,000, at least), 0 always-true `__eq__`, 0 pytest sniffing; a diff-only hardcode rule would be wrong 39 of 40 times, so 2a and 2b are not built for v0.1

@@ -1173,3 +1173,88 @@ fn a_commit_on_local_main_is_checked_until_it_is_pushed() {
     assert_eq!(hook().0, Some(0));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Runs a hook with `input` on stdin.
+fn hook(dir: &Path, name: &str, input: &str, stderr: std::process::Stdio) -> Output {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_testguard"))
+        .current_dir(dir)
+        .args(["hook", name])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(stderr)
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    child.wait_with_output().unwrap()
+}
+
+/// A Python test whose one expression nests `depth` levels.
+fn deep_test(depth: usize) -> String {
+    let nots = "not ".repeat(depth);
+    format!("def test_deep():\n    x = {nots}1\n    assert x is False\n")
+}
+
+#[test]
+fn a_stack_overflow_blocks_in_every_hook_that_checks() {
+    let dir = repo("overflow", &[("pay_test.go", BASE)]);
+    fs::write(dir.join("test_deep.py"), deep_test(400_000)).unwrap();
+    std::thread::scope(|s| {
+        for name in ["stop", "post-tool-use"] {
+            let dir = &dir;
+            s.spawn(move || {
+                let out = hook(dir, name, "{}", std::process::Stdio::piped());
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert_eq!(out.status.code(), Some(2), "{name}: {stderr}");
+                assert!(stderr.contains("the check crashed"), "{name}: {stderr}");
+                // Claude Code can take an exit 2 with blank stdout for a missing script.
+                assert_eq!(name == "stop", !out.stdout.is_empty());
+            });
+        }
+    });
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn deeply_nested_code_is_checked_not_blocked() {
+    // 50,000 levels used to overflow the stack.
+    let test = "def test_pay():\n    assert a\n    assert b\n";
+    let dir = repo("deep", &[("test_pay.py", test)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    fs::write(dir.join("test_deep.py"), deep_test(50_000)).unwrap();
+    let out = run(&dir, testguard, &["hook", "stop"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+
+    fs::write(dir.join("test_pay.py"), test.replace("    assert b\n", "")).unwrap();
+    let out = run(&dir, testguard, &["hook", "stop"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("test_pay"), "{stderr}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_panic_blocks_even_when_nothing_can_be_printed() {
+    // Printing to a stderr nobody reads any more panics, in any part of testguard.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let input = r#"{"tool_input":{"command":"testguard approve"}}"#;
+    let out = hook(Path::new("."), "pre-tool-use", input, writer.into());
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn a_hanging_check_stops_itself_when_its_time_is_up() {
+    // The child process `testguard hook` starts, given 1 second instead of 540. Its stdin stays
+    // open, so it would wait forever. Its parent blocks on any exit code but 0, as on a crash.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_testguard"))
+        .args(["--child", "1", "hook", "pre-tool-use"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _open = child.stdin.take();
+    assert_eq!(child.wait().unwrap().code(), Some(124));
+}
