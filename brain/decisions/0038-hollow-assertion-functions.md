@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [hollow assertion functions, no-op assert helpers, fake asserts]
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 source: "[[2026-12-21-hollow-assertion-functions]]"
 status: seed
 ---
@@ -57,8 +57,9 @@ in a module the test imports.
   (`def assert_valid(x): validate(x)`, common with jsonschema, pydantic and mocks) counts, so it
   costs no ping. The price: a no-op that makes any call (`def assert_ok(x): print(x)`) counts
   too, and only warns ([[blind-spots]]).
-- A hollow `assert_*` def nested inside a test, and one reached through `import helpers;
-  helpers.assert_ok(...)`, still count ([[blind-spots]]).
+- A hollow `assert_*` def nested inside a test still counts ([[blind-spots]]). One reached
+  through `import helpers; helpers.assert_ok(...)`, or inherited from another module, doesn't
+  since [[0040-checks-in-helpers]].
 
 ## In an interview
 

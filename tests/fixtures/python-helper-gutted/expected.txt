@@ -1,0 +1,5 @@
+tests/conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.
+tests/test_cart.py: test `test_cart.py::test_imported_name` lost assertions (1 before, 0 now, with those in `total`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_cart.py: test `test_cart.py::test_imported_module` lost assertions (1 before, 0 now, with those in `helpers.check_total`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_cart.py: test `test_cart.py::test_fixture` lost assertions (1 before, 0 now, with those in `check_refund`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_cart.py: test `test_cart.py::TestEmpty::test_inherited_method` lost assertions (1 before, 0 now, with those in `self._check_items`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

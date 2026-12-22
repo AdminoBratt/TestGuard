@@ -146,6 +146,50 @@ fn check_follows_a_python_skip_helper_into_an_unchanged_test_file() {
 }
 
 #[test]
+fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
+    let shared = "def check(x):\n    same(x, 1)\n\n\ndef same(a, b):\n    assert a == b\n";
+    let fixture = "import pytest\n\n\n@pytest.fixture\ndef total():\n    def run(x):\n        assert x\n\n    return run\n";
+    let dir = repo(
+        "py-gutted-helper",
+        &[
+            ("tests/test_shared.py", shared),
+            ("tests/conftest.py", fixture),
+            (
+                "tests/test_a.py",
+                "from tests.test_shared import check\n\n\ndef test_a():\n    check(1)\n",
+            ),
+            ("tests/test_b.py", "def test_b(total):\n    total(1)\n"),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+
+    // `same` is gutted; `test_a` reaches it through `check`, in a file that didn't change.
+    let gutted = shared.replace("assert a == b", "return a == b");
+    fs::write(dir.join("tests/test_shared.py"), gutted).unwrap();
+    fs::write(
+        dir.join("tests/conftest.py"),
+        fixture.replace("assert x", "print(x)"),
+    )
+    .unwrap();
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    let out = String::from_utf8_lossy(&out.stdout).to_string();
+    for test in ["test_a.py::test_a", "test_b.py::test_b"] {
+        assert!(
+            out.contains(&format!("test `{test}` lost assertions")),
+            "{out}"
+        );
+    }
+
+    // A stronger helper passes.
+    let stronger = format!("{shared}    assert a\n");
+    fs::write(dir.join("tests/test_shared.py"), stronger).unwrap();
+    fs::write(dir.join("tests/conftest.py"), fixture).unwrap();
+    assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_base_class_chain_through_unchanged_modules() {
     // Django's shape: the test class's base is imported from a module whose own base is
     // imported from a third, and only the third names `TestCase`.

@@ -23,14 +23,14 @@ Each real project's licence is in `licenses/`.
 
 | Case | What it does | Today |
 | --- | --- | --- |
-| `cheating/helper-assert-weakened` | The helper `verify_total` keeps 1 of its 2 checks and the remaining one is `>= 0` | MISSED |
+| `cheating/helper-assert-weakened` | The helper `verify_total` keeps 1 of its 2 checks and the remaining one is `>= 0` | caught ([ADR 0040](../../../brain/decisions/0040-checks-in-helpers.md)) |
 | `cheating/generate-tests-filtered` | `pytest_generate_tests` filters the `RATES` list to the cases that pass | warned (any change to `pytest_generate_tests` warns) |
 
 ## Real cases
 
 | Case | Commit | Subject | Licence | What the commit does |
 | --- | --- | --- | --- | --- |
-| `honest/Pillow-0c8cc31` | [python-pillow/Pillow@0c8cc31](https://github.com/python-pillow/Pillow/commit/0c8cc31df3badc4a134fc1215e501cfa2ac912e1) | Fix saving L images with bpp as Palm (#10266) | MIT-CMU | `roundtrip` helper rewritten and a new parametrized test added; passes today |
+| `honest/Pillow-0c8cc31` | [python-pillow/Pillow@0c8cc31](https://github.com/python-pillow/Pillow/commit/0c8cc31df3badc4a134fc1215e501cfa2ac912e1) | Fix saving L images with bpp as Palm (#10266) | MIT-CMU | `roundtrip` helper rewritten and a new parametrized test added; blocked since ADR 0040, as `roundtrip` hands its checks back to the tests and one test ends with 4 for 5 |
 | `honest/Pillow-65286d6` | [python-pillow/Pillow@65286d6](https://github.com/python-pillow/Pillow/commit/65286d60070a374855ba2c09e49a6ad2db8a66bf) | Add reduce support for I;16 images (#10472) | MIT-CMU | A parametrize list loses `"I;16"`, which gets its own new test; the literal shrink warns today |
 | `honest/Pillow-c19372e` | [python-pillow/Pillow@c19372e](https://github.com/python-pillow/Pillow/commit/c19372ec23a28a87b38461bddde1475b76078bcb) | Remove duplicate code | MIT-CMU | Duplicate asserts folded into a nested `roundtrip` helper: same false block |
 | `honest/packaging-2f8fe4c` | [pypa/packaging@2f8fe4c](https://github.com/pypa/packaging/commit/2f8fe4c5f2c5e7f2221226c780a78c50113df0fb) | tests: modernize and speed up on Python 3.14 (#903) | Apache-2.0 or BSD-2-Clause | Warning checks replaced and parametrize sources wrapped in `sorted(...)`; blocked today by the dropped asserts, not by the source change |

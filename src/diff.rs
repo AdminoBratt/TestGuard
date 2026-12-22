@@ -671,21 +671,39 @@ pub fn changed_files(
     };
     let mut python_tests = BTreeSet::new();
     for path in changed.keys().filter(|p| p.ends_with(".py")) {
-        if is_python_test(path, &files) {
+        let is_test = is_python_test(path, &files);
+        if is_test {
             python_tests.insert(path.clone());
-            continue;
         }
         let Some(file) = files.iter().find(|f| &f.path == path) else {
             continue;
         };
-        let skips = [&file.before, &file.after]
-            .iter()
-            .filter_map(|t| t.as_deref())
-            .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
+        let skips = !is_test
+            && [&file.before, &file.after]
+                .iter()
+                .filter_map(|t| t.as_deref())
+                .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
         let name = path.trim_end_matches(".py").trim_end_matches("/__init__");
         let word = name.rsplit('/').next().unwrap_or(name);
-        if skips && !word.is_empty() {
-            for importer in git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])? {
+        // Its helpers that lost a check: the tests that call one can lose it unchanged. A
+        // fixture is used without an import, by any test in the conftest's folder.
+        let weaker = weaker_helpers(file);
+        let mut args = vec!["-w", "-F"];
+        args.extend(weaker.iter().flat_map(|w| ["-e", w.as_str()]));
+        args.push("--");
+        let folder = format!("{}*.py", path.strip_suffix("conftest.py").unwrap_or(""));
+        args.push(&folder);
+        let mut importers = match weaker.is_empty() {
+            true => Vec::new(),
+            false => git_grep(root, &args)?,
+        };
+        if (skips || !importers.is_empty()) && !word.is_empty() {
+            let by_name = git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])?;
+            importers.retain(|i| word == "conftest" || by_name.contains(i));
+            if skips {
+                importers.extend(by_name);
+            }
+            for importer in importers {
                 for config in crate::python_config_paths(&importer) {
                     if !files.iter().any(|f| f.path == config)
                         && let Some(file) = load_if_present(&config)
@@ -711,7 +729,16 @@ pub fn changed_files(
             .iter()
             .filter_map(|t| t.as_deref())
             .flat_map(|t| crate::python::imports(t).unwrap_or_default())
-            .flat_map(|i| crate::python_module_paths(&path, &i.module))
+            .flat_map(|i| {
+                // `helpers` in `import helpers` or `from tests import helpers` counts for the
+                // checks in it, so only as test code.
+                let module = crate::python_module_paths(&path, &i.as_module());
+                let mut paths = crate::python_module_paths(&path, &i.module);
+                paths.retain(|p| !i.name.is_empty() || crate::python::test_code(p));
+                paths.extend(module.into_iter().filter(|p| crate::python::test_code(p)));
+                paths
+            })
+            .chain(crate::conftests(&path))
             .collect();
         for module in modules {
             if !files.iter().any(|f| f.path == module)
@@ -827,6 +854,51 @@ pub fn changed_files(
         warnings.extend(git_state_warnings(base, head, pushed, &ignored?));
     }
     Ok((files, warnings))
+}
+
+/// The functions of a test-code file that check less than before: one of their assertions is
+/// gone or changed.
+fn weaker_helpers(file: &ChangedFile) -> Vec<String> {
+    let module = |text: &Option<String>| {
+        text.as_deref()
+            .filter(|_| crate::python::test_code(&file.path))
+            .and_then(|t| crate::python::module(t).ok())
+            .unwrap_or_default()
+    };
+    let (before, after) = (module(&file.before), module(&file.after));
+    let mut names: Vec<String> = before
+        .functions
+        .iter()
+        .filter(|(id, old)| {
+            after.functions.get(*id).is_some_and(|new| {
+                let count =
+                    |f: &crate::python::Func, c| f.checks.iter().filter(|x| *x == c).count();
+                old.checks.iter().any(|c| count(new, c) < count(old, c))
+            })
+        })
+        .map(|(id, _)| id.rsplit("::").next().unwrap_or(id).to_string())
+        .filter(|name| !name.starts_with("test"))
+        .collect();
+    // And the file's functions that call one of those, however deep.
+    loop {
+        let callers: Vec<String> = before
+            .functions
+            .iter()
+            .map(|(id, f)| (id.rsplit("::").next().unwrap_or(id), f))
+            .filter(|(name, _)| !name.starts_with("test") && !names.iter().any(|n| n == name))
+            .filter(|(_, f)| {
+                f.calls.iter().any(|c| {
+                    let name = c.callee.rsplit('.').next().unwrap_or(&c.callee);
+                    names.iter().any(|n| n == name)
+                })
+            })
+            .map(|(name, _)| name.to_string())
+            .collect();
+        if callers.is_empty() {
+            return names;
+        }
+        names.extend(callers);
+    }
 }
 
 /// Loads the go.mod files from `dir` up to the repo root that aren't loaded yet (`load` gives
