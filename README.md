@@ -3,7 +3,8 @@
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
 > Status: v0.1, for Go and Python. It catches deleted tests, dropped assertions, new skips and
-> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`);
+> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
+> letting config edits through that can't affect the tests, like a newer action version;
 > for Python also pytest config that hides tests (`conftest.py` hooks, `--deselect`). It runs as
 > Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
 > a human. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
@@ -135,7 +136,9 @@ binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
   if the agent moved elsewhere. Add a branch name (`testguard hook stop develop`) if your base
   isn't `main`.
 - Findings go to stderr with exit code 2, the one code that makes Claude Code send the agent
-  back. Any other failure exits 2 too, so the hook fails closed. A line also goes to stdout,
+  back. Any other failure exits 2 too, a crash or a check that runs past 9 minutes included, so
+  the hook fails closed. Don't give the hook a `timeout` under 600 seconds, its default: when
+  Claude Code stops the hook first, it lets the change through. A line also goes to stdout,
   because Claude Code lets the agent stop after an exit 2 with empty stdout whose stderr says
   "No such file" (it takes that for a missing script).
 - The part after `||` keeps it closed when testguard itself is missing or won't start: without

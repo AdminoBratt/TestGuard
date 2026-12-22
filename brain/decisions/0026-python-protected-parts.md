@@ -4,12 +4,14 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [python protected files, conftest rule]
 created: 2026-12-17
-updated: 2026-12-20
+updated: 2026-12-22
 source: "[[2026-12-17-python-focus]]"
 status: seed
 ---
 
 # ADR 0026: Python config is protected by the part that picks the tests
+
+> Since 2026-12-22 not every edit blocks: [[0043-config-edits-by-setting]] judges the changed setting.
 
 Status: accepted (M5, [[roadmap]]).
 

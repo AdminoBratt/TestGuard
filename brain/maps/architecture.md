@@ -39,7 +39,7 @@ flowchart LR
     config["config<br/>testguard.toml ignore list"]
     classify["classify<br/>test, snapshot, protected, other"]
     parse["parse, python<br/>tree-sitter + queries/*.scm"]
-    rules["rules, source<br/>pure functions"]
+    rules["rules, config_edits, source<br/>pure functions"]
   end
   main --> diff --> classify --> parse --> rules --> approve --> render
   config -->|drop ignored findings| rules
@@ -53,14 +53,15 @@ flowchart LR
 | --- | --- | --- | --- |
 | Second brain | `brain/`, `CLAUDE.md`, `.claude/commands/` | Knowledge and project memory, so every Claude session starts with the full picture | Claude sessions, me in Obsidian |
 | Brain checker | `scripts/check_brain.py` | Checks every brain page against the conventions; runs in CI | `brain/` |
-| CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]); `hook post-tool-use` does the same after each file edit, to warn early ([[0024-post-tool-use-warning]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
-| Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, and the checks in the functions Python tests call (`Helpers`, [[0042-checks-in-helpers]]), then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
+| CLI entry | `src/main.rs` | Starts itself again as a child process that does the work, and turns a crash, a stack overflow or 540 s without an answer into exit 2 ([[0042-crash-or-hang-blocks]]). The child parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]); `hook post-tool-use` does the same after each file edit, to warn early ([[0024-post-tool-use-warning]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
+| Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, and the checks in the functions Python tests call (`Helpers`, [[0044-checks-in-helpers]]), then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
 | Diff | `src/diff.rs` | Reads the repo, merge base, base files and config in-process with gitoxide ([[0033-gitoxide-in-the-hook-path]]) and runs `git` (with `core.fsmonitor` and replace objects off; the merge base is with the remotes' copies of the base branch, else the local branch, before a tag of the same name, in gix too, [[0039-local-guard-bypass]]) for changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and reads their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]); for Python the modules a test imports, the `conftest.py` files above it, and the unchanged tests that call a helper with fewer checks. Any git or read error blocks | git, gix |
 | Parse | `src/parse.rs` | Parses a Go file with tree-sitter (the vendored grammar) (queries compiled once per run) and lists its tests with their assertion, skip and quiet-return counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
 | Python parse | `src/python.rs` | Finds the tests in a Python test file (`test_*.py`, `*_test.py`, `test*.py` for unittest, plus the project's own `python_files`, `python_functions` and `python_classes`, read from the base version of each pytest config above the file): `test*` functions at module level or in test classes, named by pytest node id with the file, with their assertion and skip counts (skips include marks, setup code and the `if` around a def; tests pytest won't collect are dropped). `module` lists a file's functions, classes and imports, so `lib` can follow a test's calls. A syntax error is an error ([[0025-python-test-identity]], [[0027-python-assertions]], [[0028-python-skips]], [[0029-python-test-names]], [[0031-python-imported-skips]]) | `queries/python/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/quiet_returns.scm` (a branch that returns, or a `goto`, for a warning), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`); `queries/python/tests.scm` (a Python test function and test class), `queries/python/conftest.scm` (pytest hooks and collection settings), `queries/python/assertions.scm` (what a Python assertion is), `queries/python/skips.scm` (skip and exit calls, `raise SkipTest`, `if False:` blocks), `queries/python/marks.scm` (skip marks) | parse, python |
 | Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]); the pytest part of `conftest.py`, `pyproject.toml`, `setup.cfg`, `hatch.toml` and `pixi.toml` (`python_config`) and the `pytest_*` hooks of any other non-test Python module (`python_module`, [[0026-python-protected-parts]]); warnings for changed test scripts and env files (`watched`) for quiet returns (`added_quiet_returns`, [[0023-block-and-warn]]) for fewer Python parametrize cases (`fewer_cases`) and for a Python check changed at the same count (`changed_checks`, [[0037-weakened-checks]]) | lib, diff |
+| Config edits | `src/config_edits.rs` | Sorts an edit to a GitHub workflow, tox, pytest or coverage config into pass, warn or block by parsing both versions and judging each changed setting; what it can't read blocks ([[0043-config-edits-by-setting]]) | rules |
 | Source cheats | `src/source.rs` | Warns when a changed Python file that isn't a test gains an always-true `__eq__`, a check for the test runner, or a literal branch its comment calls a special case ([[0040-warn-on-source-cheats]]). Reads only files `diff` already loaded, and parses only those with a word it looks for | python, lib |
 | Eval | `src/eval.rs`, `tests/dataset/` (Go), `tests/dataset-python/`, `tests/dataset-python-heldout/` and `tests/dataset/python-pings/`, each `{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; each dataset's score is pinned in its `expected.txt`, so every language has its own numbers ([[0017-real-commits-in-the-dataset]], [[0025-python-test-identity]]) | git, `diff`, lib |
 | Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
@@ -83,6 +84,8 @@ flowchart LR
   [[0039-local-guard-bypass]]). All are speed bumps: an agent running as the same OS user can forge a key into the store, so CI is the wall.
 - **The guard's own config is protected.** Edits to `.claude/settings*.json`, `testguard.toml`,
   test-runner config and `.github/workflows/` are findings, so the agent can't switch the guard off.
+  Where testguard can read the settings, one that can't affect the tests passes and an unclear one
+  warns ([[0043-config-edits-by-setting]]); testguard's own step always blocks.
 - **The agent can't mute findings.** The ignore list is read from the merge base, so an
   agent's edit to it counts only once a human merges it ([[0015-ignore-list]]).
 - **The agent can't move the base by committing to `main`.** The base is the last `main` a remote
@@ -113,8 +116,8 @@ Today, `testguard check [<base>]` (default `main`):
    name, [[0010-tests-per-build]]; identical-body renames allowed, [[0008-deleted-test-rule]]); the assertion-drop rule compares each
    surviving test's assertion count ([[0009-assertion-drop-rule]]); the new-skip rule flags a surviving
    test that gained skips, and a TestMain that stopped reaching `m.Run()` ([[0011-new-skip-rule]]);
-   the protected-file rule flags any added, changed or deleted protected file
-   ([[0013-protected-file-rule]]).
+   the protected-file rule flags an added, changed or deleted protected file
+   ([[0013-protected-file-rule]]), unless `config_edits` finds the change harmless.
 4. `check` drops findings under a path the base's `testguard.toml` ignores; a list it can't
    read ignores nothing and is a finding itself ([[0015-ignore-list]]).
 5. `render` prints one line per finding, a warning marked `warning:` ([[0023-block-and-warn]]);
@@ -128,7 +131,8 @@ Today, `testguard check [<base>]` (default `main`):
    is needed.
 2. Steps 1 to 4 above run unchanged.
 3. Findings go to stderr under one header line and the exit code is 2, which sends the agent
-   back to work with that text. Any error exits 2 too. No findings: exit 0.
+   back to work with that text. Any error exits 2 too, and so does a child process that crashed
+   or ran out of time ([[0042-crash-or-hang-blocks]]). No findings: exit 0.
 4. Before step 3, `main` drops findings a human approved for this exact diff
    ([[0020-approvals]]); a store it can't read blocks. `check` does the same.
 

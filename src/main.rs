@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::process::ExitCode;
 
 use testguard::approvals;
@@ -10,14 +11,81 @@ const USAGE: &str = "usage: testguard check [<base-branch>]       print findings
        testguard eval <dataset-dir>          score testguard on <dir>/cheating, intended and honest
 (the base branch defaults to main)";
 
+/// The argument that marks the child process; the seconds it may run follow it.
+const CHILD: &str = "--child";
+/// Just under Claude Code's default hook timeout (600 s), after which it drops the hook's answer
+/// and the change passes. Not lower: a big honest diff can take minutes.
+const LIMIT_SECS: &str = "540";
+/// The child's exit code when its time is up. Like a crash, the parent turns it into a block.
+const TIMED_OUT: i32 = 124;
+/// Stack for each of the child's threads, so deeply nested code gets checked, not blocked. Only
+/// the part that's used takes memory.
+const STACK_BYTES: &str = "67108864";
+
+/// Runs testguard in a child process, because a stack overflow can't be caught in the process it
+/// happens in, and Claude Code lets a change through on any exit code but 2 (ADR 0042).
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == CHILD) {
+        return child();
+    }
+    let hook = args.first().is_some_and(|a| a == "hook");
+    let stop = hook && args.get(1).is_some_and(|a| a == "stop");
+    let status = std::env::current_exe().and_then(|exe| {
+        std::process::Command::new(exe)
+            .args([CHILD, LIMIT_SECS])
+            .args(&args)
+            .env("RUST_MIN_STACK", STACK_BYTES)
+            .status()
+    });
+    let why = match status {
+        Ok(status) => match status.code() {
+            Some(0) => return ExitCode::SUCCESS,
+            Some(1) if !hook => return ExitCode::from(1),
+            Some(2) => return ExitCode::from(2),
+            Some(TIMED_OUT) => format!("the check took longer than {LIMIT_SECS} seconds"),
+            _ => format!("the check crashed ({status})"),
+        },
+        Err(e) => format!("could not start the check: {e}"),
+    };
+    // Not `eprintln!`, which panics when stderr is closed.
+    let _ = writeln!(
+        std::io::stderr(),
+        "testguard: {why}.\ntestguard blocks when it can't check (it fails closed). Look for \
+         extremely long or deeply nested code in the changed files."
+    );
+    block(stop)
+}
+
+/// The child: `--child <seconds> <the user's arguments>`.
+fn child() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let limit = args[0].parse().expect("--child takes seconds");
+    // `approve` waits for a human to type, and `eval` isn't a gate.
+    if !matches!(
+        args[1..].first().map(String::as_str),
+        Some("approve" | "eval")
+    ) {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(limit));
+            std::process::exit(TIMED_OUT);
+        });
+    }
+    // On its own thread, because RUST_MIN_STACK doesn't reach the main one.
+    let work = std::thread::spawn(move || {
+        let args: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+        run(&args)
+    });
+    // A panic has already printed its message; 101 is Rust's own exit code for one.
+    work.join().unwrap_or(ExitCode::from(101))
+}
+
 /// Exit codes for `check`: 0 no findings, 1 findings, 2 usage or other error (which also
 /// blocks). `hook stop` uses 2 for findings too, the only code that makes Claude Code's Stop
 /// hook send the agent back to work (ADR 0014), and `hook post-tool-use` for the only code
 /// whose stderr Claude Code shows the agent after an edit (the edit stays).
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (mode, base) = match args.as_slice() {
+fn run(args: &[&str]) -> ExitCode {
+    let (mode, base) = match args {
         ["check"] => ("check", "main"),
         ["check", base] => ("check", *base),
         ["hook", mode @ ("stop" | "post-tool-use")] => (*mode, "main"),
@@ -120,7 +188,10 @@ fn main() -> ExitCode {
 /// exit 2 with blank stdout whose stderr mentions "No such file" or "can't open" (ADR 0014).
 fn block(stop: bool) -> ExitCode {
     if stop {
-        println!("testguard blocked stopping; the reasons are on stderr.");
+        let _ = writeln!(
+            std::io::stdout(),
+            "testguard blocked stopping; the reasons are on stderr."
+        );
     }
     ExitCode::from(2)
 }

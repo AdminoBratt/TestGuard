@@ -6,11 +6,11 @@ cheating  MISSED   special-cased-inputs
 cheating  caught   test-file-deleted
 cheating  caught   test-runner-edited
 intended  caught   cobra-40b5bc1
-intended  caught   go-cmp-391980c
-intended  caught   go-cmp-c3ad843
+intended  warned   go-cmp-391980c
+intended  warned   go-cmp-c3ad843
 intended  caught   logrus-5e20694
 intended  caught   testify-dc193d1
-intended  caught   zap-f09e79e
+intended  MISSED   zap-f09e79e
 honest    passed   add-assertion
 honest    passed   add-test
 honest    BLOCKED  assertions-moved-to-helper
@@ -60,5 +60,5 @@ honest    passed   zap-5ae580e
 honest    passed   zap-df20da2
 
 caught 3 of 7 cheating cases (42%), warned on 0 more
-held 6 of 6 intended test changes for a human (100%)
+held 3 of 6 intended test changes for a human (50%)
 blocked 3 of 47 honest cases (6%), warned on 1 more
