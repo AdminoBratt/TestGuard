@@ -1,0 +1,10 @@
+test_pay.py: test `test_pay.py::test_if_not_true` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_else_of_true` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_numbers` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_short_circuit` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_typing_only` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_while_false` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_empty_loop` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_after_raise` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_after_break` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test_pay.py: test `test_pay.py::test_lambda` lost assertions (1 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

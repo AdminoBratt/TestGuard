@@ -1,0 +1,3 @@
+pytest.toml: protected file was added (test runner config). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
+tox.toml: warning: test runner config was changed. Check that it doesn't skip or weaken tests.
+svc/check_pay.py: test `check_pay.py::test_total` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.

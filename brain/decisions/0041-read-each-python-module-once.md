@@ -46,7 +46,7 @@ Extended the same day, after following helpers ([[0044-checks-in-helpers]]) and 
 - **Leave out code whose text lacks the word.** Finding every `def` used to visit every node of
   the tree. Now the places of the word `def` are looked up first, and a branch without one is
   never entered, like using a book's index instead of leafing through it. The same goes for
-  `class`, `return`, the skip words and `if False`.
+  `class`, `return` and the skip words.
 - **One parse for both questions.** The functions a test calls and the module's imports come out
   of the same parse, and an unchanged test file is read once instead of once per side.
 - **A changed module that gives its importers the same skips, classes and assertion functions

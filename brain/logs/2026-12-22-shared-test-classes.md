@@ -52,8 +52,8 @@ tests are never run") and web controllers in cherrypy.
 a class given a base testguard can't read, wrapped in an uncalled function, or left with only
 subclasses that are off; and a project's own fake `TestCase` taken for unittest's. All block now
 ("unsure" in the ADR), as does a chain it missed (a class that only inherits its tests, used from
-another file). On the 12 projects' 528 commits this changed no finding: 27 of 416 honest ones
-blocked, as before, at the same speed.
+another file). On the same 1,888 commits this changed no finding and no speed: 77 honest ones
+blocked, as before the review.
 
 ## Decisions (and why)
 
@@ -68,7 +68,7 @@ blocked, as before, at the same speed.
 - Next on the round 3 list: the valid annotation the Python parser rejects.
 - New rows on [[blind-spots]]: a test class that stops running the tests it inherits is the one to do
   first, as a warning.
-- This branch contains PRs 113, 114 and 115, so those merge first.
+- This branch contains PRs 113, 114 and 115 and `main` up to PR 114, so those merge first.
 - Not timed on Windows or on whole releases.
 
 ## Connections

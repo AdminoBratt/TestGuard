@@ -700,6 +700,19 @@ pub fn changed_files(
                 .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
         let word = module_word(path);
         if skips && !word.is_empty() {
+            // A package's `__init__.py` that skips as it loads stops every test in it, whatever
+            // they import.
+            let after = file.after.as_deref().map(python::module);
+            let stops = after.is_some_and(|m| m.skips().any(|(n, _)| n == python::WHOLE_MODULE));
+            let package = path.strip_suffix("__init__.py").filter(|_| stops);
+            if let Some(folder) = package {
+                for test in tracked.iter().filter(|p| p.starts_with(folder)) {
+                    load_configs(test, &mut files, &mut no_config, &load_if_present)?;
+                    if is_python_test(test, &files) {
+                        python_tests.insert(test.to_string());
+                    }
+                }
+            }
             skip_words.insert(word.to_string());
         }
     }
@@ -1346,7 +1359,9 @@ fn gained_skips(
     };
     // Nothing imports a test to call it.
     names.retain(|name| {
-        !(is_test && name.starts_with("test")) && skips(name, true) > skips(name, false)
+        name != python::WHOLE_MODULE
+            && !(is_test && name.starts_with("test"))
+            && skips(name, true) > skips(name, false)
     });
     names
 }

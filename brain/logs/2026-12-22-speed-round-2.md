@@ -57,10 +57,12 @@ PR 104: real commits don't test a shortcut, a hand-made cheat does.
 blocks an edit to a module it imports, unless the edit changes what the module gives. Nothing in
 that file can have changed.
 
-**A test input changed:** `deep_test` in `tests/cli.rs` nests 400,000 `not`s to make testguard
-crash, and checks that the crash blocks. The new search no longer walks into code without the
-word it wants, so nothing crashed. The innermost value is now `returned`, whose text holds `return`, so the walk goes all
-the way down again. What the tests assert is unchanged.
+**After merging the sweep** ([[2026-12-22-sweep-python-blind-spots]], [[0048-code-that-checks-nothing]]):
+its walk for code that checks nothing replaces the text search for `if False`, so that shortcut is
+gone. Compared again with the new `main`: no
+difference on the 403 edits, the 52 releases, 287 random weakenings and 157 more hand-made cheats
+aimed at the new rules. Small edits: median 0.21 s to 0.12 s, slowest 3.6 s to 1.3 s. Whole
+releases: slowest 27 s to 8.8 s.
 
 ## Decisions (and why)
 
