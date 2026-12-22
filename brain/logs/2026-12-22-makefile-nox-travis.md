@@ -18,7 +18,7 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
 
 ## What was done
 
-- **Three readers** ([[0044-read-makefile-nox-travis]]): `src/travis.rs`, `src/makefile.rs`,
+- **Three readers** ([[0046-read-makefile-nox-travis]]): `src/travis.rs`, `src/makefile.rs`,
   `src/noxfile.rs`.
 - **Measured on the same 2,432 mined commits** with `scripts/mining/config_replay.py`:
 
@@ -73,6 +73,6 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
 
 ## Connections
 
-- [[0044-read-makefile-nox-travis]]: the rules and why
+- [[0046-read-makefile-nox-travis]]: the rules and why
 - [[2026-12-22-config-edit-rule]]: the step before
 - [[blind-spots]]: what an agent can still do with a warning

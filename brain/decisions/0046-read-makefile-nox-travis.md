@@ -1,5 +1,5 @@
 ---
-title: "ADR 0044: a reader each for Makefile, noxfile and Travis edits"
+title: "ADR 0046: a reader each for Makefile, noxfile and Travis edits"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [Makefile reader, Travis reader, nox reader]
@@ -9,7 +9,7 @@ source: "[[2026-12-22-makefile-nox-travis]]"
 status: seed
 ---
 
-# ADR 0044: a reader each for Makefile, noxfile and Travis edits
+# ADR 0046: a reader each for Makefile, noxfile and Travis edits
 
 Status: accepted. Extends [[0043-config-edits-by-setting]] to the three formats it left out.
 

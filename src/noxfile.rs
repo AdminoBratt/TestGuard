@@ -1,4 +1,4 @@
-//! `noxfile.py` (ADR 0044). A noxfile is Python that runs, and any line of it can change what
+//! `noxfile.py` (ADR 0046). A noxfile is Python that runs, and any line of it can change what
 //! the later ones do, so only the edits that need no understanding of the code can do less than
 //! block: comments, layout, and which versions it names.
 

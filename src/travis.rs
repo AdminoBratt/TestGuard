@@ -1,4 +1,4 @@
-//! `.travis.yml`, setting by setting (ADR 0044). Travis runs each phase's commands one by one in
+//! `.travis.yml`, setting by setting (ADR 0046). Travis runs each phase's commands one by one in
 //! one shell, once per job of its matrix, and only `script` decides whether a job fails.
 
 use crate::config_edits::Command;

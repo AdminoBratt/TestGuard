@@ -1,4 +1,4 @@
-//! Makefiles (ADR 0044). Make has too many ways to say one thing, so this reads as little as it
+//! Makefiles (ADR 0046). Make has too many ways to say one thing, so this reads as little as it
 //! can: an edit gets past only if it changes comments or the recipe lines of rules that are
 //! already there. Everything else (variables, rule headers, `ifdef`s, `.PHONY`) must stay as it
 //! was, so none of it can take a target over, and the only question left is what a recipe does.
