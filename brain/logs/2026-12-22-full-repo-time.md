@@ -180,8 +180,13 @@ linters and never changed in these commits.
    rule change. Estimate from the distinct MB at 5 to 8 MB/s, not measured: p90 22 s to about 2 s, sympy 183 s to about 2 s. **Do this before v0.1.**
 2. **A time budget for the hook.** Whatever is left over after the cache (home-assistant), stop
    following imports after a budget (say 5 s) and fall back to the changed files alone, saying so
-   in a warning. Fail closed means a block, but a hook that is killed at 60 s (the Claude Code
-   default as I remember it, not checked) lets the change through unseen, which is worse. Needs
+   in a warning. Fail closed means a block, but a hook that times out lets the change through unseen, which is worse.
+   Checked against the Claude Code hooks docs (2026-12-22): command hooks default to 600 s
+   (`timeout` is in seconds); a timed-out hook is cancelled and its output discarded, and on
+   most events it renders no decision, so the change proceeds. The docs warn "don't count on a
+   stalled hook to act as a gate"; on `PreToolUse` only `onFailure: "block"` makes a timeout
+   block. For `Stop` the docs have no timeout sentence of their own (not read in full), so the
+   general rule is assumed. So 600 s is the outer limit, but a 22 s hook is already slow to wait for. Needs
    an ADR: this is the one place where "read less" is the safe direction.
 3. **Stop following every imported name's module** when the name isn't used as a base class,
    a skip helper or a hollow assertion in the test file (a name filter before the walk). Shrinks
