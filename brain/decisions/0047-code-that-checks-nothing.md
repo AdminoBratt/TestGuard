@@ -25,8 +25,12 @@ that a check could stay in the text, and in the count, while a failure went nowh
 **A check doesn't count when:**
 
 - its failure is swallowed: the first `except` that catches an `AssertionError` only passes or
-  prints, or it's in a `contextlib.suppress(AssertionError)`. A `try` with an `else` is left
-  alone, since there the failure is what the test wants;
+  prints, or it's in a `contextlib.suppress(AssertionError)`. It still counts when a failure can
+  get out another way: the `try` has an `else` (there the failure is what the test wants), or
+  something after the check records that it passed, like the `return` or `break` of a retry loop
+  or `ok = True`. `pytest.fail()` and `pytest.raises()` fail with a `BaseException` of pytest's
+  own, so `except Exception:` doesn't swallow them, only a bare `except:` or
+  `except BaseException:` does;
 - it never runs: under a condition that literals alone make false (`if not True`, `if 1 == 2`,
   `while False`, `if TYPE_CHECKING`), in the `else` of one that is always true, in a loop over
   `[]`, after a `raise`, `break` or `continue` in the same block, or in a lambda nobody calls;
@@ -42,7 +46,8 @@ wrapping one there is a changed check, which warns ([[0037-weakened-checks]]).
 - `pytest.mark.skip(test_x)` on a line of its own, a skip function imported under another name,
   `pt.skip()` after `import pytest as pt`, `raise Skipped(...)` and
   `raise pytest.skip.Exception(...)`;
-- a `yield` in a test with no decorator that could run it, and a decorator from the same file
+- a `yield` in a test with no decorator that could run it (pytest's own marks can't, a plugin's
+  like `@pytest.mark.gen_test` can), and a decorator from the same file
   that never uses the test it gets;
 - a skip in a module as it loads (`pytest.skip(..., allow_module_level=True)`), for each test
   file that imports from it, and in a package's `__init__.py` for every test in the package.
@@ -65,15 +70,18 @@ are protected and read for test names. `tox.toml`, `.coveragerc.toml` and `poe_t
   one test used to block every test in the file.
 - `sys.exit()` in an imported module doesn't count, because scripts honestly end that way.
 - In Rust, `dead_code` is one loop over a list of nodes with a `match` on their kind, like a
-  `switch` in Go. A loop, because recursion ran out of stack on code nested 50,000 deep. It fills two lists of byte ranges (`Vec<Range<usize>>`, start and end positions
-  in the text), and a check is dropped if it starts inside one. That replaced a tree-sitter query,
-  which could only see `if False`, `if None` and `if 0`.
+  `switch` in Go. A loop, because recursion ran out of stack on code nested 50,000 deep. It fills
+  three lists of byte ranges (`Vec<Range<usize>>`, start and end positions in the text): code that
+  never runs, code whose failures are swallowed, and code that must fail. What happens to a check
+  depends on which list it starts in. That replaced a tree-sitter query, which could only see
+  `if False`, `if None` and `if 0`.
 
 ## Consequences
 
 - On 347 pairs of real releases from about 115 PyPI projects (9,818 changed test files), 780 tests
-  no longer block and 4 newly do. The same 737 files block before and after. All 780 are tests
-  that didn't use a new or changed named mark in their file. Each of the 4 gained a real skip of
+  no longer block and 4 newly do. The same 737 files block before and after. Of the
+  780, 779 are tests that don't use the new or changed skip mark in their file. The last, scipy's
+  `test_download_all`, is a fixture and no longer read as a test; its file still blocks. Each of the 4 gained a real skip of
   its own, which used to hide behind a named mark that left the file in the same change.
 - No case in the eval datasets changed.
 - The numbers in fixture `python-skip-mark-added` went from 2 to 1 for three tests that don't use

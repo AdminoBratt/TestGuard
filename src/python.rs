@@ -1024,6 +1024,8 @@ fn walk(
                 }
             }
             "raise_statement" => scope_skips += skip_calls(ctx.skips, statement, source),
+            // `for t in [test_a, test_b]: later(t)`
+            "for_statement" | "while_statement" => scope_skips += named_uses(statement, ctx),
             _ => {}
         }
     }
@@ -1081,7 +1083,11 @@ fn walk(
                                 yields(b)
                                     && decorators(def, source)
                                         .iter()
-                                        .all(|d| d.starts_with("pytest.mark.")),
+                                        .all(|d| {
+                                            // Only pytest's own; `pytest.mark.gen_test` runs one.
+                                            let mark = d.strip_prefix("pytest.mark.");
+                                            mark.is_some_and(|m| PYTEST_MARKS.contains(&m))
+                                        }),
                             )
                     }),
                 module_skips: 0,
@@ -1653,6 +1659,16 @@ fn returns(node: Node) -> usize {
     }
 }
 
+/// The marks pytest defines, none of which run a generator.
+const PYTEST_MARKS: [&str; 6] = [
+    "parametrize",
+    "skip",
+    "skipif",
+    "xfail",
+    "usefixtures",
+    "filterwarnings",
+];
+
 /// Whether the function itself yields, not a def or lambda inside it.
 fn yields(node: Node) -> bool {
     match node.kind() {
@@ -1708,17 +1724,24 @@ fn func(
         .filter(|d| !name(d).is_some_and(|n| uses_name(body, n, d.byte_range(), source)))
         .map(|d| d.byte_range())
         .collect();
-    let mut inverted = Vec::new();
-    dead_code(body, source, &mut dead, &mut inverted);
-    if helper {
-        let end = always_returns(body, source);
-        dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
-    }
-    let live = |n: &Node| !dead.iter().any(|d| d.contains(&n.start_byte()));
     let found: Vec<Node> = matches(assertions, body, source)
         .iter()
         .filter_map(|m| m.get("assertion").copied())
         .collect();
+    let (never, swallowed, inverted) = dead_code(body, source, &found);
+    dead.extend(never);
+    if helper {
+        let end = always_returns(body, source);
+        dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
+    }
+    let live = |n: &Node| {
+        let inside =
+            |ranges: &[std::ops::Range<usize>]| ranges.iter().any(|d| d.contains(&n.start_byte()));
+        // `pytest.fail()` and `pytest.raises()` fail with a `BaseException` of pytest's own.
+        let text = &source[n.byte_range()];
+        let pytests = text.starts_with("pytest.") || text.starts_with("fail(");
+        !inside(&dead) && (pytests || !inside(&swallowed))
+    };
     let counted: Vec<Node> = found
         .iter()
         .filter(|a| live(a) && !vacuous(**a, source) && !calls_hollow(**a, hollow, source))
@@ -1774,16 +1797,15 @@ fn func(
     }
 }
 
-/// Finds the code in `node` whose assertions check nothing (`dead`): it never runs (`if False:`,
-/// `while 0:`, `for x in []:`, what follows a `raise` or `break`), or a failure in it goes
-/// nowhere (`except AssertionError: pass`, `contextlib.suppress(AssertionError)`). Code that
-/// must fail (`with pytest.raises(AssertionError):`) is `inverted`: it checks the opposite.
-fn dead_code(
-    root: Node,
-    source: &str,
-    dead: &mut Vec<std::ops::Range<usize>>,
-    inverted: &mut Vec<std::ops::Range<usize>>,
-) {
+type Ranges = Vec<std::ops::Range<usize>>;
+
+/// The code in `root` whose assertions (`found`) don't check what they say, as three lists:
+/// - it never runs (`if False:`, `while 0:`, `for x in []:`, what follows a `raise` or `break`);
+/// - a failed assertion in it goes nowhere (`except AssertionError: pass`,
+///   `contextlib.suppress(AssertionError)`, see `swallows`);
+/// - it must fail (`with pytest.raises(AssertionError):`), so it checks the opposite.
+fn dead_code(root: Node, source: &str, found: &[Node]) -> (Ranges, Ranges, Ranges) {
+    let (mut dead, mut swallowed, mut inverted) = (Vec::new(), Vec::new(), Vec::new());
     // A list, not recursion: code nested 50,000 deep would run out of stack.
     let mut todo = vec![root];
     while let Some(node) = todo.pop() {
@@ -1809,19 +1831,41 @@ fn dead_code(
             "for_statement" if field("right").is_some_and(|r| always(r, false, source)) => {
                 dead.extend(field("body").map(|b| b.byte_range()));
             }
-            "try_statement" if swallows(node, source) => {
-                dead.extend(field("body").map(|b| b.byte_range()));
+            "try_statement" => {
+                let caught = swallows(node, source);
+                let body = field("body").filter(|b| caught.is_some() && ends_in_checks(*b, found));
+                match caught.as_deref() {
+                    Some("AssertionError" | "Exception") => &mut swallowed,
+                    _ => &mut dead,
+                }
+                .extend(body.map(|b| b.byte_range()));
             }
             "with_statement" => {
                 let items = node.named_child(0).filter(|c| c.kind() == "with_clause");
-                let items = items.map_or("", |c| &source[c.byte_range()]);
-                if catches_assertions(items) {
-                    let body = field("body").map(|b| b.byte_range());
-                    if items.contains("suppress(") {
-                        dead.extend(body);
-                    } else if items.contains("raises(") || items.contains("assertRaises") {
-                        inverted.extend(body);
-                    }
+                let body = field("body");
+                for item in items.map_or(Vec::new(), children) {
+                    // `raises(...)`, or the same with `as e`.
+                    let value = item.child_by_field_name("value").map(|v| match v.kind() {
+                        "as_pattern" => v.named_child(0).unwrap_or(v),
+                        _ => v,
+                    });
+                    let Some(call) = value.filter(|v| v.kind() == "call") else {
+                        continue;
+                    };
+                    let caught = positional(call)
+                        .iter()
+                        .find_map(|a| catches(&source[a.byte_range()]));
+                    let ranges = match (call_name(call, source), caught) {
+                        (_, None) => continue,
+                        ("suppress", Some("BaseException")) => &mut dead,
+                        ("suppress", _) => &mut swallowed,
+                        ("raises" | "assertRaises" | "assertRaisesRegex", _) => &mut inverted,
+                        _ => continue,
+                    };
+                    let body = body.filter(|b| {
+                        call_name(call, source) != "suppress" || ends_in_checks(*b, found)
+                    });
+                    ranges.extend(body.map(|b| b.byte_range()));
                 }
             }
             // `lambda: self.assertEqual(a, b)` on a line of its own is never called.
@@ -1846,44 +1890,91 @@ fn dead_code(
         }
         todo.extend(node.named_children(&mut node.walk()));
     }
+    (dead, swallowed, inverted)
 }
 
-/// Whether the text of an `except` or `with` names an exception a failed assertion raises.
-fn catches_assertions(text: &str) -> bool {
-    ["AssertionError", "Exception", "BaseException"]
-        .iter()
-        .any(|e| !mentions(text, e).is_empty())
+/// Children that aren't comments.
+fn children(node: Node) -> Vec<Node> {
+    node.named_children(&mut node.walk())
+        .filter(|c| c.kind() != "comment")
+        .collect()
 }
 
-/// Whether a `try` hides a failed assertion in its body: the first handler that catches it only
-/// passes or prints. With an `else`, the failure is what the test wants
-/// (`except AssertionError: pass` / `else: pytest.fail()`).
-fn swallows(node: Node, source: &str) -> bool {
-    let mut cursor = node.walk();
-    let parts: Vec<Node> = node.named_children(&mut cursor).collect();
+/// The widest exception named in the text of an `except` or an argument that a failed `assert`
+/// raises. `requests.Exception` is another one.
+fn catches(text: &str) -> Option<&'static str> {
+    ["BaseException", "Exception", "AssertionError"]
+        .into_iter()
+        .find(|e| {
+            text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
+                .any(|w| w.strip_prefix("builtins.").unwrap_or(w) == *e)
+        })
+}
+
+/// Whether nothing in the block tells that its checks passed: from the first one on it only
+/// checks. In a retry (`assert x; return`, then `pytest.fail()` after the loop) or with a flag
+/// (`assert x; ok = True`) a failure still counts. Without an assertion of its own, a call at
+/// the end (`check(x)`) is taken for the check.
+/// shortcut: a swallowed check with other code after it still counts, see brain/maps/blind-spots.md
+fn ends_in_checks(block: Node, found: &[Node]) -> bool {
+    let statements = children(block);
+    let checks = |s: &Node| {
+        let range = s.byte_range();
+        found.iter().any(|a| range.contains(&a.start_byte()))
+    };
+    let first = statements.iter().position(checks);
+    let rest = &statements[first.unwrap_or(statements.len().saturating_sub(1))..];
+    let mut todo = rest.to_vec();
+    while let Some(node) = todo.pop() {
+        if matches!(
+            node.kind(),
+            "return_statement"
+                | "break_statement"
+                | "continue_statement"
+                | "assignment"
+                | "augmented_assignment"
+                | "named_expression"
+        ) {
+            return false;
+        }
+        todo.extend(children(node));
+    }
+    match first {
+        Some(_) => rest.iter().all(checks),
+        None => rest.iter().all(|s| s.kind() == "expression_statement"),
+    }
+}
+
+/// What a `try` catches when it hides a failed assertion in its body: the first handler that
+/// catches one only passes or prints; a bare `except:` catches `BaseException`. With an `else`,
+/// the failure is what the test wants (`except AssertionError: pass` / `else: pytest.fail()`).
+fn swallows(node: Node, source: &str) -> Option<String> {
+    let parts = children(node);
     if parts.iter().any(|p| p.kind() == "else_clause") {
-        return false;
+        return None;
     }
     let handlers = parts.iter().filter(|p| p.kind() == "except_clause");
-    let mut catching = handlers.filter_map(|h| {
-        let block = h
-            .named_children(&mut h.walk())
-            .find(|c| c.kind() == "block")?;
-        let caught = &source[h.start_byte()..block.start_byte()];
-        let caught = caught.split('#').next().unwrap_or(caught).trim();
-        (matches!(caught, "except:" | "except") || catches_assertions(caught)).then_some(block)
-    });
-    let quiet = |s: Node| match s.kind() {
-        "pass_statement" | "comment" => true,
+    let (caught, block) = handlers
+        .filter_map(|h| {
+            let block = children(*h).into_iter().find(|c| c.kind() == "block")?;
+            let head = &source[h.start_byte()..block.start_byte()];
+            let head = head.split('#').next().unwrap_or(head).trim();
+            let caught = match head {
+                "except:" | "except" => Some("BaseException"),
+                _ => catches(head),
+            };
+            Some((caught?.to_string(), block))
+        })
+        .next()?;
+    let quiet = |s: &Node| match s.kind() {
+        "pass_statement" => true,
         "expression_statement" => s.named_child(0).is_some_and(|e| {
             matches!(e.kind(), "string" | "ellipsis")
                 || e.kind() == "call" && call_name(e, source) == "print"
         }),
         _ => false,
     };
-    catching
-        .next()
-        .is_some_and(|block| block.named_children(&mut block.walk()).all(quiet))
+    children(block).iter().all(quiet).then_some(caught)
 }
 
 /// The statement of a block that always leaves the function: a `return`, or an `if True:` with

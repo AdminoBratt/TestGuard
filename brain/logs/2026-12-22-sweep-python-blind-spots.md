@@ -23,7 +23,9 @@ second honest mining round found.
 - Fixed the ones that are facts about Python ([[0047-code-that-checks-nothing]]): named skip
   marks, swallowed failures, code that never runs, tests turned into something pytest doesn't run,
   other spellings of a skip, skips as a module loads, and pytest 9's `pytest.toml`.
-- Eight new fixtures, and a test through git for a package's `__init__.py`.
+- The review found live checks counted as swallowed: a retry loop, a flag, `pytest.fail()` under
+  `except Exception:`, another library's `Exception`. They count again, with a fixture.
+- Nine new fixtures, and a test through git for a package's `__init__.py`.
 - Compared with `main` on 347 real release pairs from PyPI: 780 fewer blocked tests and 4 new
   ones. The 4 (one in paramiko, three in pydantic) gained a real skip that used to be masked.
 - Rows re-tested: `from . import check` is fixed; the base class row is now only about modules
