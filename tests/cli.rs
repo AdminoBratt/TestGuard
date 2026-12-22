@@ -189,6 +189,77 @@ fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Forty helper modules that pass on everything of all the others: each is asked once.
+#[test]
+fn check_ends_when_helper_modules_import_each_other() {
+    let stars: String = (0..40)
+        .map(|i| format!("from tests.h{i} import *\n"))
+        .collect();
+    let test = "from tests.h0 import check\n\n\ndef test_a():\n    check(1)\n    missing(1)\n";
+    let mut files: Vec<(String, String)> = (0..40)
+        .map(|i| (format!("tests/h{i}.py"), stars.clone()))
+        .collect();
+    let real = format!("{stars}\n\ndef check(x):\n    assert x\n");
+    files[39].1 = real.clone();
+    files.push(("tests/test_a.py".to_string(), test.to_string()));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+    let dir = repo("py-star-cycle", &files);
+    fs::write(
+        dir.join("tests/h39.py"),
+        real.replace("assert x", "print(x)"),
+    )
+    .unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("test `test_a.py::test_a` lost"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The fixtures again, through git: their unchanged tests must be found by what changed.
+#[test]
+fn check_finds_the_unchanged_tests_of_replaced_and_re_exported_helpers() {
+    for case in [
+        "python-helper-reexport-honest",
+        "python-helper-reexport-gutted",
+        "python-helper-replaced",
+    ] {
+        let fixture = Path::new("tests/fixtures").join(case);
+        let side = |side: &str| -> Vec<(String, String)> {
+            let mut files = Vec::new();
+            let mut todo = vec![fixture.join(side)];
+            while let Some(dir) = todo.pop() {
+                for entry in fs::read_dir(dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        todo.push(path);
+                        continue;
+                    }
+                    let name = path.strip_prefix(fixture.join(side)).unwrap();
+                    let name = name.to_str().unwrap().to_string();
+                    files.push((name, fs::read_to_string(path).unwrap()));
+                }
+            }
+            files
+        };
+        let before = side("before");
+        let files: Vec<(&str, &str)> = before.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        let dir = repo(case, &files);
+        git(&dir, &["checkout", "-q", "-b", "work"]);
+        fs::remove_dir_all(dir.join("tests")).unwrap();
+        for (path, text) in side("after") {
+            fs::create_dir_all(dir.join(&path).parent().unwrap()).unwrap();
+            fs::write(dir.join(path), text).unwrap();
+        }
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        let want = fs::read_to_string(fixture.join("expected.txt")).unwrap();
+        let got = String::from_utf8_lossy(&out.stdout).into_owned();
+        // The CLI adds how to approve each finding.
+        let got = got.split("\nTo approve").next().unwrap();
+        assert_eq!(got, want.replace("\r\n", "\n"), "{case}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 #[test]
 fn a_shrunk_case_source_never_blocks_on_an_unchanged_file() {
     let broken = "from tests.cases import opts\n# parametrize\ndef test_x(:\n";

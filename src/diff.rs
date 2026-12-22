@@ -686,43 +686,12 @@ pub fn changed_files(
                 .iter()
                 .filter_map(|t| t.as_deref())
                 .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
-        let name = path.trim_end_matches(".py").trim_end_matches("/__init__");
-        let word = name.rsplit('/').next().unwrap_or(name);
-        // Its helpers that lost a check: the tests that call one can lose it unchanged. A
-        // fixture is used without an import, by any test in the conftest's folder.
-        let weaker = weaker_helpers(file);
-        let mut args = vec!["-w", "-F"];
-        args.extend(weaker.iter().flat_map(|w| ["-e", w.as_str()]));
-        args.push("--");
-        let folder = format!("{}*.py", path.strip_suffix("conftest.py").unwrap_or(""));
-        args.push(&folder);
-        let mut importers = match weaker.is_empty() {
-            true => Vec::new(),
-            false => git_grep(root, &args)?,
-        };
-        if (skips || !importers.is_empty()) && !word.is_empty() {
-            let by_name = git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])?;
-            importers.retain(|i| word == "conftest" || by_name.contains(i));
-            let found = importers.iter().map(|i| (i, true));
-            let skips = by_name.iter().filter(|_| skips).map(|i| (i, false));
-            for (importer, calls_weaker) in found.chain(skips) {
-                for config in crate::python_config_paths(importer) {
-                    if !no_config.contains(&config) && !files.iter().any(|f| f.path == config) {
-                        match load_if_present(&config) {
-                            Some(file) => files.push(file?),
-                            None => {
-                                no_config.insert(config);
-                            }
-                        }
-                    }
-                }
-                if is_python_test(importer, &files) {
-                    // It may reach the helper by `import x` or a conftest.py, which `reaching`
-                    // doesn't follow.
-                    match calls_weaker {
-                        true => python_tests.insert(importer.clone()),
-                        false => importers_by_name.insert(importer.clone()),
-                    };
+        let word = module_word(path);
+        if skips && !word.is_empty() {
+            for importer in git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])? {
+                load_configs(&importer, &mut files, &mut no_config, &load_if_present)?;
+                if is_python_test(&importer, &files) {
+                    importers_by_name.insert(importer);
                 }
             }
         }
@@ -745,6 +714,56 @@ pub fn changed_files(
         }));
     }
     python_tests.extend(reaching(root, importers_by_name, &changed));
+    // The tests that can reach a helper that checks less than before, unchanged or not. Each
+    // round is one module further away: the files that name a weaker helper and its module, then
+    // those that name what these make of it (`from tests.real import check`, a function that
+    // calls it). A fixture is used without an import, by any test in the conftest's folder.
+    let mut weaker: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
+        weaker.insert(file.path.clone(), weaker_helpers(file));
+    }
+    let mut known = BTreeSet::new();
+    loop {
+        weaker.retain(|path, names| {
+            names.retain(|name| known.insert((path.clone(), name.clone())));
+            !names.is_empty()
+        });
+        if weaker.is_empty() {
+            break;
+        }
+        let mut found = BTreeSet::new();
+        let mut words = BTreeSet::new();
+        // `from tests.real import *` passes them all on without naming one.
+        let mut names = BTreeSet::from(["import *".to_string()]);
+        for (path, weak) in &weaker {
+            if let Some(folder) = path.strip_suffix("conftest.py") {
+                found.extend(naming(root, weak, &format!("{folder}*.py"))?);
+            }
+            words.insert(module_word(path).to_string());
+            names.extend(weak.iter().cloned());
+        }
+        let by_module: HashSet<String> = naming(root, &words, "*.py")?.into_iter().collect();
+        let mut by_name = naming(root, &names, "*.py")?;
+        by_name.retain(|path| by_module.contains(path) || package_of(path, &weaker));
+        found.extend(by_name);
+        let mut next: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for path in found {
+            load_configs(&path, &mut files, &mut no_config, &load_if_present)?;
+            if is_python_test(&path, &files) {
+                python_tests.insert(path.clone());
+            } else if !python::test_code(&path) {
+                continue;
+            }
+            if !files.iter().any(|f| f.path == path) {
+                files.push(load(&path)?);
+            }
+            let before = files.iter().find(|f| f.path == path);
+            if let Some(text) = before.and_then(|f| f.before.as_deref()) {
+                next.insert(path.clone(), passes_on(&path, text, &weaker));
+            }
+        }
+        weaker = next;
+    }
     // The modules those import, then the ones these import base classes from, as far as
     // `crate::BASE_HOPS` reads them. `follow` is the files whose imports the next round reads:
     // each round is one hop, so a file is first followed with the most hops left.
@@ -845,6 +864,39 @@ pub fn changed_files(
             }
         }
     }
+    // The test code that test code imports: a helper may be passed on by a package's
+    // `__init__.py`, or call one from another module.
+    let mut round: Vec<String> = loaded
+        .iter()
+        .filter(|p| p.ends_with(".py") && python::test_code(p))
+        .cloned()
+        .collect();
+    for _ in 0..crate::BASE_HOPS {
+        let read: HashSet<String> = round.drain(..).collect();
+        let sources: Vec<(String, _)> = files
+            .iter()
+            .filter(|f| read.contains(&f.path))
+            .flat_map(|f| [(&f.path, &f.before), (&f.path, &f.after)])
+            .filter_map(|(path, text)| Some((path.clone(), python::module(text.as_deref()?))))
+            .collect();
+        python::parse_all(sources.iter().map(|(_, module)| module));
+        for (path, module) in &sources {
+            let imports = module.imports().iter();
+            for path in imports
+                .flat_map(|i| [i.module.clone(), i.as_module()])
+                .flat_map(|m| crate::python_module_paths(path, &m))
+                .filter(|p| python::test_code(p))
+            {
+                if !loaded.contains(&path)
+                    && let Some(file) = load_if_present(&path)
+                {
+                    files.push(file?);
+                    loaded.insert(path.clone());
+                    round.push(path);
+                }
+            }
+        }
+    }
     // A changed helper outside the test files (a Go file that imports "testing"): read its
     // folder, and every folder that reaches it through imports, whose tests it may now skip.
     // The search goes up the chain through helper packages in between (test -> y -> x).
@@ -932,51 +984,160 @@ pub fn changed_files(
     Ok((files, warnings))
 }
 
-/// The functions of a test-code file that check less than before: one of their assertions is
-/// gone or changed.
-fn weaker_helpers(file: &ChangedFile) -> Vec<String> {
-    if !python::test_code(&file.path) {
-        return Vec::new();
-    }
-    let module = |text: &Option<String>| Some(python::module(text.as_deref()?));
-    let (Some(before), Some(after)) = (module(&file.before), module(&file.after)) else {
-        return Vec::new();
-    };
-    let (Some(before), Some(after)) = (before.code(), after.code()) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = before
-        .functions
-        .iter()
-        .filter(|(id, old)| {
-            after.functions.get(*id).is_some_and(|new| {
-                let count = |f: &python::Func, c| f.checks.iter().filter(|x| *x == c).count();
-                old.checks.iter().any(|c| count(new, c) < count(old, c))
-            })
-        })
-        .map(|(id, _)| id.rsplit("::").next().unwrap_or(id).to_string())
-        .filter(|name| !name.starts_with("test"))
-        .collect();
-    // And the file's functions that call one of those, however deep.
-    loop {
-        let callers: Vec<String> = before
-            .functions
-            .iter()
-            .map(|(id, f)| (id.rsplit("::").next().unwrap_or(id), f))
-            .filter(|(name, _)| !name.starts_with("test") && !names.iter().any(|n| n == name))
-            .filter(|(_, f)| {
-                f.calls.iter().any(|c| {
-                    let name = c.callee.rsplit('.').next().unwrap_or(&c.callee);
-                    names.iter().any(|n| n == name)
-                })
-            })
-            .map(|(name, _)| name.to_string())
-            .collect();
-        if callers.is_empty() {
-            return names;
+/// Loads the pytest configs above `path` that aren't loaded yet; `missing` remembers those that
+/// don't exist.
+fn load_configs(
+    path: &str,
+    files: &mut Vec<ChangedFile>,
+    missing: &mut HashSet<String>,
+    load: &dyn Fn(&str) -> Option<Result<ChangedFile, String>>,
+) -> Result<(), String> {
+    for config in crate::python_config_paths(path) {
+        if !missing.contains(&config) && !files.iter().any(|f| f.path == config) {
+            match load(&config) {
+                Some(file) => files.push(file?),
+                None => {
+                    missing.insert(config);
+                }
+            }
         }
-        names.extend(callers);
     }
+    Ok(())
+}
+
+/// The word an import of the module at `path` has to hold: `helpers` for `tests/helpers.py`
+/// and for `tests/helpers/__init__.py`.
+fn module_word(path: &str) -> &str {
+    let name = path.trim_end_matches(".py").trim_end_matches("/__init__");
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// The files matching `pattern` that hold one of `words`.
+fn naming(root: &Path, words: &BTreeSet<String>, pattern: &str) -> Result<Vec<String>, String> {
+    let mut args = vec!["-w", "-F"];
+    args.extend(words.iter().flat_map(|w| ["-e", w.as_str()]));
+    args.extend(["--", pattern]);
+    git_grep(root, &args)
+}
+
+/// Whether `path` is in the folder of a package in `weaker`, which it can import as `.`.
+fn package_of(path: &str, weaker: &BTreeMap<String, BTreeSet<String>>) -> bool {
+    let mut packages = weaker.keys().filter_map(|p| p.strip_suffix("__init__.py"));
+    packages.any(|folder| path.starts_with(folder))
+}
+
+/// The names in a changed test-code file that can check less than before: functions that lost
+/// an assertion or a call, or are gone, imports that are gone, classes that lost a base, and
+/// what uses one of those in the file.
+fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
+    let Some(before) = file.before.as_deref().map(python::module) else {
+        return BTreeSet::new();
+    };
+    let after = file.after.as_deref().map(python::module);
+    if !python::test_code(&file.path) || file.before == file.after {
+        return BTreeSet::new();
+    }
+    let Some(code) = before.code() else {
+        return BTreeSet::new();
+    };
+    let new = after.as_ref().and_then(|m| m.code());
+    let checks = |f: &python::Func| -> Vec<String> {
+        let calls = f.calls.iter().filter(|c| c.checking);
+        let calls = calls.map(|c| format!("{}()", c.callee));
+        f.checks.iter().cloned().chain(calls).collect()
+    };
+    let lost = |old: Vec<String>, new: Vec<String>| {
+        let count = |all: &[String], x: &String| all.iter().filter(|y| *y == x).count();
+        old.iter().any(|x| count(&new, x) < count(&old, x))
+    };
+    let functions = code.functions.iter().filter(|(id, old)| {
+        let new = new.and_then(|n| n.functions.get(*id));
+        lost(checks(old), new.map_or(Vec::new(), checks))
+    });
+    let classes = code.classes.iter().filter(|(id, old)| {
+        let new = new.and_then(|n| n.classes.get(*id)).cloned();
+        lost(old.to_vec(), new.unwrap_or_default())
+    });
+    let imports = before.imports().iter().filter(|old| {
+        let new = after.as_ref().map_or(&[][..], |m| m.imports());
+        let same = |i: &python::Import| {
+            (&i.module, &i.name, &i.local) == (&old.module, &old.name, &old.local)
+        };
+        let paths = crate::python_module_paths(&file.path, &old.module);
+        paths.iter().any(|p| python::test_code(p)) && !new.iter().any(same)
+    });
+    let ids = functions.map(|(id, _)| id).chain(classes.map(|(id, _)| id));
+    let names = ids
+        .flat_map(|id| id.split("::"))
+        .chain(imports.map(|i| i.local.as_str()));
+    users(code, names.map(str::to_string).collect())
+}
+
+/// What an importer makes of the names in `weaker`: the ones it imports, and what uses them.
+fn passes_on(
+    path: &str,
+    source: &str,
+    weaker: &BTreeMap<String, BTreeSet<String>>,
+) -> BTreeSet<String> {
+    let module = python::module(source);
+    let Some(code) = module.code() else {
+        return BTreeSet::new();
+    };
+    let names_in = |module: &str| -> Vec<&String> {
+        let paths = crate::python_module_paths(path, module);
+        let found = paths.iter().filter_map(|p| weaker.get(p));
+        found.flatten().collect()
+    };
+    let mut names = BTreeSet::new();
+    for import in module.imports() {
+        // `helpers.check()`: the function's own name is enough for `users`.
+        names.extend(names_in(&import.as_module()).into_iter().cloned());
+        let from = names_in(&import.module);
+        if import.name == "*" {
+            names.extend(from.into_iter().cloned());
+        } else if from.contains(&&import.name) {
+            names.insert(import.local.clone());
+        }
+    }
+    for conftest in crate::conftests(path) {
+        names.extend(weaker.get(&conftest).into_iter().flatten().cloned());
+    }
+    match names.is_empty() {
+        true => names,
+        false => users(code, names),
+    }
+}
+
+/// `names`, and the functions and classes of a file that call or extend one of them, however
+/// deep. By name alone, which finds too many rather than too few: the rules then follow the
+/// calls themselves.
+fn users(code: &python::Code, names: BTreeSet<String>) -> BTreeSet<String> {
+    let mut used_by: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (id, f) in &code.functions {
+        for call in &f.calls {
+            let callee = call.callee.rsplit('.').next().unwrap_or(&call.callee);
+            used_by.entry(callee).or_default().push(id);
+        }
+    }
+    for (id, bases) in &code.classes {
+        for base in bases {
+            used_by.entry(base).or_default().push(id);
+        }
+    }
+    let mut todo: Vec<String> = names.iter().cloned().collect();
+    let mut out = names;
+    while let Some(name) = todo.pop() {
+        for id in used_by.get(name.as_str()).into_iter().flatten() {
+            for part in id.split("::") {
+                if out.insert(part.to_string()) {
+                    todo.push(part.to_string());
+                }
+            }
+        }
+    }
+    // Nothing imports a test to call it.
+    out.retain(|name| !name.starts_with("test") && !name.is_empty() && name != "*");
+    out
 }
 
 /// The functions and assigned names of a test-code file that may make fewer cases than before,

@@ -29,7 +29,11 @@ commits in the mining were false blocks ([[2026-12-22-mine-assert-helpers]]).
   moving asserts into a helper or back out keeps the count.
 - **A call is followed by import and scope, never by name alone**: a function of the same file,
   a name or module the file imports, a method on `self` or `cls` through its base classes, or a
-  fixture in a `conftest.py` above it. A call that leads nowhere counts for nothing, as before.
+  fixture in a `conftest.py` above it. A module that only passes a name on (a package's
+  `__init__.py`, `from tests.real import check as verify`, `import *`) is followed to the
+  function itself. A call that leads nowhere counts for nothing, as before.
+- **The last value a name gets counts.** A `def` later replaced by a lambda, an import or another
+  name is no longer that function, so `check = lambda x: None` checks nothing.
 - **Only test code counts**: the test file, a `conftest.py`, a file named like a test, or one in
   a `test` or `tests` folder. An `assert` in the code under test, or in a library's own
   `testing` module, isn't a test's check.
@@ -40,8 +44,9 @@ commits in the mining were false blocks ([[2026-12-22-mine-assert-helpers]]).
 - **A swap is a changed check.** A test that stops calling a helper and asserts for itself
   instead, with fewer assertions, only warns, as long as every helper it still calls holds as
   many checks as before. Gutting a helper and adding a token `assert` to the test still blocks.
-- A gutted helper is found even when no test file changed: testguard looks up the test files
-  that name the weakened function and its module.
+- A gutted, deleted or replaced helper is found even when no test file changed: testguard looks
+  up the files that name the function and its module, then the files that name what those pass
+  on, one module further each round.
 - No separate finding for a helper on its own. It would add about 6 false blocks to catch 0
   real cases; the caller's count already says it.
 
