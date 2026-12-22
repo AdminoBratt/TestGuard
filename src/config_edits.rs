@@ -1,4 +1,4 @@
-//! Sorts an edit to a config file into three levels (ADR 0039): it can't affect the tests
+//! Sorts an edit to a config file into three levels (ADR 0040): it can't affect the tests
 //! (`Pass`), it might (`Warn`), or it can switch tests off (`Block`). Files are parsed and their
 //! settings compared, so comments, order and layout never count. Only the formats named in
 //! `judge` are read; any other file, and anything that won't parse, blocks (ADR 0001).

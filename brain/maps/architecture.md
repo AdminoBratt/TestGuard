@@ -39,7 +39,7 @@ flowchart LR
     config["config<br/>testguard.toml ignore list"]
     classify["classify<br/>test, snapshot, protected, other"]
     parse["parse, python<br/>tree-sitter + queries/*.scm"]
-    rules["rules<br/>pure functions"]
+    rules["rules, config_edits<br/>pure functions"]
   end
   main --> diff --> classify --> parse --> rules --> approve --> render
   config -->|drop ignored findings| rules
@@ -61,6 +61,7 @@ flowchart LR
 | Python parse | `src/python.rs` | Finds the tests in a Python test file (`test_*.py`, `*_test.py`, `test*.py` for unittest, plus the project's own `python_files`, `python_functions` and `python_classes`, read from the base version of each pytest config above the file): `test*` functions at module level or in test classes, named by pytest node id with the file, with their assertion and skip counts (skips include marks, setup code and the `if` around a def; tests pytest won't collect are dropped). A syntax error is an error ([[0025-python-test-identity]], [[0027-python-assertions]], [[0028-python-skips]], [[0029-python-test-names]], [[0031-python-imported-skips]]) | `queries/python/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/quiet_returns.scm` (a branch that returns, or a `goto`, for a warning), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`); `queries/python/tests.scm` (a Python test function and test class), `queries/python/conftest.scm` (pytest hooks and collection settings), `queries/python/assertions.scm` (what a Python assertion is), `queries/python/skips.scm` (skip and exit calls, `raise SkipTest`, `if False:` blocks), `queries/python/marks.scm` (skip marks) | parse, python |
 | Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]); the pytest part of `conftest.py`, `pyproject.toml`, `setup.cfg`, `hatch.toml` and `pixi.toml` (`python_config`) and the `pytest_*` hooks of any other non-test Python module (`python_module`, [[0026-python-protected-parts]]); warnings for changed test scripts and env files (`watched`) for quiet returns (`added_quiet_returns`, [[0023-block-and-warn]]) for fewer Python parametrize cases (`fewer_cases`) and for a Python check changed at the same count (`changed_checks`, [[0037-weakened-checks]]) | lib, diff |
+| Config edits | `src/config_edits.rs` | Sorts an edit to a GitHub workflow, tox, pytest or coverage config into pass, warn or block by parsing both versions and judging each changed setting; what it can't read blocks ([[0040-config-edits-by-setting]]) | rules |
 | Eval | `src/eval.rs`, `tests/dataset/` (Go), `tests/dataset-python/`, `tests/dataset-python-heldout/` and `tests/dataset/python-pings/`, each `{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; each dataset's score is pinned in its `expected.txt`, so every language has its own numbers ([[0017-real-commits-in-the-dataset]], [[0025-python-test-identity]]) | git, `diff`, lib |
 | Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
 | Dataset cutter | `scripts/dataset_case.py`, `scripts/patch_case.py` | Cuts a commit of a cloned Go repo into a case (its changed files and trimmed `go.mod` files), or an agent's patch on a Python repo (the test files it touched, before and after, plus the unchanged modules their test classes take a base class from). Run by hand, never by testguard ([[0017-real-commits-in-the-dataset]], [[swe-bench-verified-submissions]]) | git, `tests/dataset/`, `tests/dataset-python/` |
@@ -82,6 +83,8 @@ flowchart LR
   [[0039-local-guard-bypass]]). All are speed bumps: an agent running as the same OS user can forge a key into the store, so CI is the wall.
 - **The guard's own config is protected.** Edits to `.claude/settings*.json`, `testguard.toml`,
   test-runner config and `.github/workflows/` are findings, so the agent can't switch the guard off.
+  Where testguard can read the settings, one that can't affect the tests passes and an unclear one
+  warns ([[0040-config-edits-by-setting]]); testguard's own step always blocks.
 - **The agent can't mute findings.** The ignore list is read from the merge base, so an
   agent's edit to it counts only once a human merges it ([[0015-ignore-list]]).
 - **The agent can't move the base by committing to `main`.** The base is the last `main` a remote
@@ -110,8 +113,8 @@ Today, `testguard check [<base>]` (default `main`):
    name, [[0010-tests-per-build]]; identical-body renames allowed, [[0008-deleted-test-rule]]); the assertion-drop rule compares each
    surviving test's assertion count ([[0009-assertion-drop-rule]]); the new-skip rule flags a surviving
    test that gained skips, and a TestMain that stopped reaching `m.Run()` ([[0011-new-skip-rule]]);
-   the protected-file rule flags any added, changed or deleted protected file
-   ([[0013-protected-file-rule]]).
+   the protected-file rule flags an added, changed or deleted protected file
+   ([[0013-protected-file-rule]]), unless `config_edits` finds the change harmless.
 4. `check` drops findings under a path the base's `testguard.toml` ignores; a list it can't
    read ignores nothing and is a finding itself ([[0015-ignore-list]]).
 5. `render` prints one line per finding, a warning marked `warning:` ([[0023-block-and-warn]]);

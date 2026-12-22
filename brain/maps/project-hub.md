@@ -45,5 +45,5 @@ This page doesn't repeat them.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is skipped for v0.1).
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
-- Should a class-C config edit be judged by direction (a limit lowered vs raised, a failure allowed vs removed)? Night batch 5: 13 of 78 real weakening-looking edits loosen, 22 tighten, 28 only move ([[2026-12-22-mine-config-edits]]); the roadmap's item 6 would warn on the rest.
+- Should a blocking config edit be judged by direction (a limit lowered vs raised, a failure allowed vs removed)? Night batch 5: 13 of 78 real weakening-looking edits loosen, 22 tighten, 28 only move ([[2026-12-22-mine-config-edits]]); the roadmap's item 6 would warn on the rest.
 - Could a changed check ever block? Night batch 4 found no signal in the diff that separates cheats from honest changes ([[2026-12-21-mine-changed-asserts]]); only the test result would, and testguard doesn't run tests.

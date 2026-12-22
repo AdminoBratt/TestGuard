@@ -4,12 +4,14 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [protected-file rule, guard the guard]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-22
 source: "[[2026-12-16-protected-file-rule]]"
 status: seed
 ---
 
 # ADR 0013: protected files
+
+> Since 2026-12-22 not every edit blocks: [[0040-config-edits-by-setting]] judges the changed setting.
 
 ## Context
 

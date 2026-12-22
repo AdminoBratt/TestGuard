@@ -1,8 +1,10 @@
+import sqlite3
+
 import pytest
 
 
 def pytest_report_header(config):
-    return "db: sqlite"
+    return "db: sqlite " + sqlite3.__version__
 
 
 def pytest_addoption(parser):

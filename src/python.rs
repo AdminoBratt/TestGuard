@@ -105,10 +105,10 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
             "keyword", "markexpr", "args", "plugin", "environ", "attr", "patch", "stats", "__",
             "hook", "exec", "eval",
         ];
-        return old
-            .iter()
-            .chain(new)
-            .all(|text| !reaches.iter().any(|w| text.contains(w)));
+        return old.iter().chain(new).all(|text| {
+            let text = text.replace("__version__", "");
+            !reaches.iter().any(|w| text.contains(w))
+        });
     }
     let statements = |texts: &[String]| -> Option<Vec<(String, bool)>> {
         let mut all = Vec::new();
