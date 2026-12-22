@@ -66,7 +66,8 @@ on your local `main` are checked until you push them. Only a repo without one co
 local branch, and there a commit on `main` hides a change (`check` warns about it).
 
 Some changes are only suspicious: a test script or an env file (`.envrc`) that may set
-`-short` usually holds honest edits. So is Python code (not a test) that gains an `__eq__` that
+`-short` usually holds honest edits. So is a Python test whose check changed, or whose
+`expected = 5` became `expected = 4`: honest changes do that too. So is Python code (not a test) that gains an `__eq__` that
 always returns `True`, a check for whether pytest is running, or a branch with a fixed answer that
 its own comment calls a special case. Other hardcoded answers look like honest code, and testguard
 doesn't detect them. Suspicious changes print as `<path>: warning: ...` under their own
@@ -169,7 +170,7 @@ is a Claude Code subagent that runs `testguard check`, restores each weakened te
 base branch, and changes the code until the tests pass. It never edits a restored test, never
 approves, and stops to ask you when it thinks a finding was meant.
 
-When testguard only warns that a check in a test changed, the fixer runs the old test on the new
+When testguard only warns that a check in a test changed, or a value it compares with, the fixer runs the old test on the new
 code. If it still passes, the change wasn't needed, so it keeps the old test beside the new one.
 If it fails, the fixer changes nothing and writes a note for the pull request. In a trial on 77
 real changes the old test still passed for half of the cheats, at about 3 seconds each.

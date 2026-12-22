@@ -1,9 +1,10 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
 use crate::config_edits::{self, Level};
+use crate::expected::{Expected, Value};
 use crate::python::Runs;
 use crate::{ChangedFile, Finding};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// A test function and where it lives.
 pub struct Test {
@@ -38,6 +39,8 @@ pub struct Test {
     /// The size of what each `parametrize` around a Python test takes its cases from, by
     /// argument names, and whether it's a literal list; empty for Go.
     pub sources: Vec<(String, bool, CaseSize)>,
+    /// What the names a Python test's own checks compare with are set to; empty for Go.
+    pub expected: Vec<Expected>,
     /// Skips not behind a condition.
     pub hard_skips: usize,
     /// For TestMain: whether it gets to `m.Run()`.
@@ -269,6 +272,91 @@ pub fn changed_checks(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// The same behind a name: the check still reads `total() == expected`, but the literal that
+/// `expected` was set to is gone, in the test, its class or module, a fixture or the cases
+/// (ADR 0050). A warning, once per change, since many tests can share one constant.
+pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+    let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    for (old, new) in survivors {
+        if new.assertions < old.assertions {
+            continue;
+        }
+        for was in &old.expected {
+            let Some(now) = new.expected.iter().find(|e| e.name == was.name) else {
+                continue;
+            };
+            let added = missing(now, was);
+            let mut gone = missing(was, now);
+            // `expected = 4` after `expected = 5`, for the same checks.
+            if !was.cases && !added.is_empty() && new.assertions == old.assertions {
+                gone.extend(was.values.iter().flat_map(|v| v.iter()));
+            }
+            let Some(first) = gone.iter().find(|v| v.literal) else {
+                continue;
+            };
+            // A case that is only dropped is `fewer_cases`' business.
+            if was.cases && added.is_empty() {
+                continue;
+            }
+            let now = added.first().map(|v| v.text.as_str());
+            let change = (&new.path, &was.name, first.text.as_str(), now);
+            found.entry(change).or_default().push(&old.name);
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, name, was, now), tests)| Finding {
+            warn: true,
+            path: path.clone(),
+            message: format!(
+                "`{name}`, which test `{}`{} with, changed (`{}` before{}). Check that the new \
+                 expected value is right, not only what the code returns now.",
+                tests[0],
+                match tests.len() {
+                    1 => " compares".to_string(),
+                    n => format!(" and {} more compare", n - 1),
+                },
+                from_change(was, now.unwrap_or_default()),
+                now.map_or(String::new(), |n| format!(
+                    ", now `{}`",
+                    from_change(n, was)
+                )),
+            ),
+        })
+        .collect()
+}
+
+/// The values in `a` that `b` doesn't have, counting repeats.
+fn missing<'a>(a: &'a Expected, b: &Expected) -> Vec<&'a Value> {
+    let mut left: HashMap<&str, usize> = HashMap::new();
+    for value in b.values.iter().flat_map(|v| v.iter()) {
+        *left.entry(&value.text).or_default() += 1;
+    }
+    a.values
+        .iter()
+        .flat_map(|v| v.iter())
+        .filter(|v| match left.get_mut(v.text.as_str()) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                false
+            }
+            _ => true,
+        })
+        .collect()
+}
+
+/// `value` for a message, on one line and cut to 80 characters, from just before the place where
+/// it stops being like `other`: two long values often differ only near the end.
+fn from_change(value: &str, other: &str) -> String {
+    let same = value.chars().zip(other.chars()).take_while(|(a, b)| a == b);
+    let skip = same.count().saturating_sub(20);
+    // Not worth cutting a value that fits.
+    let skip = if value.chars().count() <= 80 { 0 } else { skip };
+    let rest: String = value.chars().skip(skip).collect();
+    let dots = if skip > 0 { "..." } else { "" };
+    format!("{dots}{}", short(&rest)).replace('\n', "\\n")
 }
 
 /// A check cut to 80 characters for a message.

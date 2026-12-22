@@ -11,6 +11,7 @@ mod config;
 mod config_edits;
 pub mod diff;
 pub mod eval;
+mod expected;
 mod makefile;
 mod noxfile;
 mod parse;
@@ -158,6 +159,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let survivors = rules::survivors(&before, &after);
     findings.extend(rules::dropped_assertions(&survivors));
     findings.extend(rules::changed_checks(&survivors));
+    findings.extend(rules::changed_expected_values(&survivors));
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
@@ -1133,6 +1135,7 @@ fn python_tests(
                     (s.names.clone(), s.literal, size)
                 })
                 .collect(),
+            expected: t.expected.clone(),
             hard_skips: 0,
             reaches_run: true,
         })
@@ -1305,6 +1308,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 quiet_returns: t.quiet_returns,
                 cases: 0,
                 sources: Vec::new(),
+                expected: Vec::new(),
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,
             });
