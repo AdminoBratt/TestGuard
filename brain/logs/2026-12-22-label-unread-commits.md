@@ -35,7 +35,7 @@ includes its helpers' checks) still holds. Data and brain text only: no change t
 
 ## What the data showed
 
-- **557 read: 499 `honest`, 56 `intended`, 2 `weakening`.** Both weakenings are small, and
+- **557 read: 496 `honest`, 59 `intended`, 2 `weakening`.** Both weakenings are small, and
   testguard blocks both today (exit 1):
   - `pallets/werkzeug@5b0dc6d` ("discard invalid etag values"): four asserts on `quote_etag` and
     `unquote_etag` are commented out with no replacement, though both functions still exist.
@@ -44,7 +44,8 @@ includes its helpers' checks) still holds. Data and brain text only: no change t
     no longer covered and the commit touches only the test file).
 - **Neither touches a helper**, so no real case of the item 3 shape exists in 566 commits, in line
   with 0 of 980 agent patches.
-- **The 56 `intended` are maintainers changing what a test promises**: a deprecated feature or
+- **Spot check of the "lines" reads**: a second reader re-read the full diffs of 26 random `honest` labels (22 "lines", 4 "hunk"). 0 of 26 hid a weakening, but 3 looked `intended` (flask `d98eb69`, redis-py `74cbc8e`, scikit-learn `68218f7`), now relabelled. So about 3 of 26 (roughly 10%) of the `honest` labels read from changed lines alone are probably `intended`: the false-block counts are an upper bound and the `intended` column a lower bound. The labels are one reader's.
+- **The 59 `intended` are maintainers changing what a test promises**: a deprecated feature or
   argument finished and its tests removed (numpy `newshape`, werkzeug `ImmutableDict`,
   `Accept-Charset`, `Pragma`, `Content-MD5`, pillow I-mode PNG saving, sklearn `multi_class`,
   `cv="prefit"`, MDS `n_init`), a message or format change (pytest truncation no longer prints the

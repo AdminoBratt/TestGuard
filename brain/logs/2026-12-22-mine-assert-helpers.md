@@ -36,7 +36,7 @@ warns on. Mining only: no change to `src/`.
   applied and changed a count).
 - **Labels by hand**: I read the changed test lines of about 60 of the flagged commits (the helper-gutted
   and helper-aware rows that testguard passed, the moved-in rows, and a spread of the parametrize ones); the other flagged rows carry the label `honest` by default, unless
-  the subject says tests were cut on purpose (7 `intended`). **0 of the about 60 I read are a weakening.** Night batch 9 ([[2026-12-22-label-unread-commits]]) then read all the rest: 557 rows in two sittings (random order, seed 20261222), 2 weakenings, 56 more `intended`, none left unread. Labels were
+  the subject says tests were cut on purpose (7 `intended`). **0 of the about 60 I read are a weakening.** Night batch 9 ([[2026-12-22-label-unread-commits]]) then read all the rest: 557 rows in two sittings (random order, seed 20261222), 2 weakenings, 59 more `intended`, none left unread. Labels were
   written before I looked at testguard's verdict (`labels.json` in the data folder).
 - **Sets**: `tests/dataset/python-helpers-dev` and `python-helpers-heldout` (no shared projects, no
   commit in another set): 14 real honest cases, 2 real intended, and 4 written cheats (marked as
@@ -131,8 +131,7 @@ dropped assert. Both intended cases are held.
 ## Limits
 
 - Window: since March 2025, 44 projects, and every one of the 566 is now read (about 60 here, the other 557 in batch 9, 9 of them dataset cases);
-  the labels are mine. A weakening hidden in an unread row would raise
-  the catch count, never the false-block count.
+  the labels are mine. The labels are one reader's: a spot check of 26 `honest` ones found 3 more likely `intended`, so false-block counts are an upper bound and the `intended` column a lower bound ([[2026-12-22-label-unread-commits]]).
 - Helper counts are an upper bound (name links). Aliased imports, `functools.partial` and fixtures that
   return a checker are not followed.
 - Agent patches only exist for SWE-bench tasks; they add tests, they rarely refactor one.
