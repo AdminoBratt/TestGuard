@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-passed-on-skips]]: a skip helper passed on by other modules is followed to the test; same findings on real edits, about as fast
 - [[2026-12-22-speed-round-2]]: Python checks made faster than before the helper rules (slowest small edit 3.8 s to 1.2 s), same findings
 - [[2026-12-22-fixer-trial]]: trial of the fixer on changed-check warnings: the old test still passes for 19 of 38 cheats and 8 of 39 honest changes; when it fails, the agent undoes about 1 in 5 honest changes, so build only the cheap half
 - [[2026-12-22-shrinking-parametrize]]: item 4 closed for Python as a warning: run-time test cases that clearly shrink; 28 warnings in 468 real release pairs, no blocks

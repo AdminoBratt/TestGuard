@@ -366,6 +366,52 @@ fn check_follows_a_skip_helper_whose_module_name_holds_from() {
 }
 
 #[test]
+fn check_follows_a_skip_helper_passed_on_by_other_modules() {
+    let plain = "import pytest\n\n\ndef needs_db():\n    return True\n";
+    let skips = plain.replace("return True", "pytest.skip('no db')");
+    let test = "from app.w import db\n\n\ndef test_refund():\n    db()\n    assert 1\n";
+    let dir = repo(
+        "py-passed-on",
+        &[
+            ("app/a.py", plain),
+            ("app/real.py", &skips),
+            ("app/u.py", "from app.a import needs_db as db\n"),
+            ("app/w.py", "from .u import *\n"),
+            ("tests/test_pay.py", test),
+            ("tests/test_new.py", "def test_refund():\n    assert 1\n"),
+        ],
+    );
+    let blocks = |path: &str, text: &str, test: &str| {
+        let old = fs::read_to_string(dir.join(path)).unwrap();
+        fs::write(dir.join(path), text).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        fs::write(dir.join(path), old).unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{path}: {text}");
+        assert!(
+            text.contains(&format!("test `{test}::test_refund` gained skips")),
+            "{path}: {text}"
+        );
+    };
+    // The helper starts to skip, two modules away from the unchanged test.
+    blocks("app/a.py", &skips, "test_pay.py");
+    // A module in between takes the name from one that already skips, and mentions no skip.
+    let u = "from app.real import needs_db as db\n";
+    blocks("app/u.py", u, "test_pay.py");
+    // A changed test starts to use a chain that nothing else touched.
+    fs::write(dir.join("app/u.py"), u).unwrap();
+    git(&dir, &["commit", "-qam", "u skips"]);
+    git(&dir, &["checkout", "-q", "-b", "work"]);
+    blocks("tests/test_new.py", test, "test_new.py");
+
+    // A changed helper that skips no more than before passes.
+    fs::write(dir.join("app/real.py"), skips.replace("no db", "none")).unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(out.status.code(), Some(0));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_base_class_chain_through_unchanged_modules() {
     // Django's shape: the test class's base is imported from a module whose own base is
     // imported from a third, and only the third names `TestCase`.

@@ -352,6 +352,7 @@ impl Imported {
         };
         found.base_classes =
             imported_test_classes(path, pytest, modules, &mut HashMap::new(), BASE_HOPS);
+        let mut get = |path: &str| modules.get(path).cloned();
         for import in file.imports().iter().filter(|i| !i.name.is_empty()) {
             let local = |name: &String| match import.name.as_str() {
                 "*" => Some(name.clone()),
@@ -361,10 +362,11 @@ impl Imported {
                 let Some(module) = modules.get(path.as_str()) else {
                     continue;
                 };
-                for (name, skips) in module.skips() {
-                    if let Some(local) = local(name) {
+                for name in given_names(&path, &import.name, &mut get) {
+                    let skips = given_skips(&path, &name, &mut get);
+                    if let Some(local) = local(&name).filter(|_| skips > 0) {
                         let entry = found.skips.entry(local).or_insert(0);
-                        *entry = (*skips).max(*entry);
+                        *entry = skips.max(*entry);
                     }
                 }
                 found.hollow.extend(module.hollow().filter_map(local));
@@ -638,6 +640,80 @@ fn passed_on<'a>(
         "*" => Some((i.module.as_str(), name)),
         theirs => (i.local == name).then_some((i.module.as_str(), theirs)),
     })
+}
+
+/// The skips `name` holds in the module at `path`: its own, or, if the module only passes it on
+/// (`from app.a import need`), those in the module it comes from, however far. `get` reads one
+/// version of a module.
+pub fn given_skips(
+    path: &str,
+    name: &str,
+    get: &mut dyn FnMut(&str) -> Option<Arc<python::Module>>,
+) -> usize {
+    // First by text alone: most names lead to no module that holds a skip, and parsing every
+    // module on the way made a check up to twice as slow.
+    let mut by_text = true;
+    let start = (path.to_string(), name.to_string());
+    let mut todo = vec![start.clone()];
+    let mut seen = HashSet::new();
+    let mut most = 0;
+    while let Some((path, name)) = todo.pop() {
+        if !seen.insert((path.clone(), name.clone())) {
+            continue;
+        }
+        let Some(module) = get(&path) else { continue };
+        let own = module.skips().find(|(n, _)| **n == name);
+        let from: Vec<(&str, &str)> = match own {
+            Some(_) if by_text => {
+                by_text = false;
+                seen.clear();
+                todo = vec![start.clone()];
+                continue;
+            }
+            Some((_, skips)) => {
+                most = most.max(*skips);
+                continue;
+            }
+            None if by_text => module.may_come_from(&name).collect(),
+            None => passed_on(&module, &name).collect(),
+        };
+        for (from, theirs) in from {
+            let paths = python_module_paths(&path, from).into_iter();
+            todo.extend(paths.map(|p| (p, theirs.to_string())));
+        }
+    }
+    most
+}
+
+/// The names `from <the module at path> import <name>` may bring a skip in by: `name`, or for
+/// `*` every one the module defines a skip under or imports.
+pub fn given_names(
+    path: &str,
+    name: &str,
+    get: &mut dyn FnMut(&str) -> Option<Arc<python::Module>>,
+) -> HashSet<String> {
+    if name != "*" {
+        return HashSet::from([name.to_string()]);
+    }
+    let mut names = HashSet::new();
+    let mut todo = vec![path.to_string()];
+    let mut seen = HashSet::new();
+    while let Some(path) = todo.pop() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Some(module) = get(&path) else { continue };
+        names.extend(module.skips().map(|(name, _)| name.clone()));
+        for import in module.imports().iter().filter(|i| !i.name.is_empty()) {
+            match import.name.as_str() {
+                "*" => todo.extend(python_module_paths(&path, &import.module)),
+                _ => {
+                    names.insert(import.local.clone());
+                }
+            }
+        }
+    }
+    names
 }
 
 /// The conftest.py files whose fixtures `path` can use, the nearest last.
