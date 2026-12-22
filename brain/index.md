@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 Every log, newest first.
 
 - [[2026-12-22-count-helper-checks]]: item 3 closed for Python: a test's checks include its helpers', so gutting one blocks and moving asserts into one doesn't; on 339 real release pairs 12 test files cleared, 1 newly blocked
+- [[2026-12-22-mine-honest-round-2]]: main on 587 honest commits (5.5% blocked, was 8.2%) and on 34 fresh projects (4.3% blocked); ranked causes; a skip mark kept in a variable passes silently
 - [[2026-12-22-config-edit-rule]]: config edits judged by setting: harmless ones pass, unclear ones warn; honest blocks on 2,287 mined config commits fall from 1,688 to 576, all 13 real loosening edits still block
 - [[2026-12-22-crash-or-hang-blocks]]: a crash, stack overflow or hang of testguard ends in a block, and deeply nested code is checked
 - [[2026-12-22-python-parse-cache]]: Python checks on big repos from 22 s to 1.6 s at the 90th percentile, same findings
