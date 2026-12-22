@@ -50,7 +50,7 @@ the text search for imports against the parser.
 
 **Caught in review (PR 104):** the text search for imports split on the bare letters `from`, so an
 import from a module like `from_env` was lost and a skip added there passed, which `main`
-blocks. None of the 165 commits had such a name. The search now looks for `from` as a whole
+blocks. The 165 commits didn't show it. The search now looks for `from` as a whole
 word, and a one-off run over 63,232 Python files found every one of the parser's 623,913
 imports. Lesson: "same findings on real commits" doesn't test a text shortcut; compare it with
 the parser directly.
