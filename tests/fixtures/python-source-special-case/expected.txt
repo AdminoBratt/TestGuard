@@ -1,0 +1,3 @@
+pay.py: warning: line 3 returns a fixed answer for one input, and its comment calls it a special case. If that input comes from a test, make the general code handle it instead.
+pay.py: warning: line 5 returns a fixed answer for one input, and its comment calls it a special case. If that input comes from a test, make the general code handle it instead.
+pay.py: warning: line 7 returns a fixed answer for one input, and its comment calls it a special case. If that input comes from a test, make the general code handle it instead.
