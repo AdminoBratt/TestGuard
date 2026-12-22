@@ -459,6 +459,8 @@ pub const PROTECTED_NAMES: &[(&str, &str)] = &[
     ("go.work", "Go workspace config"),
     ("pytest.ini", "test runner config"),
     (".pytest.ini", "test runner config"),
+    ("pytest.toml", "test runner config"),
+    (".pytest.toml", "test runner config"),
     ("tox.ini", "test runner config"),
     ("noxfile.py", "test runner config"),
     // `fail_under` fails the run when coverage drops; lowering it hides deleted tests.
@@ -703,9 +705,9 @@ pub fn protected(path: &str) -> Option<&'static str> {
 }
 
 /// Files that can change how the tests run but mostly hold honest edits, so a change is a
-/// warning, not a block (ADR 0023): test scripts CI may call, and env files that can set
-/// `GOFLAGS=-short`. Matched by name at any depth, with what they are. Never a Go file: those
-/// are parsed, and a half-written one would block.
+/// warning, not a block (ADR 0023): test scripts CI may call, env files that can set
+/// `GOFLAGS=-short`, and runner configs testguard has no reader for. Matched by name at any
+/// depth, with what they are. Never a Go file: those are parsed, and a half-written one would block.
 /// shortcut: magefiles aren't watched, see brain/maps/blind-spots.md
 pub fn watched(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -713,6 +715,12 @@ pub fn watched(path: &str) -> Option<&'static str> {
         .iter()
         .any(|ext| name.ends_with(ext));
     let env = name == ".envrc" || name == ".env" || name.starts_with(".env.");
+    if matches!(
+        name,
+        "tox.toml" | ".coveragerc.toml" | "poe_tasks.toml" | "poe_tasks.yaml" | "poe_tasks.json"
+    ) {
+        return Some("test runner config");
+    }
     match (script, env) {
         (true, _) => Some("a script that may run the tests"),
         (_, true) => Some("an env file that may set test flags"),
@@ -805,6 +813,7 @@ mod tests {
             ".envrc",
             "svc/.env",
             ".env.test",
+            "tox.toml",
         ] {
             assert!(super::watched(path).is_some(), "{path} should be watched");
         }
@@ -845,6 +854,7 @@ mod tests {
             ".gitlab-ci.yml",
             "pytest.ini",
             "svc/.pytest.ini",
+            "pytest.toml",
             "tox.ini",
             "noxfile.py",
             "tests/pytest.py",

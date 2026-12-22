@@ -207,7 +207,7 @@ pub fn python_config_paths(path: &str) -> Vec<String> {
 pub fn python_module_paths(path: &str, module: &str) -> Vec<String> {
     let dots = module.len() - module.trim_start_matches('.').len();
     let rest = module[dots..].replace('.', "/");
-    if rest.is_empty() {
+    if module.is_empty() {
         return Vec::new();
     }
     let dirs: Vec<&str> = path.split('/').collect();
@@ -224,6 +224,10 @@ pub fn python_module_paths(path: &str, module: &str) -> Vec<String> {
         }
         bases
     };
+    // `from . import check`: the package itself.
+    if rest.is_empty() {
+        return bases.iter().map(|b| format!("{b}__init__.py")).collect();
+    }
     bases
         .iter()
         .flat_map(|b| [format!("{b}{rest}.py"), format!("{b}{rest}/__init__.py")])
@@ -336,6 +340,26 @@ impl Imported {
         };
         found.base_classes =
             imported_test_classes(path, pytest, modules, &mut HashMap::new(), BASE_HOPS);
+        // A module that skips as it loads: one this file imports, or a package it is in.
+        let loaded = file.imports().iter().flat_map(|i| {
+            [i.module.clone(), i.as_module()]
+                .into_iter()
+                .flat_map(|m| python_module_paths(path, &m))
+        });
+        let packages = path
+            .match_indices('/')
+            .map(|(i, _)| format!("{}/__init__.py", &path[..i]));
+        let whole: HashSet<String> = loaded.chain(packages).collect();
+        let stops: usize = whole
+            .iter()
+            .filter_map(|p| modules.get(p.as_str()))
+            .flat_map(|m| m.skips())
+            .filter(|(name, _)| *name == python::WHOLE_MODULE)
+            .map(|(_, skips)| skips)
+            .sum();
+        if stops > 0 {
+            found.skips.insert(python::WHOLE_MODULE.to_string(), stops);
+        }
         for import in file.imports().iter().filter(|i| !i.name.is_empty()) {
             let local = |name: &String| match import.name.as_str() {
                 "*" => Some(name.clone()),
@@ -346,7 +370,9 @@ impl Imported {
                     continue;
                 };
                 for (name, skips) in module.skips() {
-                    if let Some(local) = local(name) {
+                    if name != python::WHOLE_MODULE
+                        && let Some(local) = local(name)
+                    {
                         let entry = found.skips.entry(local).or_insert(0);
                         *entry = (*skips).max(*entry);
                     }
@@ -489,7 +515,10 @@ impl<'a> Helpers<'a> {
             }
             seen.insert(found.clone(), false);
             let checking = checking && call.checking;
-            let checks = self.expand(&found.0, helper, class, checking, seen, out);
+            let mut checks = self.expand(&found.0, helper, class, checking, seen, out);
+            if call.inverted {
+                checks = checks.iter().map(|c| format!("fails: {c}")).collect();
+            }
             out.helpers.push((call.callee.clone(), helper.checks.len()));
             // `def assert_ok(x): pass`, with no override that checks anything either.
             let hollow = helper.noop || module.hollow().any(|h| *h == name);

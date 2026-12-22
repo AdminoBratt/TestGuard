@@ -49,6 +49,7 @@ Every log, newest first.
 - [[2026-12-22-fixer-reruns-old-test]]: on a changed-check warning the fixer runs the old test: it passes, both tests stay; it fails, only a note for the pull request
 - [[2026-12-22-makefile-nox-travis]]: Makefile, noxfile and `.travis.yml` edits judged too: honest blocks on the mined config commits fall from 576 to 510 of 2,287, all 13 real loosening edits still block; a skip mark on `setUp` now counts
 - [[2026-12-22-fixer-trial]]: trial of the fixer on changed-check warnings: the old test still passes for 19 of 38 cheats and 8 of 39 honest changes; when it fails, the agent undoes about 1 in 5 honest changes, so build only the cheap half
+- [[2026-12-22-sweep-python-blind-spots]]: about 120 probes against real pytest; swallowed or dead checks, named skip marks and tests pytest never runs now block, with 780 fewer blocked tests on 347 real release pairs
 - [[2026-12-22-shrinking-parametrize]]: item 4 closed for Python as a warning: run-time test cases that clearly shrink; 28 warnings in 468 real release pairs, no blocks
 - [[2026-12-22-count-helper-checks]]: item 3 closed for Python: a test's checks include its helpers', so gutting one blocks and moving asserts into one doesn't; on 339 real release pairs 12 test files cleared, 1 newly blocked
 - [[2026-12-22-mine-honest-round-2]]: main on 587 honest commits (5.5% blocked, was 8.2%) and on 34 fresh projects (4.3% blocked); ranked causes; a skip mark kept in a variable passes silently

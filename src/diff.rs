@@ -688,6 +688,20 @@ pub fn changed_files(
                 .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
         let word = module_word(path);
         if skips && !word.is_empty() {
+            // A package's `__init__.py` that skips as it loads stops every test in it, whatever
+            // they import.
+            let after = file.after.as_deref().map(python::module);
+            let stops = after.is_some_and(|m| m.skips().any(|(n, _)| n == python::WHOLE_MODULE));
+            let package = path.strip_suffix("__init__.py").filter(|_| stops);
+            if let Some(folder) = package {
+                let inside = git(root, &["ls-files", "-z", "--", &format!("{folder}*.py")])?;
+                for test in inside.split_terminator('\0') {
+                    load_configs(test, &mut files, &mut no_config, &load_if_present)?;
+                    if is_python_test(test, &files) {
+                        python_tests.insert(test.to_string());
+                    }
+                }
+            }
             for importer in git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])? {
                 load_configs(&importer, &mut files, &mut no_config, &load_if_present)?;
                 if is_python_test(&importer, &files) {
