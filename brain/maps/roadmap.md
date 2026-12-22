@@ -331,6 +331,8 @@ and the agent, not a human, sees them. Check each PR with `testguard eval` on
 and `python-config-heldout` (after items 1 and 2: 6 of 17, 4 of 13, 4 of 13 and 7 of 13 honest
 blocked; the 9 `intended` config rows must stay held). The fixer trial on
 warnings is done and its cheap half built ([[0047-fixer-reruns-the-old-test]]).
+A trial of a separate agent as the judge of findings is done too ([[2026-12-22-agent-judge-trial]]); nothing is
+built, and whether to go on is my choice.
 
 **Round 3 (2026-12-22, [[2026-12-22-mine-python-round-3]]), next work in order**, measured with PRs 109, 112 and 113 in
 the build: 4.9% of 1,780 honest commits from 56 more projects blocked (4.1% without one parser
