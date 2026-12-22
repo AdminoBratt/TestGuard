@@ -82,6 +82,96 @@ pub fn conftest_parts(source: &str) -> Result<Vec<(String, String)>, String> {
     Ok(parts)
 }
 
+/// Hooks that print, or declare options and markers, so a change to one can't by itself leave a
+/// test out.
+const HARMLESS_HOOKS: &[&str] = &[
+    "pytest_report_header",
+    "pytest_terminal_summary",
+    "pytest_unconfigure",
+    "pytest_addoption",
+    "pytest_configure",
+];
+
+/// Whether the change to conftest hook `name` (its text on each side, `conftest_parts`) can't
+/// affect which tests run or fail. A hook is code, so only these pass: a printing hook with no
+/// word for reaching into the run, and options and markers added with every old line kept.
+pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
+    if !HARMLESS_HOOKS.contains(&name) {
+        return false;
+    }
+    if !matches!(name, "pytest_addoption" | "pytest_configure") {
+        let reaches = [
+            "skip", "ignore", "select", "collect", "exit", "option.", "session", "items",
+            "keyword", "markexpr", "args", "plugin", "environ", "attr", "patch", "stats", "__",
+            "hook", "exec", "eval", "quit", "raise", "abort", "kill",
+        ];
+        return old.iter().chain(new).all(|text| {
+            let text = text.replace("__version__", "").to_lowercase();
+            !reaches.iter().any(|w| text.contains(w))
+        });
+    }
+    let statements = |texts: &[String]| -> Option<Vec<(String, bool)>> {
+        let mut all = Vec::new();
+        for text in texts {
+            let tree = parse(text).ok()?;
+            let mut defs = Vec::new();
+            functions(tree.root_node(), &mut defs);
+            let body = defs.first()?.child_by_field_name("body")?;
+            let mut cursor = body.walk();
+            for s in body.named_children(&mut cursor) {
+                all.push((text[s.byte_range()].to_string(), declares(s, text)));
+            }
+        }
+        Some(all)
+    };
+    let (Some(old), Some(new)) = (statements(old), statements(new)) else {
+        return false;
+    };
+    let kept: Vec<_> = new.iter().filter(|s| old.contains(s)).collect();
+    kept.iter().copied().eq(old.iter()) && new.iter().all(|s| s.1 || old.contains(s))
+}
+
+/// A comment, a docstring, or a call that declares a marker or an option with literal arguments:
+/// `config.addinivalue_line("markers", "slow: ...")`, `parser.addoption("--db", default="x")`.
+fn declares(statement: Node, source: &str) -> bool {
+    let text = |n: Node| source[n.byte_range()].to_string();
+    let literal = |n: Node| {
+        matches!(
+            n.kind(),
+            "string" | "concatenated_string" | "true" | "false" | "none" | "integer" | "comment"
+        ) && !text(n).contains('{')
+    };
+    let Some(inner) = statement
+        .named_child(0)
+        .filter(|_| statement.kind() == "expression_statement")
+    else {
+        return statement.kind() == "comment";
+    };
+    let (Some(function), Some(args)) = (
+        inner.child_by_field_name("function"),
+        inner.child_by_field_name("arguments"),
+    ) else {
+        return inner.kind() == "string";
+    };
+    let mut cursor = args.walk();
+    let args: Vec<Node> = args.named_children(&mut cursor).collect();
+    let literals = args.iter().all(|a| match a.kind() {
+        "keyword_argument" => a.child_by_field_name("value").is_some_and(|v| {
+            literal(v) || matches!(text(v).as_str(), "int" | "str" | "float" | "bool")
+        }),
+        _ => literal(*a),
+    });
+    let marker = args
+        .first()
+        .is_some_and(|a| text(*a).trim_matches(['"', '\'']) == "markers");
+    literals
+        && match text(function).rsplit_once('.') {
+            Some(("config", "addinivalue_line")) => marker,
+            Some(("parser", "addoption" | "addini")) => true,
+            _ => false,
+        }
+}
+
 /// The files where pytest looks for its settings, in the order it tries them in a folder.
 pub const CONFIGS: [&str; 5] = [
     "pytest.ini",

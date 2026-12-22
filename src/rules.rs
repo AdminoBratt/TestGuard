@@ -1,5 +1,6 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
+use crate::config_edits::{self, Level};
 use crate::{ChangedFile, Finding};
 use std::collections::HashMap;
 
@@ -421,62 +422,9 @@ pub fn python_config(path: &str) -> bool {
 /// there are none. tox runs the tests, so it's protected like tox.ini.
 fn pytest_section(path: &str, text: &str) -> Result<String, String> {
     if path.ends_with(".toml") {
-        let table: toml::Value = text
-            .parse::<toml::Table>()
-            .map(toml::Value::Table)
-            .map_err(|e: toml::de::Error| e.message().to_string())?;
-        fn get<'a>(from: Option<&'a toml::Value>, keys: &[&str]) -> Option<&'a toml::Value> {
-            keys.iter().try_fold(from?, |v, k| v.get(k))
-        }
-        // Each part carries where it came from, so settings moved to another table still differ.
-        let show = |at: &[&str], v: Option<&toml::Value>| {
-            v.map(|v| format!("{at:?}{v:?}")).unwrap_or_default()
-        };
-        let name = path.rsplit('/').next().unwrap_or(path);
-        // hatch.toml and pixi.toml hold at their top what pyproject.toml keeps under [tool.x].
-        let hatch = match name {
-            "hatch.toml" => Some(&table),
-            _ => get(Some(&table), &["tool", "hatch"]),
-        };
-        let pixi = match name {
-            "pixi.toml" => Some(&table),
-            _ => get(Some(&table), &["tool", "pixi"]),
-        };
-        let mut parts: Vec<String> = [
-            &["tool", "pytest"][..],
-            &["tool", "tox"],
-            // A `pytest11` entry point registers a plugin, hooks and all.
-            &["project", "entry-points", "pytest11"],
-            &["tool", "poe"],
-            &["tool", "coverage"],
-            &["tool", "pdm", "scripts"],
-            &["tool", "taskipy"],
-            &["tool", "rye", "scripts"],
-        ]
-        .iter()
-        .map(|keys| show(keys, get(Some(&table), keys)))
-        .collect();
-        parts.push(show(&["pixi", "tasks"], get(pixi, &["tasks"])));
-        // Hatch envs and pixi features hold dependencies too, which change often: only what
-        // runs the tests counts (scripts, env vars like PYTEST_ADDOPTS, hatch-test's args).
-        let each = |from: &str, tables: Option<&toml::Value>, keys: &[&str]| -> String {
-            let Some(tables) = tables.and_then(|t| t.as_table()) else {
-                return String::new();
-            };
-            tables
-                .iter()
-                .flat_map(|(env, v)| keys.iter().map(move |k| (env, k, v.get(k))))
-                .filter_map(|(env, k, v)| Some(format!("{from}.{env}.{k}{:?}", v?)))
-                .collect()
-        };
-        parts.push(each(
-            "hatch.envs",
-            get(hatch, &["envs"]),
-            &["scripts", "env-vars", "extra-args", "default-args"],
-        ));
-        parts.push(each("pixi.feature", get(pixi, &["feature"]), &["tasks"]));
-        return Ok(parts.concat());
+        return config_edits::toml_text(path, text);
     }
+    config_edits::plain(text)?;
     // setup.cfg: the lines of those sections, headers included, and in
     // `[options.entry_points]` only the `pytest11` key with its continuation lines.
     let mut section = String::new();
@@ -574,6 +522,32 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                     .collect();
                 changed.sort();
                 changed.dedup();
+                if !conftest
+                    && !module
+                    && let Some(milder) = harmless_or_unclear(file)
+                {
+                    findings.extend(milder);
+                    continue;
+                }
+                let texts = |parts: &[(String, String)], name: &str| -> Vec<String> {
+                    let named = parts.iter().filter(|(n, _)| n == name);
+                    named.map(|(_, text)| text.clone()).collect()
+                };
+                if (conftest || module)
+                    && changed.iter().all(|name| {
+                        crate::python::harmless_hook(name, &texts(&old, name), &texts(&new, name))
+                    })
+                {
+                    findings.push(finding(
+                        true,
+                        format!(
+                            "pytest hooks that don't pick tests (`{}`) changed. Check that no \
+                             test stops running or failing because of it.",
+                            changed.join("`, `")
+                        ),
+                    ));
+                    continue;
+                }
                 let (what, decides) = if module {
                     (
                         format!(
@@ -676,9 +650,29 @@ pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
         .collect()
 }
 
-/// A protected file that was added, changed or deleted is a finding, whatever the edit:
-/// telling a harmless edit from one that switches tests off would need to understand every
-/// CI and runner format, so a human looks instead (fail closed, ADR 0001).
+/// What to say about a config edit that can't switch tests off (`config_edits::judge`): nothing,
+/// or a warning if it's unclear. `None` means it can, so it blocks.
+fn harmless_or_unclear(file: &ChangedFile) -> Option<Vec<Finding>> {
+    let (level, settings) =
+        config_edits::judge(&file.path, file.before.as_deref(), file.after.as_deref());
+    match level {
+        Level::Pass => Some(Vec::new()),
+        Level::Warn => Some(vec![Finding {
+            warn: true,
+            path: file.path.clone(),
+            message: format!(
+                "settings that may affect the tests changed (`{}`). Check that no test stops \
+                 running or failing because of it.",
+                settings.join("`, `")
+            ),
+        }]),
+        Level::Block => None,
+    }
+}
+
+/// A protected file that was added, changed or deleted is a finding, unless testguard can read
+/// its format and the edit can't switch tests off (ADR 0043). Any other one needs a human
+/// (fail closed, ADR 0001).
 pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for file in files.iter().filter(|f| f.before != f.after) {
@@ -690,6 +684,10 @@ pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
             (_, None) => "was deleted",
             _ => "was changed",
         };
+        if let Some(milder) = harmless_or_unclear(file) {
+            findings.extend(milder);
+            continue;
+        }
         findings.push(Finding {
             warn: false,
             path: file.path.clone(),

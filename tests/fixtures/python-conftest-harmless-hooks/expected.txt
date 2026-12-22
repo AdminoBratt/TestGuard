@@ -1,0 +1,1 @@
+conftest.py: warning: pytest hooks that don't pick tests (`pytest_addoption`, `pytest_configure`, `pytest_report_header`) changed. Check that no test stops running or failing because of it.

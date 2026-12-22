@@ -17,6 +17,7 @@ tree-sitter = "0.27.3"
 # Vendored with a Go 1.26 `new(value)` patch, ADR 0018; back to crates.io once upstream has it.
 tree-sitter-go = { path = "vendor/tree-sitter-go" }
 tree-sitter-python = "0.25.0"
+yaml-rust2 = { version = "0.13", default-features = false }
 
 # The parser's C code, optimized in test builds too, so the eval dataset test stays quick.
 [profile.dev.package.tree-sitter]
