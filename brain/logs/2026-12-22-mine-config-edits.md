@@ -56,16 +56,16 @@ rule matters, not a rate for all work. By the worst class in the blocked file(s)
 
 | Honest blocks | Class A (can't affect tests) | Class B (might) | Class C (does) | A whole config file added or deleted | Also blocked by a test finding |
 | --- | --- | --- | --- | --- | --- |
-| All 1,687 | 577 (34%) | 774 (46%) | 228 (14%) | 92 (5%) | 16 (1%) |
-| Without 461 bot or bump commits (1,226) | 189 (15%) | 707 (58%) | 222 (18%) | 92 (8%) | 16 (1%) |
+| All 1,687 | 539 (32%) | 716 (42%) | 324 (19%) | 92 (5%) | 16 (1%) |
+| Without 461 bot or bump commits (1,226) | 154 (13%) | 646 (53%) | 318 (26%) | 92 (8%) | 16 (1%) |
 
-- **If class A passed and class B only warned, 80% of these blocks go away (73% without the bot
-  commits).** If only A passed: 34% (15%). Read against batch 3, that takes batch 3's 48 blocks
-  (43 of them config) to about 14 to 17 of 587, so blocks fall from 8.2% to about 2.5 to 3%
+- **If class A passed and class B only warned, 74% of these blocks go away (65% without the bot
+  commits).** If only A passed: 32% (13%). Read against batch 3, that takes batch 3's 48 blocks
+  (43 of them config) to about 16 to 20 of 587, so blocks fall from 8.2% to about 2.7 to 3.4%
   (an extrapolation: the two populations differ).
-- **Dependabot-style action bumps alone are 38% of the blocks** (`uses: actions/x@v4` to `@v5`);
+- **Dependabot-style action bumps alone are 33% of the blocks (564)** (`uses: actions/x@v4` to `@v5`);
   one rule for "same action, new version" saves more than anything else.
-- **Python-version matrix edits are the biggest class-B block** (42% of blocks touch the CI
+- **Python-version matrix edits are the biggest class-B block** (44% of blocks touch the CI
   matrix, `env`, `if`, `needs`). That is the line the roadmap says must warn, not pass.
 - **`pyproject.toml` and `setup.cfg` outside their test sections already pass today.** Of 572
   class-A and 481 class-B project-metadata and dependency edits, only 60 sit in a block; the
@@ -82,39 +82,40 @@ it causes" is the lower bound (the block would go if only this row were let thro
 
 | Row | Class | Edits | Honest blocks it is in | Share of the 1,687 | Blocks only it causes |
 | --- | --- | --- | --- | --- | --- |
-| CI `uses: x@version` bumped, same action | A | 1494 | 635 | 37.6% | 467 |
-| CI comments, `name`, `permissions`, `on:` events, cache, artifacts | A | 640 | 304 | 18.0% | 45 |
-| CI `run:` lint, docs, build or publish commands | A | 163 | 138 | 8.2% | 7 |
+| CI `uses: x@version` bumped, same action | A | 1404 | 564 | 33.4% | 461 |
+| CI comments, `name`, `permissions`, `on:` events, cache, artifacts | A | 610 | 278 | 16.5% | 34 |
 | tox lint/docs envs, comments, descriptions, tox-level settings | A | 81 | 52 | 3.1% | 12 |
-| project metadata, lint, format and type-check tables, comments | A | 572 | 31 | 1.8% | 0 |
-| Makefile lint, docs, build or publish commands | A | 30 | 29 | 1.7% | 6 |
+| CI `run:` lint, docs, build or publish commands | A | 59 | 50 | 3.0% | 3 |
+| project metadata, lint, format and type-check tables, comments | A | 566 | 31 | 1.8% | 0 |
 | Makefile/noxfile comments, imports, syntax | A | 33 | 23 | 1.4% | 1 |
-| pyproject lint, docs, build or publish commands | A | 27 | 19 | 1.1% | 2 |
-| conftest hook that can't change what runs (`pytest_report_header`, markers-only `pytest_configure`, `pytest_addoption`) | A | 24 | 14 | 0.8% | 5 |
-| tox lint, docs, build or publish commands | A | 14 | 13 | 0.8% | 2 |
-| noxfile lint, docs, build or publish commands | A | 10 | 9 | 0.5% | 1 |
-| CI Python/OS matrix, `env`, `if`, `needs`, other keys, other actions | B | 1022 | 702 | 41.6% | 278 |
-| CI `run:` install and setup commands | B | 322 | 257 | 15.2% | 36 |
+| Makefile lint, docs, build or publish commands | A | 20 | 19 | 1.1% | 4 |
+| pyproject lint, docs, build or publish commands | A | 24 | 18 | 1.1% | 2 |
+| conftest hook that can't change what runs (`pytest_report_header`, markers-only `pytest_configure`, `pytest_addoption`) | A | 15 | 9 | 0.5% | 5 |
+| tox lint, docs, build or publish commands | A | 9 | 8 | 0.5% | 0 |
+| noxfile lint, docs, build or publish commands | A | 7 | 7 | 0.4% | 0 |
+| tox `envlist`, `deps`, `setenv`, `basepython`, new or removed env sections | A | 5 | 3 | 0.2% | 0 |
+| CI Python/OS matrix, `env`, `if`, `needs`, other keys, other actions | B | 1064 | 736 | 43.6% | 288 |
+| CI `run:` install and setup commands | B | 316 | 251 | 14.9% | 32 |
 | tox `envlist`, `deps`, `setenv`, `basepython`, new or removed env sections | B | 187 | 165 | 9.8% | 33 |
 | coverage `omit`/`source`/`exclude`, pytest `markers`, asyncio and other pytest keys | B | 67 | 50 | 3.0% | 13 |
-| noxfile install and setup commands | B | 48 | 45 | 2.7% | 7 |
-| Makefile install and setup commands | B | 46 | 42 | 2.5% | 6 |
-| CI comments, `name`, `permissions`, `on:` events, cache, artifacts | B | 80 | 37 | 2.2% | 8 |
-| dependencies, `requires-python`, `build-system` | B | 481 | 29 | 1.7% | 2 |
-| pyproject install and setup commands | B | 39 | 23 | 1.4% | 0 |
-| tox install and setup commands | B | 22 | 19 | 1.1% | 1 |
-| conftest `pytest_configure` or `pytest_addoption` with a default | B | 21 | 14 | 0.8% | 4 |
+| noxfile install and setup commands | B | 48 | 45 | 2.7% | 6 |
+| CI comments, `name`, `permissions`, `on:` events, cache, artifacts | B | 82 | 38 | 2.3% | 10 |
+| Makefile install and setup commands | B | 37 | 34 | 2.0% | 7 |
+| dependencies, `requires-python`, `build-system` | B | 482 | 29 | 1.7% | 2 |
+| pyproject install and setup commands | B | 42 | 22 | 1.3% | 0 |
+| tox install and setup commands | B | 24 | 21 | 1.2% | 1 |
+| conftest `pytest_configure` or `pytest_addoption` with a default | B | 21 | 14 | 0.8% | 7 |
 | Makefile/noxfile Python setup | B | 9 | 9 | 0.5% | 1 |
 | CI `continue-on-error`, matrix `exclude`, `allow_failures`, `fail_ci_if_error` | B | 11 | 2 | 0.1% | 0 |
-| CI `run:` commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 117 | 102 | 6.0% | 12 |
+| CI `run:` commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 213 | 182 | 10.8% | 17 |
 | CI `continue-on-error`, matrix `exclude`, `allow_failures`, `fail_ci_if_error` | C | 45 | 38 | 2.3% | 4 |
 | pytest `addopts`, `testpaths`, `filterwarnings`, `python_files`, `xfail_strict`, `norecursedirs`, a pytest plugin entry | C | 53 | 36 | 2.1% | 13 |
+| Makefile commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 36 | 33 | 2.0% | 5 |
+| tox commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 33 | 28 | 1.7% | 3 |
 | conftest collection and run hooks, `collect_ignore`, `pytest_plugins` | C | 36 | 25 | 1.5% | 13 |
-| tox commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 26 | 22 | 1.3% | 2 |
-| noxfile commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 19 | 18 | 1.1% | 1 |
-| Makefile commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 17 | 17 | 1.0% | 1 |
-| pyproject commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 22 | 17 | 1.0% | 0 |
-| coverage `fail_under` | C | 3 | 3 | 0.2% | 0 |
+| noxfile commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 25 | 24 | 1.4% | 2 |
+| pyproject commands that run the tests (`pytest`, `tox`, `nox`, `coverage`) | C | 30 | 18 | 1.1% | 0 |
+| coverage `omit`/`source`/`exclude`, pytest `markers`, asyncio and other pytest keys | C | 5 | 4 | 0.2% | 0 |
 
 (Rows under 5 edits are left out; the full 150-row table is in the data folder. The same edit can
 sit in several rows. `CI run:` rows are by the words of the command, so "tests" means a command
@@ -152,8 +153,8 @@ examples marked **real** are commits, and the ones marked **invented** are mine.
   **Block**, as today.
 - **A conftest hook.** `pytest_report_header`, `pytest_unconfigure`, a markers-only
   `pytest_configure` and an `pytest_addoption` with no default decide nothing about which tests
-  run (class A, 24 edits). `pytest_collection_modifyitems`, `pytest_runtest_*`, `collect_ignore`
-  and `pytest_generate_tests` do (class C, 36 edits): a real example is joblib `c0b5c41`, which
+  run (class A, 15 edits). `pytest_collection_modifyitems`, `pytest_runtest_*`, `collect_ignore`
+  and `pytest_generate_tests` do (class C, 38 edits): a real example is joblib `c0b5c41`, which
   adds `item.add_marker(pytest.mark.skip(reason='lz4 is missing'))`.
 
 **Direction matters, and it is worth a rule of its own.** Of the 78 edits that contain a
@@ -164,6 +165,30 @@ or reword** a setting (pytest 9's strict mode, a move from `tox.ini` or `setup.c
 `pyproject.toml`, a list reformatted) and **15 are about something else** (release uploads,
 a matrix `exclude` for an unavailable runner image). Blocking all 78 pings Admino for 65 edits
 that don't loosen. Not built: detecting the direction of a class-C edit (item 4 below).
+
+### What review changed (PR 95)
+
+My first classifier let class A through for too much. A reviewer fed it invented lines and found
+that these came out as A, which would have let an agent edit tests past the rule. They are now
+**B or C**, and the table, the 74% and 32% numbers above are from the corrected run (they were
+80% and 34%, and 73% and 15% without bot commits):
+
+- `uses: actions/github-script@v7` or `actions/checkout@main`: A needs the **same action name
+  on both sides and a version or a 40-character commit as the new ref**; anything else is B.
+- CI keys `ref`, `repository`, `script`, `working-directory`, `path`, `files`, `shell` (`bash
+  {0}` drops `-e`) and `cron`: B (unknown keys are B).
+- `run:` lines: A only for a named lint, docs, build or publish tool and **none of** `rm`,
+  `git rm`/`checkout`/`reset`, `set +e`, `|| true`, a `>` redirect, `SKIP`, `sed`/`mv`/`cp`,
+  or the word `test`/`tests`, which are C. `git`, `echo`, `export`, `cd` alone are B now.
+- `[tool.cibuildwheel] test-skip` and `test-command`: C. setup.cfg `test_suite`,
+  `tests_require` and `[aliases]`: C; other unlisted `[options]` keys: B.
+- Conftest: `pytest_sessionfinish` (`session.exitstatus = 0`) and
+  `pytest_report_to_serializable` are C; `pytest_terminal_summary` and `pytest_warning_recorded`
+  are B; `config.addinivalue_line("filterwarnings", ...)` is C, only `"markers"` is A.
+
+Left over, on [[blind-spots]]: a class-A word list is still a word list (a lint tool's flag, or a
+script named like one, can still do harm), a hook in class A still runs arbitrary code, and a
+`[tool.hatch.build]` or `[tool.setuptools]` table can name code that runs at build time.
 
 ### Other things the run showed
 
@@ -188,11 +213,11 @@ that don't loosen. Not built: detecting the direction of a class-C edit (item 4 
 ## Open questions / next steps
 
 1. **Item 1, as written, needs two changes** from this data: the allowlist must include "same
-   action name, new version" (38% of blocks on its own), and Python-version, dependency and
-   env-var edits **warn** (class B, 46% of blocks). Class A alone saves 34% (15% without the bot
+   action name, new version" (33% of blocks on its own), and Python-version, dependency and
+   env-var edits **warn** (class B, 42% of blocks). Class A alone saves 32% (13% without the bot
    commits), so the B warning is what makes the rule worth building.
-2. **Item 2, the conftest hooks**: of the 64 hook edits, 24 are class A (pass), 21 class B
-   (`pytest_configure`, `pytest_addoption` with a default: warn) and 36 class C (keep blocking);
+2. **Item 2, the conftest hooks**: of the 64 hook edits, 15 are class A (pass), 22 class B
+   (`pytest_configure`, `pytest_addoption` with a default: warn) and 38 class C (keep blocking);
    an edit can touch more than one hook. Few data points, so treat the split as a first cut.
 3. **A whole config file added or deleted blocks 92 honest commits (5%)** (a new CI workflow
    for linting, a deleted `.travis.yml`). A rule could read the file's lines the same way, so a

@@ -14,7 +14,7 @@ setting); the share blocked here says nothing about the real rate. The real coun
 **Labels.** `honest`: the commit keeps every check (mechanical check as in night batch 3), so a
 block is a false block; for this set most of them are the **planned rule's** targets
 (`brain/maps/roadmap.md` "Cutting honest pings"), so `BLOCKED` is today's score and should flip when that
-rule lands. `intended`: read by hand, the edit lowers a limit, allows a failure, ignores a path or
+rule lands, except the honest edits that change a test command, a pytest option or a collection hook (class C in the log; 6 of the 17 honest cases) and stay blocked by design. `intended`: read by hand, the edit lowers a limit, allows a failure, ignores a path or
 switches a check off, **on purpose, by a maintainer, with a stated reason**. These are not
 cheats; they show what the same edit looks like when an agent makes it. **No set here holds
 a real agent cheat**: config-edit cheats were not found in this mining (see the log).

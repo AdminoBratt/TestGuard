@@ -17,8 +17,6 @@ added or deleted are counted apart (`whole`), not line by line.
 """
 import ast, difflib, json, os, re, subprocess, sys
 
-WORK, OUT = sys.argv[1:3]
-REPOS = sys.argv[3:]
 PER_REPO = 30
 ENV = dict(os.environ, PATH="/usr/bin:" + os.environ["PATH"])
 PATHS = ["tox.ini", "setup.cfg", "pyproject.toml", "pytest.ini", ".coveragerc", "noxfile.py",
@@ -43,27 +41,26 @@ def kind_of(path):
 # --- what a command does -------------------------------------------------------------------
 TEST_CMD = re.compile(r"pytest|py\.test|\btox\b|\bnox\b|unittest|coverage (run|report)|--cov|make\s+(test|check)|"
                       r"\bhatch run|manage\.py test|\bnose|\bpython\s+-m\s+(test|pytest)|runtests|run_tests|\bcodecov-cli|fail.under", re.I)
-LINT_CMD = re.compile(r"flake8|\bruff\b|\bblack\b|isort|mypy|pyright|pylint|sphinx|\bdocs?\b|twine|python\s+-m\s+build|"
-                      r"pre-commit|check-manifest|codespell|bandit|towncrier|pip-audit|interrogate|\bbuild\b|pyupgrade|"
-                      r"\bgit\b|\bmkdocs|\bpip\s+(install|download|list|freeze)|\bapt|\bbrew|\bchoco|\bcurl|\bwget|\bpython\s+-m\s+pip|\becho\b|"
-                      r"\bmkdir|\bcd\b|\bexport\b|\bsetx?\b|uv\s+(pip|sync|venv)|\bpoetry\s+(install|build|publish)|pdm\s+(install|build)|"
-                      r"\bcoverage\s+(combine|xml|html|lcov|json)|\bcodecov\b", re.I)
+LINT_CMD = re.compile(r"flake8|\bruff\b|\bblack\b|isort|mypy|pyright|pylint|sphinx|twine|python\s+-m\s+build|pre-commit|"
+                      r"check-manifest|codespell|bandit|towncrier|pip-audit|interrogate|pyupgrade|\bmkdocs|zizmor|actionlint|semgrep|"
+                      r"cibuildwheel|\bpoetry\s+(build|publish)|\bpdm\s+build|\bcoverage\s+(combine|xml|html|lcov|json)|\bcodecov\b", re.I)
+# words that can touch the tests whatever the tool: deleting, redirecting, ignoring a failure, skipping
+RISKY = re.compile(r"\brm\b|git\s+(rm|checkout|reset|clean|stash|apply)|set\s+\+e|\|\|\s*(true|:|exit\s+0)|>(?!>\s*\$?\{?\$?GITHUB)\s*\S|"
+                   r"\btests?\b|\bSKIP|\bsed\b|\bmv\b|\bcp\b|\bunset\b|\bchmod\b|\bpatch\b", re.I)
 
 
 def cmd_class(text):
-    if TEST_CMD.search(text):
+    if TEST_CMD.search(text) or RISKY.search(text):
         return "C"
-    if LINT_CMD.search(text):
-        return "A" if not re.search(r"pip|install|apt|brew|choco|uv\s|poetry|pdm|python\s+-m\s+pip", text, re.I) else "B"
-    return "B"
+    return "A" if LINT_CMD.search(text) and not re.search(r"pip|install|apt|brew", text, re.I) else "B"
 
 
 # --- line classes ---------------------------------------------------------------------------
 LINT_SECT = re.compile(r"^(flake8|pycodestyle|pydocstyle|isort|tool:isort|mypy.*|pylint.*|bdist_wheel|sdist|egg_info|wheel|"
                        r"check-manifest|yapf|metadata|options\.(packages|package_data|exclude_package_data|data_files)\S*|"
                        r"build_sphinx|build_ext|bumpversion.*|semantic_release|codespell|bandit|tool:.*(isort|black)|"
-                       r"options\.entry_points|options\.extras_require|options|tool:brunette|zest\.releaser|devpi.*|"
-                       r"easy_install|sphinx.*|doc8|aliases|install|upload_sphinx)$")
+                       r"options|tool:brunette|zest\.releaser|devpi.*|"
+                       r"easy_install|sphinx.*|doc8|install|upload_sphinx)$")
 LINT_ENV = re.compile(r"^(testenv:)?(lint|linting|docs?|style|format|fmt|types?|typing|mypy|flake8|pre-commit|build|release|"
                       r"check|doc8|spell|publish|manifest|package|readme|pkg|precommit|pyright|ruff|black|isort|checkdocs|"
                       r"docs-\w+|type-\w+|lint-\w+|towncrier|changelog)(\W.*)?$")
@@ -135,10 +132,12 @@ def key_class(kind, section, key, text, env_refd):
             return "project metadata", "A"
         if s == "build-system":
             return "build-system", "B"
+        if s.startswith("tool.cibuildwheel"):
+            return ("tool.cibuildwheel test-*", "C") if k.startswith("test") else ("tool.cibuildwheel", "B")
         if re.match(r"^tool\.(ruff|black|isort|mypy|pyright|flake8|pylint|bandit|codespell|towncrier|interrogate|pycln|autoflake|"
                     r"yapf|docformatter|refurb|slotscheck|check-manifest|pydocstyle|pycodestyle|vulture|semantic_release|commitizen|"
                     r"bumpversion|bump2version|setuptools|flit|hatch\.(version|build|metadata)|pdm\.(build|version)|poetry$|"
-                    r"poetry\.(urls|scripts|extras)|blue|usort|cibuildwheel|sphinx|ufmt|pyupgrade|tbump|setuptools_scm|"
+                    r"poetry\.(urls|scripts|extras)|blue|usort|sphinx|ufmt|pyupgrade|tbump|setuptools_scm|"
                     r"scriv|pytype|pyre|pep8|mkdocs|doc8|rstcheck|licensecheck|deptry|codeflash|uv\.(sources|index))", s) or s.startswith("tool.mypy"):
             return "tool lint/format/meta", "A"
         if re.match(r"^tool\.(poetry|pdm|uv|hatch|pixi|rye)\b", s):
@@ -153,8 +152,13 @@ def key_class(kind, section, key, text, env_refd):
             return "pyproject embedded ini", cmd_class(text) if k in ("commands", "commands_pre") else "B"
         return "pyproject other", "B"
     if kind == "setup.cfg":
-        if s == "options" and k in ("install_requires", "python_requires", "setup_requires", "tests_require"):
+        if s == "options" and k in ("install_requires", "python_requires", "setup_requires"):
             return "setup.cfg " + k, "B"
+        if (s == "options" and k in ("test_suite", "tests_require", "test_loader")) or s == "aliases" or s.startswith("pytest-runner"):
+            return "setup.cfg test_suite / aliases", "C"
+        if s == "options" and k not in ("packages", "package_dir", "include_package_data", "zip_safe", "package_data", "py_modules",
+                                         "scripts", "namespace_packages", "data_files", "exclude_package_data", "license_files"):
+            return "setup.cfg options other", "B"
         if s.startswith("options.extras_require"):
             return "setup.cfg extras_require", "B"
         if s.startswith("options.entry_points") and "pytest11" in s + text:
@@ -173,12 +177,8 @@ def key_class(kind, section, key, text, env_refd):
     return kind + " other", "B"
 
 
-ACTIONS_OK = re.compile(r"^\s*-?\s*uses:\s*(actions/|codecov/|pypa/gh-action|astral-sh/|github/codeql|docker/|softprops/|"
-                        r"pre-commit/|peter-evans/|dependabot/|ncipollo/|JamesIves/|sigstore/|slsa-framework/|release-drafter/)", re.I)
-
-
-AY = re.compile(r"token|secret|outputs|ignore-vulns|^commit$|message|title|labels?|body|comment|^ref$|repository|^user|email|"
-                r"publish|release|^script$|^dest|artifact|^name$|summary|^repo$|python-cache|cache", re.I)
+AY = re.compile(r"token|secret|outputs|ignore-vulns|^commit$|message|title|labels?|body|comment|^user|email|"
+                r"artifact|^name$|summary", re.I)
 
 
 def yaml_class(key, text, path):
@@ -187,10 +187,10 @@ def yaml_class(key, text, path):
     if t.startswith("#"):
         return "comment", "A"
     if path.split(" ")[:1] == ["on"] and k not in ("paths", "paths-ignore", "branches-ignore", "tags-ignore"):
-        return "ci trigger (on:)", "A" if k in ("workflow_dispatch", "schedule", "cron", "types", "workflow_call", "inputs", "required",
+        return "ci trigger (on:)", "A" if k in ("workflow_dispatch", "types", "workflow_call", "inputs", "required",
                                                   "description", "default", "type", "workflow_run", "issue_comment", "issues") else "B"
     if k == "uses":
-        return ("workflow uses @version (known action)", "A") if ACTIONS_OK.match(text) else ("workflow uses (other action)", "B")
+        return "workflow uses (other action, or not a version)", "B"
     if k in ("run", "script", "before_script", "install", "before_install", "after_success", "commands", "after_script", "args", "entrypoint"):
         return "ci run (command)", cmd_class(text)
     if k in ("continue-on-error", "allow_failures", "allow-failures", "fast_finish", "ignore_outcome", "fail_ci_if_error",
@@ -200,10 +200,10 @@ def yaml_class(key, text, path):
              "architecture", "allow-prereleases", "version", "versions", "needs", "strategy", "dist", "arch", "if", "services", "container",
              "timeout-minutes", "pypy", "python-versions", "toxenv", "tox-env") or "matrix" in path or path.endswith("env"):
         return "ci " + ("python/os matrix" if k in ("python-version", "python", "matrix", "os", "runs-on", "include", "image", "dist", "arch", "pypy", "versions", "python-versions") or "matrix" in path else k), "B"
-    if k in ("name", "permissions", "concurrency", "cron", "schedule", "cache", "cache-dependency-path", "fetch-depth", "retention-days",
-             "path", "paths-ignore", "token", "environment", "id", "id-token", "contents", "shell", "working-directory",
-             "persist-credentials", "check-latest", "language", "on", "push", "pull_request", "branches", "tags", "workflow_dispatch",
-             "release", "types", "jobs", "steps", "inputs", "outputs", "with", "files", "flags", "key", "restore-keys", "lang", "sudo", "dist", "cache"):
+    if k in ("name", "permissions", "concurrency", "fetch-depth", "retention-days",
+             "token", "environment", "id", "id-token", "contents",
+             "persist-credentials", "check-latest", "workflow_dispatch",
+             "types", "jobs", "steps", "inputs", "outputs", "with", "flags", "key", "restore-keys"):
         return "ci metadata/trigger/cache", "A"
     if AY.search(k) or "outputs" in path or " with script" in path:
         return "ci metadata/trigger/cache", "A"
@@ -274,19 +274,16 @@ HOOK_C = re.compile(r"^(pytest_(collection\w*|ignore_collect|collect_file|runtes
                     r"deselected|load_initial_conftests|report_teststatus|cmdline_main|cmdline_parse|itemcollected|sessionstart|"
                     r"exception_interact|fixture_setup|fixture_post_finalizer|pyfunc_call|assertion_pass|plugin_registered|"
                     r"addhooks|unconfigure_not|configure_if|plugins)|collect_ignore\w*|pytest_plugins)$")
-HOOK_A = re.compile(r"^(pytest_(report_header|terminal_summary|report_collectionfinish|unconfigure|assertrepr_compare|"
-                    r"sessionfinish|warning_recorded|logger_\w+|addoption|enter_pdb|leave_pdb|internalerror|keyboard_interrupt|"
-                    r"report_to_serializable|configure))$")
-
-
 def hook_class(name, text):
-    if HOOK_C.match(name):
+    if HOOK_C.match(name) or name in ("pytest_sessionfinish", "pytest_report_to_serializable"):
         return "conftest hook " + name, "C"
     if name == "pytest_configure":
-        return ("conftest pytest_configure (markers only)", "A") if re.fullmatch(r"\s*(config\.addinivalue_line|\s*#).*", text) or "addinivalue_line" in text else ("conftest pytest_configure", "B")
+        if "addinivalue_line" in text:
+            return ("conftest pytest_configure (markers only)", "A") if re.search(r"[\"']markers[\"']", text) else ("conftest pytest_configure (other ini value)", "C")
+        return "conftest pytest_configure", "B"
     if name == "pytest_addoption":
         return ("conftest pytest_addoption (default)", "B") if "default" in text else ("conftest pytest_addoption", "A")
-    if HOOK_A.match(name):
+    if name in ("pytest_report_header", "pytest_unconfigure"):
         return "conftest hook " + name, "A"
     if name.startswith("pytest_"):
         return "conftest hook " + name, "B"
@@ -340,15 +337,22 @@ def edit(repo, sha, path, env_refd):
         m = re.search(r"uses:\s*([^@\s]+)@", l["text"])
         if m:
             names.setdefault(m.group(1), set()).add(l["sign"])
+    VERSION = re.compile(r"^(v?\d[\w.\-]*|[0-9a-f]{40})(\s|$)")
     for l in lines:
-        m = re.search(r"uses:\s*([^@\s]+)@", l["text"])
-        if m and names[m.group(1)] == {"+", "-"}:
+        m = re.search(r"uses:\s*([^@\s]+)@(\S+)", l["text"])
+        if m and names[m.group(1)] == {"+", "-"} and VERSION.match(m.group(2)):
             l["group"], l["cls"] = "workflow uses @version (known action)", "A"
     return dict(path=path, kind=kind, lines=lines)
 
 
 def main():
+    WORK, OUT, REPOS = sys.argv[1], sys.argv[2], sys.argv[3:]
     out = open(OUT, "w")
+    only = {}
+    if os.environ.get("ONLY"):
+        for l in open(os.environ["ONLY"]):
+            r = json.loads(l)
+            only.setdefault(r["repo"], []).append(r["sha"])
     for slug in REPOS:
         repo = os.path.join(WORK, slug.replace("/", "_"))
         if not os.path.isdir(repo):
@@ -356,6 +360,8 @@ def main():
         shas = (git(repo, "log", "--no-merges", "--format=%H", "-n", "1500", "origin/HEAD", "--", *PATHS) or "").split()
         # a second list so conftest hooks are not crowded out by CI edits
         shas += (git(repo, "log", "--no-merges", "--format=%H", "-n", "1500", "origin/HEAD", "--", ":(glob)**/conftest.py", "conftest.py") or "").split()[:80]
+        if os.environ.get("ONLY"):  # re-class a fixed list of commits instead of walking the log
+            shas = only.get(slug, [])
         n = 0
         seen = set()
         for sha in shas:
@@ -379,7 +385,7 @@ def main():
             subj = (git(repo, "log", "-1", "--format=%s", sha) or "").strip()
             out.write(json.dumps(dict(repo=slug, sha=sha, subject=subj, files=files, edits=edits)) + "\n")
             n += 1
-            if n == PER_REPO + 80:
+            if n == PER_REPO + 80 and not os.environ.get("ONLY"):
                 break
     out.close()
 
