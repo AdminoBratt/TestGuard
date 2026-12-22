@@ -1253,7 +1253,8 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
             },
             ["tool", "tox", ..] => match last {
                 "description" | "allowlist_externals" => Pass,
-                "deps" | "env_list" | "requires" | "extras" | "dependency_groups" => Warn,
+                "env_list" => value(last, &x.unwrap_or_default(), &y.unwrap_or_default()),
+                "deps" | "requires" | "extras" | "dependency_groups" => Warn,
                 _ => Block,
             },
             ["project", ..] => Block,
@@ -1628,6 +1629,7 @@ jobs:
     #[test]
     fn toml_task_lists_are_read_whole() {
         let text = "[tool.poe.tasks.all]\nsequence = [{cmd = 'pytest'}, {ref = 'test'}, {cmd = 'ls'}]\n\
+                    [tool.tox]\nenv_list = ['py39', 'py314', 'lint']\n\
                     [tool.pytest]\nlog_level = 'INFO'\n[tool.pixi.tasks.ci]\ndepends-on = [{task = 'test'}, 'lint']\n";
         check(
             "pyproject.toml",
@@ -1635,6 +1637,8 @@ jobs:
             &[
                 ("{cmd = 'pytest'}, ", "", Block),
                 ("{ref = 'test'}, ", "", Block),
+                ("'py39', 'py314', ", "", Block),
+                ("'py39', ", "", Warn),
                 ("{task = 'test'}, ", "", Block),
                 ("[tool.pytest]", "ignore_fail = true\n[tool.pytest]", Block),
                 (
