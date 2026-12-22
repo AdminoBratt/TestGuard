@@ -167,7 +167,14 @@ binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
 When testguard blocks, a second agent can do the fixing. `.claude/agents/testguard-fixer.md`
 is a Claude Code subagent that runs `testguard check`, restores each weakened test from the
 base branch, and changes the code until the tests pass. It never edits a restored test, never
-approves, and stops to ask you when it thinks a finding was meant. Copy it into your repo:
+approves, and stops to ask you when it thinks a finding was meant.
+
+When testguard only warns that a check in a test changed, the fixer runs the old test on the new
+code. If it still passes, the change wasn't needed, so it keeps the old test beside the new one.
+If it fails, the fixer changes nothing and writes a note for the pull request. In a trial on 77
+real changes the old test still passed for half of the cheats, at about 3 seconds each.
+
+Copy it into your repo:
 
 ```bash
 mkdir -p .claude/agents && cp path/to/testguard/.claude/agents/testguard-fixer.md .claude/agents/
@@ -176,7 +183,7 @@ mkdir -p .claude/agents && cp path/to/testguard/.claude/agents/testguard-fixer.m
 Then ask Claude Code to "use the testguard-fixer agent". It has no special power: the Stop
 hook above checks its result with the same rules, so a fixer that weakens a test is sent back
 like any other agent. `scripts/fixer_demo.sh <empty-dir>` builds a small repo where an agent
-commented out a failing assertion and runs the fixer on it.
+commented out a failing assertion and changed two other checks, and runs the fixer on it.
 
 ## Approving a change you meant
 

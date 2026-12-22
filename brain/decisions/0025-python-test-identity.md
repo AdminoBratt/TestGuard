@@ -74,3 +74,7 @@ A class named `Test*` that defines `__init__` or `__new__` is not collected by p
 ## Update 2026-12-21: a test moved into or out of a class
 
 A function test turned into a `unittest` method (`test_Abs` to `TestRefine::test_Abs`) changed its id, so it counted as deleted: the held-out set's one false block (sympy-21055). `rules::moved` now pairs a gone id with a new id in the same file that share a last segment, only when each is the only one of its name. The pair is then the same test, so its lost assertions and added skips still block. Nothing opens up: a move to a weaker test is caught as before ([[2026-12-21-moved-into-class]]).
+
+## Update 2026-12-22: classes others inherit
+
+A class counts as a test class too when a test class inherits it, and so do classes with a base from an installed package ([[0049-tests-in-shared-classes]]).
