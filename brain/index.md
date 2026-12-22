@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-mine-source-cheats]]: night batch 8: 56,460 agent patches and 6,404 honest commits for cheating in the source; the signals found 5 hardcoded answers (1 in 11,000, at least), 0 always-true `__eq__`, 0 pytest sniffing; a diff-only hardcode rule would be wrong 39 of 40 times, so 2a and 2b are not built for v0.1
 - [[2026-12-22-mine-assert-helpers]]: night batch 7: 178k tests and 14,782 real commits measured for checks hidden in helpers and run-time cases; 0 of 980 agent patches do either, and following helpers clears 19 false blocks for at most 10 new ones
 - [[2026-12-22-full-repo-time]]: night batch 6: testguard on 33 full Python repos, 165 checks: median 1 s, 90th percentile 22 s, 3 passed 150 s; modules re-parsed up to 170 times; the celery false block explained; ranked fix plan
 - [[2026-12-22-mine-config-edits]]: night batch 5: 2,432 config and conftest edits from 48 projects sorted by what the key does; class A and B are 74% of the honest blocks, 13 of 78 weakening-looking edits actually loosen
