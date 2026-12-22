@@ -146,6 +146,40 @@ fn check_follows_a_python_skip_helper_into_an_unchanged_test_file() {
 }
 
 #[test]
+fn check_follows_a_package_into_its_unchanged_test_files() {
+    let plain = "def test_total():\n    assert 1\n";
+    let helped = "from . import check\n\n\ndef test_refund():\n    check(2)\n";
+    let helper = "def check(n):\n    assert n == 2\n";
+    let dir = repo(
+        "py-package",
+        &[
+            ("tests/__init__.py", helper),
+            ("tests/deep/test_total.py", plain),
+            ("tests/test_refund.py", helped),
+            ("other/test_total.py", plain),
+        ],
+    );
+    let check = |text: &str| {
+        fs::write(dir.join("tests/__init__.py"), text).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+
+    // The package runs before any test in it, whatever the test imports.
+    let skips = "import pytest\n\npytest.skip('later', allow_module_level=True)\n";
+    let out = check(&format!("{skips}{helper}"));
+    assert!(out.contains("tests/deep/test_total.py: test `test_total.py::test_total` gained"));
+    assert!(!out.contains("other/test_total.py"), "{out}");
+
+    let out = check("def check(n):\n    pass\n");
+    assert!(
+        out.contains("`test_refund.py::test_refund` lost assertions"),
+        "{out}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
     let shared = "def check(x):\n    same(x, 1)\n\n\ndef same(a, b):\n    assert a == b\n";
     let fixture = "import pytest\n\n\n@pytest.fixture\ndef total():\n    def run(x):\n        assert x\n\n    return run\n";
@@ -1654,11 +1688,10 @@ fn hook(dir: &Path, name: &str, input: &str, stderr: std::process::Stdio) -> Out
     child.wait_with_output().unwrap()
 }
 
-/// A Python test whose one expression nests `depth` levels. `returned` holds the word `return`,
-/// so the search for `return`s goes all the way down: code without the word isn't walked.
+/// A Python test whose one expression nests `depth` levels.
 fn deep_test(depth: usize) -> String {
     let nots = "not ".repeat(depth);
-    format!("def test_deep():\n    x = {nots}returned\n    assert x is False\n")
+    format!("def test_deep():\n    x = {nots}1\n    assert x is False\n")
 }
 
 #[test]

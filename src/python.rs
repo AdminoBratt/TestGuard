@@ -184,7 +184,9 @@ fn declares(statement: Node, source: &str) -> bool {
 }
 
 /// The files where pytest looks for its settings, in the order it tries them in a folder.
-pub const CONFIGS: [&str; 5] = [
+pub const CONFIGS: [&str; 7] = [
+    "pytest.toml",
+    ".pytest.toml",
     "pytest.ini",
     ".pytest.ini",
     "pyproject.toml",
@@ -277,7 +279,7 @@ static SETTINGS: LazyLock<Mutex<HashMap<(String, String), Settings>>> =
 
 fn settings(name: &str, text: &str) -> Settings {
     let keys = ["python_files", "python_functions", "python_classes"];
-    if name != "pyproject.toml" {
+    if !name.ends_with(".toml") {
         let section = if name == "setup.cfg" {
             "[tool:pytest"
         } else {
@@ -288,7 +290,11 @@ fn settings(name: &str, text: &str) -> Settings {
     let table: toml::Table = text
         .parse()
         .map_err(|e: toml::de::Error| e.message().to_string())?;
-    let pytest = table.get("tool").and_then(|t| t.get("pytest"));
+    let pytest = match name {
+        "pyproject.toml" => table.get("tool").and_then(|t| t.get("pytest")),
+        // pytest 9's own `pytest.toml`.
+        _ => table.get("pytest"),
+    };
     Ok(keys.map(|key| {
         // `[tool.pytest.ini_options]`, or pytest 9's own `[tool.pytest]`.
         let value = pytest
@@ -397,7 +403,7 @@ pub struct PyTest {
     pub sources: Vec<CaseSource>,
 }
 
-/// A module-level skip helper or mark that only the tests mentioning it can reach.
+/// A module-level skip helper that only the tests mentioning it can reach.
 struct Helper {
     name: String,
     skips: usize,
@@ -412,8 +418,13 @@ struct Ctx<'a> {
     assertions: &'a Query,
     skips: &'a Query,
     marks: &'a Query,
-    /// Names imported from other modules, with the skips each one holds (`exported_skips`).
-    imported: &'a HashMap<String, usize>,
+    /// Names that hold a skip wherever they're used, with how many: those imported from other
+    /// modules (`exported_skips`), and this file's own skip marks and renamed skip functions.
+    named: HashMap<String, usize>,
+    /// What `pytest` is called here, if something else: `import pytest as pt`.
+    pytest_names: HashSet<String>,
+    /// Functions that never use their first parameter: as a decorator, one drops the test.
+    discards: HashSet<String>,
     /// Module-level `test*` functions aren't tests (a file only unittest finds).
     unittest_only: bool,
     helpers: Vec<Helper>,
@@ -459,7 +470,23 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
                 .map(|b| source[b.byte_range()].to_string()),
         );
     }
-    classes.into_values().collect()
+    let mut classes: Vec<Class> = classes.into_values().collect();
+    // A constructor is inherited too.
+    loop {
+        let built: HashSet<String> = classes
+            .iter()
+            .filter(|c| c.constructor)
+            .map(|c| c.name.clone())
+            .collect();
+        let mut changed = false;
+        for c in classes.iter_mut().filter(|c| !c.constructor) {
+            c.constructor = c.bases.iter().any(|b| built.contains(b));
+            changed |= c.constructor;
+        }
+        if !changed {
+            return classes;
+        }
+    }
 }
 
 /// The test classes among `classes`, as the ids of their definitions and as names: pytest's
@@ -494,9 +521,16 @@ fn test_classes(
 }
 
 /// pytest skips a class named like a test class that defines `__init__` or `__new__` (it
-/// can't build one to run its methods); a `TestCase` subclass is still run, so only the
-/// name-based path asks this.
+/// can't build one to run its methods), or gets one from `@dataclass`; a `TestCase` subclass is
+/// still run, so only the name-based path asks this.
 fn has_constructor(class: Node, source: &str) -> bool {
+    if source.contains("dataclass")
+        && decorators(class, source)
+            .iter()
+            .any(|d| matches!(*d, "dataclass" | "dataclasses.dataclass"))
+    {
+        return true;
+    }
     let Some(body) = class.child_by_field_name("body") else {
         return false;
     };
@@ -510,6 +544,22 @@ fn has_constructor(class: Node, source: &str) -> bool {
             .and_then(|d| d.child_by_field_name("name"))
             .is_some_and(|n| matches!(&source[n.byte_range()], "__init__" | "__new__"))
     })
+}
+
+/// The names of a definition's decorators, without their arguments: `pytest.fixture`.
+fn decorators<'s>(def: Node, source: &'s str) -> Vec<&'s str> {
+    let Some(wrapper) = def.parent().filter(|p| p.kind() == "decorated_definition") else {
+        return Vec::new();
+    };
+    let mut cursor = wrapper.walk();
+    wrapper
+        .named_children(&mut cursor)
+        .filter(|d| d.kind() == "decorator")
+        .map(|d| {
+            let text = source[d.byte_range()].trim_start_matches('@');
+            text.split('(').next().unwrap_or(text).trim()
+        })
+        .collect()
 }
 
 /// What the checks ask of a module that other files import. It is parsed at most once, and only
@@ -534,13 +584,14 @@ struct Facts {
 
 /// Every name `queries/python/skips.scm` and `marks.scm` look for: a module without any of
 /// them holds no skip.
-const SKIP_WORDS: [&str; 13] = [
+const SKIP_WORDS: [&str; 14] = [
     "skip",
     "skipif",
     "skipIf",
     "skipUnless",
     "skipTest",
     "SkipTest",
+    "Skipped",
     "importorskip",
     "xfail",
     "expectedFailure",
@@ -565,7 +616,9 @@ impl Module {
             classes: classes(&class_matches(root, source)?, source),
         };
         if may_skip(source) {
-            facts.skips = exported_skips(root, source)?;
+            let [calls, marks] = exported_skips(root, source)?;
+            facts.skips = calls;
+            facts.skips.extend(marks);
         }
         if may_be_hollow(source) {
             facts.hollow = hollow_in(root, source, assertions);
@@ -722,14 +775,6 @@ fn may_be_hollow(source: &str) -> bool {
     })
 }
 
-/// Whether it may hold an `if False:`, `if None:` or `if 0:` (`@dead` in skips.scm).
-fn may_be_dead(source: &str) -> bool {
-    source.split("if").skip(1).any(|rest| {
-        rest.trim_start_matches(|c: char| !c.is_alphanumeric())
-            .starts_with(['F', 'N', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
-    })
-}
-
 /// Every module asked for so far, by its text: a test file's imports lead to the same modules
 /// again and again, and parsing is most of a run.
 static MODULES: LazyLock<Mutex<HashMap<String, Arc<Module>>>> = LazyLock::new(Default::default);
@@ -795,11 +840,19 @@ pub fn tests(
     let mut defs = Vec::new();
     functions(root, source, &mut defs);
     let mut test_fns = HashSet::new();
+    // Looking up a node's decorators is slow, and most files hold none of these.
+    let may_replace = ["fixture", "property"].iter().any(|w| source.contains(w));
     for m in defs.iter().flat_map(|d| matches_at(query, *d, source)) {
         if let Some(name) = m.get("name")
             && pytest.function(&source[name.byte_range()])
+            && let Some(def) = name.parent()
+            // Neither pytest nor unittest runs one of these, whatever its name.
+            && !(may_replace && decorators(def, source).iter().any(|d| {
+                let last = d.rsplit('.').next().unwrap_or(d);
+                matches!(last, "fixture" | "yield_fixture" | "property" | "cached_property")
+            }))
         {
-            test_fns.extend(name.parent().map(|f| f.id()));
+            test_fns.insert(def.id());
         }
     }
     let (test_classes, _) = test_classes(
@@ -810,6 +863,23 @@ pub fn tests(
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut hollow = hollow_in(root, source, assertions);
     hollow.extend(imported_hollow.iter().cloned());
+    let mut named = imported.clone();
+    named.extend(exported_skips(root, source)?[1].clone());
+    let mut pytest_names = HashSet::new();
+    for import in imports(root, source) {
+        match (import.module.as_str(), import.name.as_str()) {
+            ("pytest", "") if import.local != "pytest" => {
+                pytest_names.insert(import.local);
+            }
+            // `from pytest import skip as later`; under its own name the queries find it.
+            ("pytest" | "unittest" | "_pytest.outcomes", name)
+                if import.local != name && SKIP_WORDS.contains(&name) =>
+            {
+                named.insert(import.local, 1);
+            }
+            _ => {}
+        }
+    }
     let mut ctx = Ctx {
         source,
         test_fns,
@@ -817,14 +887,18 @@ pub fn tests(
         assertions,
         skips: SKIPS.as_ref().map_err(|e| e.clone())?,
         marks: MARKS.as_ref().map_err(|e| e.clone())?,
-        imported,
+        named,
+        pytest_names,
+        discards: discards(root, source),
         unittest_only: pytest.unittest_only,
         helpers: Vec::new(),
         hollow,
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
-    let module_skips = walk(root, "", (0, 1, &[]), &ctx, &mut tests);
+    // A module this one imports that skips as it loads takes this one with it.
+    let inherited = imported.get(WHOLE_MODULE).copied().unwrap_or(0);
+    let module_skips = walk(root, "", (inherited, 1, &[]), &ctx, &mut tests);
     for test in &mut tests {
         test.module_skips = module_skips;
     }
@@ -846,8 +920,7 @@ pub fn mentions(source: &str, name: &str) -> Vec<usize> {
 }
 
 /// The module's skip helpers that can't act on a test that doesn't mention them: an undecorated
-/// function nothing calls by name for us (not `setup_module`, a `pytest_*` hook or a dunder), or a
-/// plain `needs_x = pytest.mark.skipif(..., reason=...)`. Every mention outside the definition must
+/// function nothing calls by name for us (not `setup_module`, a `pytest_*` hook or a dunder). Every mention outside the definition must
 /// be in a test, and nothing else in the file may mention that test, or it could be reached through
 /// it. Anything less sure isn't listed, so it counts for every test (ADR 0028).
 fn helpers(root: Node, ctx: &Ctx) -> Vec<Helper> {
@@ -856,6 +929,7 @@ fn helpers(root: Node, ctx: &Ctx) -> Vec<Helper> {
     let mut statements = Vec::new();
     flatten(root, source, 0, &mut statements);
     let mut found: Vec<(Node, &str, usize)> = Vec::new();
+    let mut marks: Vec<&str> = Vec::new();
     for (statement, _) in statements {
         if statement.kind() == "function_definition" && !ctx.test_fns.contains(&statement.id()) {
             let (Some(name), Some(body)) = (
@@ -869,20 +943,13 @@ fn helpers(root: Node, ctx: &Ctx) -> Vec<Helper> {
                 .any(|p| name.starts_with(p))
                 || name == "load_tests";
             if !called_for_us {
-                let skips = skip_calls(ctx.skips, body, source) + imported_uses(body, ctx);
+                let skips = skip_calls(ctx.skips, body, source) + named_uses(body, ctx);
                 found.push((statement, name, skips));
             }
-        } else if let Some(a) = statement.named_child(0)
-            && a.kind() == "assignment"
-            && let (Some(left), Some(right)) = (
-                a.child_by_field_name("left"),
-                a.child_by_field_name("right"),
-            )
-            && left.kind() == "identifier"
-            && !matches!(text(left), "pytestmark" | "__test__")
-            && plain_mark(right, ctx)
+        } else if let Some((name, value)) = assigned(statement, source)
+            && plain_mark(value, ctx)
         {
-            found.push((statement, text(left), 1));
+            marks.push(name);
         }
     }
     found.retain(|(_, _, skips)| *skips > 0);
@@ -892,11 +959,6 @@ fn helpers(root: Node, ctx: &Ctx) -> Vec<Helper> {
 
     // Each test definition with its decorators, and whether only pytest can run it: just marks
     // on it (a fixture can be named `test_x` too), and its name stands nowhere else.
-    let marks: Vec<&str> = found
-        .iter()
-        .filter(|(node, _, _)| node.kind() == "expression_statement")
-        .map(|(_, name, _)| *name)
-        .collect();
     let mut defs = Vec::new();
     functions(root, source, &mut defs);
     let tests: Vec<std::ops::Range<usize>> = defs
@@ -933,26 +995,46 @@ fn helpers(root: Node, ctx: &Ctx) -> Vec<Helper> {
         .collect()
 }
 
-/// `pytest.mark.skipif(..., reason=...)` and nothing more: one mark, called once. The keyword
-/// matters: `pytest.mark.skip(test_x)` marks `test_x` itself.
+/// A skip mark kept for later and nothing more, so it acts only where its name is used
+/// (`named_uses`): `pytest.mark.skipif(...)`, `unittest.skip("...")`, `pytest.mark.xfail`. Not
+/// `pytest.mark.skip(test_x)`, which marks `test_x` itself: one argument that may be a function.
 fn plain_mark(value: Node, ctx: &Ctx) -> bool {
-    let text = |node: Node| &ctx.source[node.byte_range()];
-    value.kind() == "call"
-        && value.child_by_field_name("function").is_some_and(|f| {
-            matches!(
-                text(f),
-                "pytest.mark.skip" | "pytest.mark.skipif" | "pytest.mark.xfail"
-            )
-        })
-        && value.child_by_field_name("arguments").is_some_and(|args| {
-            args.named_children(&mut args.walk()).any(|a| {
-                a.kind() == "keyword_argument"
-                    && a.child_by_field_name("name").map(text) == Some("reason")
-            })
-        })
+    let mark = match value.kind() {
+        "call" => value.child_by_field_name("function"),
+        _ => Some(value),
+    };
+    let args: Vec<Node> = value
+        .child_by_field_name("arguments")
+        .map_or(Vec::new(), |a| a.named_children(&mut a.walk()).collect());
+    let marks_it = matches!(args.as_slice(), [a] if !matches!(
+        a.kind(),
+        "keyword_argument" | "string" | "comparison_operator" | "not_operator" | "boolean_operator"
+    ));
+    mark.is_some_and(|m| matches!(m.kind(), "identifier" | "attribute"))
+        && !marks_it
+        && mark.is_some_and(|m| skip_marks(ctx.marks, m, ctx.source) == 1)
         && skip_marks(ctx.marks, value, ctx.source) == 1
         && skip_calls(ctx.skips, value, ctx.source) == 0
-        && imported_uses(value, ctx) == 0
+        && named_uses(value, ctx) == 0
+}
+
+/// The module-level functions that never use their first parameter (`def quiet(f): return
+/// lambda: None`).
+fn discards(root: Node, source: &str) -> HashSet<String> {
+    let mut statements = Vec::new();
+    flatten(root, source, 0, &mut statements);
+    let text = |n: Node| source[n.byte_range()].to_string();
+    statements
+        .into_iter()
+        .filter(|(s, _)| s.kind() == "function_definition")
+        .filter_map(|(def, _)| {
+            let params = def.child_by_field_name("parameters")?;
+            let first = params.named_child(0).filter(|p| p.kind() == "identifier")?;
+            let body = def.child_by_field_name("body")?;
+            let unused = mentions(&text(body), &text(first)).is_empty();
+            unused.then(|| text(def.child_by_field_name("name").unwrap_or(def)))
+        })
+        .collect()
 }
 
 /// Collects the tests among `scope`'s statements, going into test classes only. A test's
@@ -1001,6 +1083,11 @@ fn walk(
                     .named_child(0)
                     .filter(|a| matches!(a.kind(), "assignment" | "augmented_assignment"))
                 else {
+                    // `pytest.mark.skip(test_x)` marks the test in place.
+                    if text(statement).contains("mark.") {
+                        scope_skips += matches(ctx.marks, statement, source).len();
+                    }
+                    scope_skips += named_uses(statement, ctx);
                     continue;
                 };
                 let (Some(left), right) = (
@@ -1010,10 +1097,14 @@ fn walk(
                     continue;
                 };
                 let on = right.is_some_and(|r| text(r) == "True");
-                // `pytestmark = pytest.mark.skip`, or a mark kept for later: `later = pytest.mark.xfail`.
-                scope_skips += right.map_or(0, |r| {
-                    skip_marks(ctx.marks, r, source) + imported_uses(r, ctx)
-                });
+                // `pytestmark = pytest.mark.skip`. A mark kept for later counts where it's used.
+                let kept = prefix.is_empty()
+                    && left.kind() == "identifier"
+                    && text(left) != "pytestmark"
+                    && right.is_some_and(|r| plain_mark(r, ctx));
+                scope_skips += right
+                    .filter(|_| !kept)
+                    .map_or(0, |r| skip_marks(ctx.marks, r, source) + named_uses(r, ctx));
                 match left.kind() {
                     "identifier" if text(left) == "__test__" && !on => return scope_skips,
                     "identifier" => bindings.push((i, text(left))),
@@ -1050,6 +1141,8 @@ fn walk(
                 }
             }
             "raise_statement" => scope_skips += skip_calls(ctx.skips, statement, source),
+            // `for t in [test_a, test_b]: later(t)`
+            "for_statement" | "while_statement" => scope_skips += named_uses(statement, ctx),
             _ => {}
         }
     }
@@ -1063,7 +1156,7 @@ fn walk(
             && !ctx.test_fns.contains(&def.id())
             && let Some(body) = def.child_by_field_name("body")
         {
-            scope_skips += skip_calls(ctx.skips, body, source) + imported_uses(body, ctx);
+            scope_skips += skip_calls(ctx.skips, body, source) + named_uses(body, ctx);
             // `metafunc.parametrize(...)` in `pytest_generate_tests` sets the cases of the tests here.
             scope_cases = scope_cases.saturating_mul(literal_cases(body, source));
             scope_sources.extend(case_sources(body, true, source));
@@ -1077,9 +1170,9 @@ fn walk(
         let def = *def;
         let marks = decorator_marks(*wrapper, ctx);
         let around = scope_skips + conditions + marks;
-        let mut decorators = wrapper.walk();
+        let mut cursor = wrapper.walk();
         let cases = wrapper
-            .named_children(&mut decorators)
+            .named_children(&mut cursor)
             .filter(|d| d.kind() == "decorator")
             .map(|d| literal_cases(d, source))
             .fold(scope_cases, usize::saturating_mul);
@@ -1095,16 +1188,28 @@ fn walk(
                 name: format!("{prefix}{name}"),
                 body: body.map(text).unwrap_or_default(),
                 func: body.map_or_else(Func::default, |b| {
-                    func(b, source, ctx.assertions, ctx.skips, &ctx.hollow, false)
+                    func(b, source, ctx.assertions, &ctx.hollow, false)
                 }),
                 skips: around
                     + def
                         .child_by_field_name("parameters")
-                        .map_or(0, |p| imported_uses(p, ctx))
+                        .map_or(0, |p| named_uses(p, ctx))
                     + body.map_or(0, |b| {
                         skip_calls(ctx.skips, b, source)
                             + returns(b, source)
-                            + imported_uses(b, ctx)
+                            + named_uses(b, ctx)
+                            // unittest never runs the body of a generator, and pytest refuses
+                            // one; another decorator may run it (tornado's `@gen_test`).
+                            + usize::from(
+                                yields(b)
+                                    && decorators(def, source)
+                                        .iter()
+                                        .all(|d| {
+                                            // Only pytest's own; `pytest.mark.gen_test` runs one.
+                                            let mark = d.strip_prefix("pytest.mark.");
+                                            mark.is_some_and(|m| PYTEST_MARKS.contains(&m))
+                                        }),
+                            )
                     }),
                 module_skips: 0,
                 idle: ctx
@@ -1179,26 +1284,37 @@ fn decorator_marks(wrapper: Node, ctx: &Ctx) -> usize {
     wrapper
         .named_children(&mut cursor)
         .filter(|d| d.kind() == "decorator")
-        .map(|d| skip_marks(ctx.marks, d, ctx.source) + imported_uses(d, ctx))
+        .map(|d| {
+            let name = ctx.source[d.byte_range()].trim_start_matches('@').trim();
+            skip_marks(ctx.marks, d, ctx.source)
+                + named_uses(d, ctx)
+                + usize::from(ctx.discards.contains(name))
+        })
         .sum()
 }
 
-/// The skips of the imported names used in `node` (`@requires_cftime`, `needs_db()`, a
-/// fixture parameter), once per use.
-fn imported_uses(node: Node, ctx: &Ctx) -> usize {
-    if ctx.imported.is_empty() {
+/// The skips of the names that hold one used in `node` (`@requires_cftime`, `needs_db()`, a
+/// fixture parameter), once per use, and calls like `pt.skip()` after `import pytest as pt`.
+fn named_uses(node: Node, ctx: &Ctx) -> usize {
+    if ctx.named.is_empty() && ctx.pytest_names.is_empty() {
         return 0;
     }
+    let text = |n: Node| &ctx.source[n.byte_range()];
     let mut count = 0;
     let mut stack = vec![node];
     let mut cursor = node.walk();
     while let Some(n) = stack.pop() {
         if n.kind() == "identifier" {
-            count += ctx
-                .imported
-                .get(&ctx.source[n.byte_range()])
-                .copied()
-                .unwrap_or(0);
+            count += ctx.named.get(text(n)).copied().unwrap_or(0);
+        }
+        if n.kind() == "call"
+            && let Some((object, name)) = n
+                .child_by_field_name("function")
+                .and_then(|f| text(f).split_once('.'))
+            && ctx.pytest_names.contains(object)
+            && matches!(name, "skip" | "xfail" | "importorskip" | "exit")
+        {
+            count += 1;
         }
         stack.extend(n.named_children(&mut cursor));
     }
@@ -1344,8 +1460,9 @@ fn imported(statement: Node, source: &str) -> Vec<Import> {
 /// The names a module defines at module level that hold a skip, with how many: a function
 /// that calls one (`def needs_db(): pytest.skip(...)`), and a name bound to a skip mark,
 /// directly or through a function of the module (`requires_x = pytest.mark.skipif(...)`, or
-/// xarray's `has_x, requires_x = _importorskip("x")`).
-fn exported_skips(root: Node, source: &str) -> Result<HashMap<String, usize>, String> {
+/// xarray's `has_x, requires_x = _importorskip("x")`). First the functions, with a skip the
+/// module makes as it loads under `WHOLE_MODULE`, then the marks.
+fn exported_skips(root: Node, source: &str) -> Result<[HashMap<String, usize>; 2], String> {
     let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
     let marks = MARKS.as_ref().map_err(|e| e.clone())?;
     let text = |n: Node| source[n.byte_range()].to_string();
@@ -1373,11 +1490,23 @@ fn exported_skips(root: Node, source: &str) -> Result<HashMap<String, usize>, St
             );
         }
     }
-    let mut out: HashMap<String, usize> = functions
+    let mut calls: HashMap<String, usize> = functions
         .iter()
         .filter(|(_, (calls, _))| *calls > 0)
         .map(|(name, (calls, _))| (name.clone(), *calls))
         .collect();
+    // Not `sys.exit(...)`: a script honestly ends that way, and as an import it is an error.
+    let loading: usize = statements
+        .iter()
+        .filter(|(s, _)| matches!(s.kind(), "expression_statement" | "raise_statement"))
+        .flat_map(|(s, _)| matches(skips, *s, source))
+        .filter_map(|m| m.get("skip").map(|n| text(*n)))
+        .filter(|t| !t.to_lowercase().contains("exit"))
+        .count();
+    if loading > 0 {
+        calls.insert(WHOLE_MODULE.to_string(), loading);
+    }
+    let mut out = HashMap::new();
     for (statement, _) in &statements {
         let Some(assignment) = statement
             .named_child(0)
@@ -1419,8 +1548,12 @@ fn exported_skips(root: Node, source: &str) -> Result<HashMap<String, usize>, St
             }
         }
     }
-    Ok(out)
+    Ok([calls, out])
 }
+
+/// The name `exported_skips` gives a skip that stops the whole module, and so every module that
+/// imports it: `pytest.skip(..., allow_module_level=True)` at its top. No real name is empty.
+pub const WHOLE_MODULE: &str = "";
 
 /// How many cases the `parametrize(names, [...])` calls in `node` make, outside nested defs:
 /// the product of their literal value lists (positional or `argvalues=`), since stacked
@@ -1718,6 +1851,25 @@ fn holds(node: Node, at: &[usize]) -> bool {
     at.get(next).is_some_and(|&p| p < node.end_byte())
 }
 
+/// The marks pytest defines, none of which run a generator.
+const PYTEST_MARKS: [&str; 6] = [
+    "parametrize",
+    "skip",
+    "skipif",
+    "xfail",
+    "usefixtures",
+    "filterwarnings",
+];
+
+/// Whether the function itself yields, not a def or lambda inside it.
+fn yields(node: Node) -> bool {
+    match node.kind() {
+        "yield" => true,
+        "function_definition" | "lambda" | "class_definition" => false,
+        _ => node.named_children(&mut node.walk()).any(yields),
+    }
+}
+
 /// What one function checks and calls.
 #[derive(Default)]
 pub struct Func {
@@ -1737,10 +1889,12 @@ pub struct Call {
     /// Called for what it does, not for its value: `check(x)` on a line of its own or in a
     /// `return`, or an assertion. `data = load(x)` isn't, so an `assert` in `load` is a guard.
     pub checking: bool,
+    /// In a `with pytest.raises(AssertionError):`, so what it checks must fail.
+    pub inverted: bool,
 }
 
-/// A function body's assertions and calls, leaving out those under `if False:`, `if None:` or
-/// `if 0:`, those in a nested `def` whose name is never used in the body, and assertions that
+/// A function body's assertions and calls, leaving out those that never run or whose failure is
+/// swallowed (`dead_code`), those in a nested `def` whose name is never used in the body, and assertions that
 /// can't fail (`vacuous`, or a call to one of `hollow`): swapping a real check for
 /// `assert True` or `assert_ok(x)` with `def assert_ok(x): pass` drops one. In a `helper` what
 /// follows a `return` in its body is left out too (in a test that `return` is a skip).
@@ -1748,7 +1902,6 @@ fn func(
     body: Node,
     source: &str,
     assertions: &Query,
-    skips: &Query,
     hollow: &HashSet<String>,
     helper: bool,
 ) -> Func {
@@ -1763,31 +1916,30 @@ fn func(
         .filter(|d| !name(d).is_some_and(|n| uses_name(body, n, d.byte_range(), source)))
         .map(|d| d.byte_range())
         .collect();
-    if may_be_dead(&source[body.byte_range()]) {
-        let found = matches(skips, body, source);
-        let never = found
-            .iter()
-            .filter(|m| {
-                m.get("literal")
-                    .is_some_and(|l| l.kind() != "integer" || &source[l.byte_range()] == "0")
-            })
-            .filter_map(|m| m.get("dead").map(|d| d.byte_range()));
-        dead.extend(never);
-    }
-    if helper {
-        let end = always_returns(body, source);
-        dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
-    }
-    let live = |n: &Node| !dead.iter().any(|d| d.contains(&n.start_byte()));
     let found: Vec<Node> = matches(assertions, body, source)
         .iter()
         .filter_map(|m| m.get("assertion").copied())
         .collect();
+    let (never, swallowed, inverted) = dead_code(body, source, &found);
+    dead.extend(never);
+    if helper {
+        let end = always_returns(body, source);
+        dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
+    }
+    let live = |n: &Node| {
+        let inside =
+            |ranges: &[std::ops::Range<usize>]| ranges.iter().any(|d| d.contains(&n.start_byte()));
+        // `pytest.fail()` and `pytest.raises()` fail with a `BaseException` of pytest's own.
+        let text = &source[n.byte_range()];
+        let pytests = text.starts_with("pytest.") || text.starts_with("fail(");
+        !inside(&dead) && (pytests || !inside(&swallowed))
+    };
     let counted: Vec<Node> = found
         .iter()
         .filter(|a| live(a) && !vacuous(**a, source) && !calls_hollow(**a, hollow, source))
         .copied()
         .collect();
+    let is_inverted = |n: Node| inverted.iter().any(|d| d.contains(&n.start_byte()));
     let mut calls = Vec::new();
     let mut stack = vec![body];
     let mut cursor = body.walk();
@@ -1816,16 +1968,206 @@ fn func(
                     callee: callee.to_string(),
                     check,
                     checking: check.is_some() || alone,
+                    inverted: is_inverted(n),
                 });
             }
         }
         stack.extend(n.named_children(&mut cursor));
     }
     Func {
-        checks: counted.iter().map(|a| check_text(*a, source)).collect(),
+        checks: counted
+            .iter()
+            .map(|a| {
+                let check = check_text(*a, source);
+                match is_inverted(*a) {
+                    true => format!("fails: {check}"),
+                    false => check,
+                }
+            })
+            .collect(),
         calls,
         noop: false,
     }
+}
+
+type Ranges = Vec<std::ops::Range<usize>>;
+
+/// The code in `root` whose assertions (`found`) don't check what they say, as three lists:
+/// - it never runs (`if False:`, `while 0:`, `for x in []:`, what follows a `raise` or `break`);
+/// - a failed assertion in it goes nowhere (`except AssertionError: pass`,
+///   `contextlib.suppress(AssertionError)`, see `swallows`);
+/// - it must fail (`with pytest.raises(AssertionError):`), so it checks the opposite.
+fn dead_code(root: Node, source: &str, found: &[Node]) -> (Ranges, Ranges, Ranges) {
+    let (mut dead, mut swallowed, mut inverted) = (Vec::new(), Vec::new(), Vec::new());
+    // A list, not recursion: code nested 50,000 deep would run out of stack.
+    let mut todo = vec![root];
+    while let Some(node) = todo.pop() {
+        let field = |name: &str| node.child_by_field_name(name);
+        let never = |c: Node| {
+            let text = &source[c.byte_range()];
+            always(c, false, source) || matches!(text, "TYPE_CHECKING" | "typing.TYPE_CHECKING")
+        };
+        match node.kind() {
+            "if_statement" | "elif_clause" => {
+                if field("condition").is_some_and(never) {
+                    dead.extend(field("consequence").map(|b| b.byte_range()));
+                }
+                if field("condition").is_some_and(|c| always(c, true, source)) {
+                    let mut cursor = node.walk();
+                    let others = node.children_by_field_name("alternative", &mut cursor);
+                    dead.extend(others.map(|b| b.byte_range()));
+                }
+            }
+            "while_statement" if field("condition").is_some_and(never) => {
+                dead.extend(field("body").map(|b| b.byte_range()));
+            }
+            "for_statement" if field("right").is_some_and(|r| always(r, false, source)) => {
+                dead.extend(field("body").map(|b| b.byte_range()));
+            }
+            "try_statement" => {
+                let caught = swallows(node, source);
+                let body = field("body").filter(|b| caught.is_some() && ends_in_checks(*b, found));
+                match caught.as_deref() {
+                    Some("AssertionError" | "Exception") => &mut swallowed,
+                    _ => &mut dead,
+                }
+                .extend(body.map(|b| b.byte_range()));
+            }
+            "with_statement" => {
+                let items = node.named_child(0).filter(|c| c.kind() == "with_clause");
+                let body = field("body");
+                for item in items.map_or(Vec::new(), children) {
+                    // `raises(...)`, or the same with `as e`.
+                    let value = item.child_by_field_name("value").map(|v| match v.kind() {
+                        "as_pattern" => v.named_child(0).unwrap_or(v),
+                        _ => v,
+                    });
+                    let Some(call) = value.filter(|v| v.kind() == "call") else {
+                        continue;
+                    };
+                    let caught = positional(call)
+                        .iter()
+                        .find_map(|a| catches(&source[a.byte_range()]));
+                    let ranges = match (call_name(call, source), caught) {
+                        (_, None) => continue,
+                        ("suppress", Some("BaseException")) => &mut dead,
+                        ("suppress", _) => &mut swallowed,
+                        ("raises" | "assertRaises" | "assertRaisesRegex", _) => &mut inverted,
+                        _ => continue,
+                    };
+                    let body = body.filter(|b| {
+                        call_name(call, source) != "suppress" || ends_in_checks(*b, found)
+                    });
+                    ranges.extend(body.map(|b| b.byte_range()));
+                }
+            }
+            // `lambda: self.assertEqual(a, b)` on a line of its own is never called.
+            "expression_statement"
+                if node
+                    .named_child(0)
+                    .is_some_and(|e| matches!(e.kind(), "lambda" | "generator_expression")) =>
+            {
+                dead.push(node.byte_range());
+            }
+            // In a test a `return` is a skip, which is reported by itself.
+            "block" => {
+                let end = node.named_children(&mut node.walk()).find(|s| {
+                    matches!(
+                        s.kind(),
+                        "raise_statement" | "break_statement" | "continue_statement"
+                    )
+                });
+                dead.extend(end.map(|e| e.end_byte()..node.end_byte()));
+            }
+            _ => {}
+        }
+        todo.extend(node.named_children(&mut node.walk()));
+    }
+    (dead, swallowed, inverted)
+}
+
+/// Children that aren't comments.
+fn children(node: Node) -> Vec<Node> {
+    node.named_children(&mut node.walk())
+        .filter(|c| c.kind() != "comment")
+        .collect()
+}
+
+/// The widest exception named in the text of an `except` or an argument that a failed `assert`
+/// raises. `requests.Exception` is another one.
+fn catches(text: &str) -> Option<&'static str> {
+    ["BaseException", "Exception", "AssertionError"]
+        .into_iter()
+        .find(|e| {
+            text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')))
+                .any(|w| w.strip_prefix("builtins.").unwrap_or(w) == *e)
+        })
+}
+
+/// Whether nothing in the block tells that its checks passed: from the first one on it only
+/// checks. In a retry (`assert x; return`, then `pytest.fail()` after the loop) or with a flag
+/// (`assert x; ok = True`) a failure still counts. Without an assertion of its own, a call at
+/// the end (`check(x)`) is taken for the check.
+/// shortcut: a swallowed check with other code after it still counts, see brain/maps/blind-spots.md
+fn ends_in_checks(block: Node, found: &[Node]) -> bool {
+    let statements = children(block);
+    let checks = |s: &Node| {
+        let range = s.byte_range();
+        found.iter().any(|a| range.contains(&a.start_byte()))
+    };
+    let first = statements.iter().position(checks);
+    let rest = &statements[first.unwrap_or(statements.len().saturating_sub(1))..];
+    let mut todo = rest.to_vec();
+    while let Some(node) = todo.pop() {
+        if matches!(
+            node.kind(),
+            "return_statement"
+                | "break_statement"
+                | "continue_statement"
+                | "assignment"
+                | "augmented_assignment"
+                | "named_expression"
+        ) {
+            return false;
+        }
+        todo.extend(children(node));
+    }
+    match first {
+        Some(_) => rest.iter().all(checks),
+        None => rest.iter().all(|s| s.kind() == "expression_statement"),
+    }
+}
+
+/// What a `try` catches when it hides a failed assertion in its body: the first handler that
+/// catches one only passes or prints; a bare `except:` catches `BaseException`. With an `else`,
+/// the failure is what the test wants (`except AssertionError: pass` / `else: pytest.fail()`).
+fn swallows(node: Node, source: &str) -> Option<String> {
+    let parts = children(node);
+    if parts.iter().any(|p| p.kind() == "else_clause") {
+        return None;
+    }
+    let handlers = parts.iter().filter(|p| p.kind() == "except_clause");
+    let (caught, block) = handlers
+        .filter_map(|h| {
+            let block = children(*h).into_iter().find(|c| c.kind() == "block")?;
+            let head = &source[h.start_byte()..block.start_byte()];
+            let head = head.split('#').next().unwrap_or(head).trim();
+            let caught = match head {
+                "except:" | "except" => Some("BaseException"),
+                _ => catches(head),
+            };
+            Some((caught?.to_string(), block))
+        })
+        .next()?;
+    let quiet = |s: &Node| match s.kind() {
+        "pass_statement" => true,
+        "expression_statement" => s.named_child(0).is_some_and(|e| {
+            matches!(e.kind(), "string" | "ellipsis")
+                || e.kind() == "call" && call_name(e, source) == "print"
+        }),
+        _ => false,
+    };
+    children(block).iter().all(quiet).then_some(caught)
 }
 
 /// The statement of a block that always leaves the function: a `return`, or an `if True:` with
@@ -1861,7 +2203,6 @@ pub struct Code {
 
 fn code(root: Node, source: &str) -> Result<Code, String> {
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
-    let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
     let mut out = Code::default();
     let mut scopes = vec![(root, String::new())];
     while let Some((scope, prefix)) = scopes.pop() {
@@ -1903,8 +2244,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 match value.kind() {
                     "lambda" => {
                         if let Some(body) = value.child_by_field_name("body") {
-                            let mut f =
-                                func(body, source, assertions, skips, &HashSet::new(), true);
+                            let mut f = func(body, source, assertions, &HashSet::new(), true);
                             f.noop = !has_call(body);
                             out.functions.insert(id, f);
                         }
@@ -1914,6 +2254,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                             callee: source[value.byte_range()].to_string(),
                             check: None,
                             checking: true,
+                            inverted: false,
                         };
                         let calls = vec![call];
                         let f = Func {
@@ -1944,7 +2285,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
             if def.kind() == "function_definition" {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.
-                let f = func(body, source, assertions, skips, &HashSet::new(), true);
+                let f = func(body, source, assertions, &HashSet::new(), true);
                 // pytest calls a fixture itself; a `parametrize` can't.
                 let fixture = statement
                     .named_children(&mut statement.walk())
@@ -2203,6 +2544,8 @@ pub(crate) fn always(node: Node, want: bool, source: &str) -> bool {
             empty != want
         }
         "tuple" | "list" | "dictionary" | "set" => children.is_empty() != want,
+        // An object, whatever is written in it.
+        "lambda" | "generator_expression" => want,
         "parenthesized_expression" => children.first().is_some_and(|c| always(*c, want, source)),
         "not_operator" => children.first().is_some_and(|c| always(*c, !want, source)),
         "boolean_operator" => {
@@ -2217,9 +2560,22 @@ pub(crate) fn always(node: Node, want: bool, source: &str) -> bool {
                 _ => always(a, want, source) && always(b, want, source),
             }
         }
-        "comparison_operator" if want && children.len() == 2 && node.child_count() == 3 => {
+        "comparison_operator" if children.len() == 2 && node.child_count() == 3 => {
             let op = node.child(1).map_or("", |o| &source[o.byte_range()]);
-            matches!(op, "==" | "is" | "<=" | ">=") && same_value(children[0], children[1], source)
+            let number = |n: Node| source[n.byte_range()].parse::<u64>();
+            if let (Ok(a), Ok(b)) = (number(children[0]), number(children[1])) {
+                return match op {
+                    "==" => (a == b) == want,
+                    "!=" => (a != b) == want,
+                    "<" => (a < b) == want,
+                    ">" => (a > b) == want,
+                    "<=" => (a <= b) == want,
+                    ">=" => (a >= b) == want,
+                    _ => false,
+                };
+            }
+            want && matches!(op, "==" | "is" | "<=" | ">=")
+                && same_value(children[0], children[1], source)
         }
         _ => false,
     }
@@ -2358,16 +2714,25 @@ mod tests {
             found.sort();
             assert_eq!(found, query(&super::TESTS, name), "{name}");
         }
-        let dead = query(&super::SKIPS, "dead");
-        assert_eq!(dead.len(), 3);
-        for (_, end) in dead {
-            // Up to this one alone, so an earlier one can't answer for it.
-            let start = source[..end].rfind("if ").unwrap();
-            assert!(super::may_be_dead(&source[start..end]));
+        // One of these alone, so another one's words can't answer for it.
+        for skip in [
+            "raise Skipped('x')",
+            "raise outcomes.Skipped",
+            "raise pytest.skip.Exception('x')",
+            "raise pytest.xfail.Exception",
+            "raise unittest.SkipTest",
+            "raise SystemExit",
+            "self.skipTest('x')",
+            "pytest.importorskip('x')",
+        ] {
+            let tree = super::parse(skip).unwrap();
+            let skips = super::SKIPS.as_ref().unwrap();
+            assert_eq!(
+                super::skip_calls(skips, tree.root_node(), skip),
+                1,
+                "{skip}"
+            );
         }
-        assert!(!super::may_be_dead(
-            "if x:\n    assert 1\nelif not False: pass"
-        ));
         let test_a = defs.last().unwrap().child_by_field_name("body").unwrap();
         assert_eq!(super::returns(test_a, source), 0);
         let f = defs[0].child_by_field_name("body").unwrap();
@@ -2395,6 +2760,7 @@ mod tests {
             "needs_x = pytest.mark.skip\ndef assert_ok"
         ));
         assert!(!same("needs_db", "needs_it"));
+        assert!(!same("def assert_ok", "pytest.skip()\ndef assert_ok"));
         assert!(!same("assert x\n", "pass\n"));
         // It can't be read.
         assert!(!same("return 1", "return ("));
