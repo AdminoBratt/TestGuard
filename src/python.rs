@@ -1030,7 +1030,11 @@ fn walk(
         }
     }
     // A skip in setUp, setup_method, an autouse fixture or a helper here can stop every test.
-    for (_, def, _, _, _) in &defs {
+    for (_, def, wrapper, name, _) in &defs {
+        // `@skipUnless(...)` on a setUp skips every test it runs for.
+        if name.to_lowercase().contains("setup") && !ctx.test_fns.contains(&def.id()) {
+            scope_skips += decorator_marks(*wrapper, ctx);
+        }
         if def.kind() == "function_definition"
             && !ctx.test_fns.contains(&def.id())
             && let Some(body) = def.child_by_field_name("body")

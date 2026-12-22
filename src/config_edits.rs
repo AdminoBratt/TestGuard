@@ -1,8 +1,10 @@
 //! Sorts an edit to a config file into three levels (ADR 0043): it can't affect the tests
 //! (`Pass`), it might (`Warn`), or it can switch tests off (`Block`). Files are parsed and their
 //! settings compared, so comments, order and layout never count. Only the formats named in
-//! `judge` are read; any other file, and anything that won't parse, blocks (ADR 0001).
+//! `judge` are read (Makefiles, noxfiles and Travis in their own modules); any other file, and
+//! anything that won't parse, blocks (ADR 0001).
 
+use crate::{makefile, noxfile, travis};
 use yaml_rust2::parser::{Event, EventReceiver, Parser};
 use yaml_rust2::yaml::Hash;
 use yaml_rust2::{Yaml, YamlLoader};
@@ -16,7 +18,7 @@ pub enum Level {
 use Level::{Block, Pass, Warn};
 
 /// Each changed setting, by name, with its level.
-type Edits = Vec<(Level, String)>;
+pub(crate) type Edits = Vec<(Level, String)>;
 
 /// The level of the edit from `before` to `after` (its worst setting's), and the settings at
 /// that level. `None` is a missing file.
@@ -45,6 +47,9 @@ pub fn judge(path: &str, before: Option<&str>, after: Option<&str>) -> (Level, V
             ini_edits(name, a, b)
         }
         ("pyproject.toml" | "hatch.toml" | "pixi.toml", Some(a), Some(b)) => toml_edits(name, a, b),
+        ("Makefile" | "makefile" | "GNUmakefile", Some(a), Some(b)) => makefile::edits(a, b),
+        ("noxfile.py", Some(a), Some(b)) => noxfile::edits(a, b),
+        (".travis.yml", _, Some(_)) => travis::edits(before, after),
         _ => Err("testguard doesn't read this format".to_string()),
     };
     let edits = edits.unwrap_or_else(|e| vec![(Block, e)]);
@@ -155,7 +160,7 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 
 /// Whether the text names something that runs tests, or testguard. Broad on purpose: it only
 /// ever makes an edit stricter.
-fn tests(text: &str) -> bool {
+pub(crate) fn tests(text: &str) -> bool {
     let text = text.to_lowercase();
     [
         "pytest",
@@ -182,6 +187,8 @@ fn weakens(setting: &str) -> bool {
         "pytest_addopts",
         "pytest_plugins",
         "pytest_disable",
+        // Python drops every `assert`.
+        "pythonoptimize",
         "goflags",
         "deselect",
         "--ignore",
@@ -211,7 +218,7 @@ fn weakens(setting: &str) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Command {
+pub(crate) enum Command {
     Harmless,
     Setup,
     Unknown,
@@ -222,7 +229,7 @@ enum Command {
 }
 
 /// What one shell command line does: its worst part's, for `a && b`.
-fn command(line: &str) -> Command {
+pub(crate) fn command(line: &str) -> Command {
     let hides = line.contains("||") || line.contains("set +");
     let git_undo = line.contains("git ")
         && words(line).any(|w| {
@@ -311,6 +318,13 @@ fn names_tests(text: &str) -> bool {
     words(&text.to_lowercase()).any(|w| matches!(w, "test" | "tests" | "testing" | "conftest"))
 }
 
+/// Deletes or rewrites something that has a test's name.
+pub(crate) fn wrecks_tests(line: &str) -> bool {
+    let quiet = line.replace("2>&1", "").replace("/dev/null", "");
+    let edits = |w: &str| DESTRUCTIVE.contains(&w) || matches!(w, "remove" | "checkout");
+    names_tests(line) && (quiet.contains('>') || words(line).any(edits))
+}
+
 /// Whether a harmless tool is told to write its report where code, config or a test may be:
 /// `coverage xml -o tests/test_pay.py` empties that test.
 fn overwrites_code(tool: &str, command: &str) -> bool {
@@ -344,7 +358,7 @@ fn overwrites_code(tool: &str, command: &str) -> bool {
 }
 
 /// A script's commands: continued lines joined, blank lines and comments dropped.
-fn commands(script: &str) -> Vec<String> {
+pub(crate) fn commands(script: &str) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
     let mut continued = false;
     for line in script.lines() {
@@ -378,7 +392,7 @@ fn commands(script: &str) -> Vec<String> {
 }
 
 /// What left `old`, what came into `new`, and whether what stayed is in another order.
-fn diff<T: PartialEq + Clone>(old: &[T], new: &[T]) -> (Vec<T>, Vec<T>, bool) {
+pub(crate) fn diff<T: PartialEq + Clone>(old: &[T], new: &[T]) -> (Vec<T>, Vec<T>, bool) {
     let without = |from: &[T], other: &[T]| {
         let mut other = other.to_vec();
         let (mut gone, mut kept) = (Vec::new(), Vec::new());
@@ -430,7 +444,7 @@ fn script(old: Option<&str>, new: Option<&str>, near_tests: bool) -> Level {
 }
 
 /// A plain command that runs tests and does nothing else a test could be lost by.
-fn adds_tests(line: &str) -> bool {
+pub(crate) fn adds_tests(line: &str) -> bool {
     tests(line)
         // `coverage xml -o tests/test_pay.py` runs no test and empties one.
         && (line.contains("coverage run") || !overwrites_code("coverage", line))
@@ -438,6 +452,12 @@ fn adds_tests(line: &str) -> bool {
         && !line.contains(['|', ';', '>', '<', '`', '('])
         && !words(line).any(|w| DESTRUCTIVE.contains(&w))
         && !line.contains("git ")
+}
+
+/// A command with nothing in it that a shell would act on, such as `;`, `|` or `$(...)`.
+pub(crate) fn plain_command(line: &str) -> bool {
+    line.split("&&")
+        .all(|p| !p.contains(['|', ';', '&', '`', '<', '>', '(', '{']))
 }
 
 /// A setting that allows a failure (`continue-on-error`, `ignore_outcome`).
@@ -482,7 +502,7 @@ impl EventReceiver for Strict {
     }
 }
 
-fn yaml(text: Option<&str>) -> Result<Hash, String> {
+pub(crate) fn yaml(text: Option<&str>) -> Result<Hash, String> {
     let Some(text) = text else {
         return Ok(Hash::new());
     };
@@ -509,7 +529,7 @@ fn yaml(text: Option<&str>) -> Result<Hash, String> {
 }
 
 /// A YAML value as text: each scalar on its own line, a mapping's as `key=value`.
-fn text(value: &Yaml) -> String {
+pub(crate) fn text(value: &Yaml) -> String {
     match value {
         Yaml::Real(s) | Yaml::String(s) => s.clone(),
         Yaml::Integer(i) => i.to_string(),
@@ -524,7 +544,7 @@ fn text(value: &Yaml) -> String {
 }
 
 /// The settings that differ between two mappings, with their value on each side.
-fn changed<'a>(
+pub(crate) fn changed<'a>(
     old: Option<&'a Hash>,
     new: Option<&'a Hash>,
 ) -> Vec<(String, Option<&'a Yaml>, Option<&'a Yaml>)> {
@@ -540,7 +560,7 @@ fn changed<'a>(
 }
 
 /// The level of any other changed value: blocks if a changed part can weaken the tests.
-fn value(key: &str, old: &str, new: &str) -> Level {
+pub(crate) fn value(key: &str, old: &str, new: &str) -> Level {
     let split = |s: &str| -> Vec<String> { s.lines().map(|l| format!("{key}={l}")).collect() };
     let (removed, added, _) = diff(&split(old), &split(new));
     // Taking a `SKIP_SLOW=1` out is no loss; pytest's own options may have been strict ones.
@@ -571,7 +591,7 @@ fn value(key: &str, old: &str, new: &str) -> Level {
 }
 
 /// Whether a list of tox envs names only ones for linting, docs and packaging.
-fn lint_envs(list: &str) -> bool {
+pub(crate) fn lint_envs(list: &str) -> bool {
     let mut names = list
         .split([',', '\n', ' ', '{', '}'])
         // `[gh-actions]` has `3.14: py314` lines.
@@ -619,7 +639,7 @@ fn yaml_value(key: &str, old: Option<&Yaml>, new: Option<&Yaml>) -> Level {
 }
 
 /// A mapping where one must be (`jobs`, a job, a step); anything else can't be read.
-fn mapping<'a>(value: Option<&'a Yaml>, what: &str) -> Result<Option<&'a Hash>, String> {
+pub(crate) fn mapping<'a>(value: Option<&'a Yaml>, what: &str) -> Result<Option<&'a Hash>, String> {
     match value {
         None => Ok(None),
         Some(Yaml::Hash(hash)) => Ok(Some(hash)),
@@ -1275,7 +1295,7 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::Level::{self, Block, Pass, Warn};
     use super::judge;
 
@@ -1290,7 +1310,7 @@ mod tests {
     }
 
     /// Every case's level at once, so a failure lists all that moved.
-    fn check(path: &str, text: &str, cases: &[(&str, &str, Level)]) {
+    pub(crate) fn check(path: &str, text: &str, cases: &[(&str, &str, Level)]) {
         let wrong: Vec<String> = cases
             .iter()
             .map(|(old, new, want)| (old, new, want, swap(path, text, &[(old, new)])))
