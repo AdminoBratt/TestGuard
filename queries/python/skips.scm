@@ -28,7 +28,8 @@
   function: (attribute attribute: (identifier) @name)
   (#eq? @name "skipTest")) @skip
 
-; `raise unittest.SkipTest("...")`, `raise SkipTest`, `raise SystemExit`.
+; `raise unittest.SkipTest("...")`, `raise SkipTest`, `raise SystemExit`, and what
+; `pytest.skip()` raises, `raise Skipped("...")`.
 (raise_statement
   [
     (call
@@ -39,13 +40,21 @@
     (identifier) @exc
     (attribute attribute: (identifier) @exc)
   ]
-  (#match? @exc "^(SkipTest|SystemExit)$")) @skip
+  (#match? @exc "^(SkipTest|SystemExit|Skipped)$")) @skip
 
-; Code that never runs: the body of `if False:`, `if None:` or `if 0:` (python.rs checks the
-; integer is 0). An assertion in it doesn't count.
-(if_statement
-  condition: [(false) (none) (integer)] @literal
-  consequence: (block) @dead)
+; The same by its other name: `raise pytest.skip.Exception("...")`.
+(raise_statement
+  [
+    (call
+      function: (attribute
+        object: (attribute attribute: (identifier) @name)
+        attribute: (identifier) @key))
+    (attribute
+      object: (attribute attribute: (identifier) @name)
+      attribute: (identifier) @key)
+  ]
+  (#eq? @key "Exception")
+  (#match? @name "^(skip|xfail)$")) @skip
 
 ; `metafunc.parametrize("x", [])` in `pytest_generate_tests`, or any `parametrize` call with
 ; an empty literal list of values: the tests get no cases, so pytest skips them.
