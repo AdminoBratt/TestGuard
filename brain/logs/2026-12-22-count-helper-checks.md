@@ -17,7 +17,7 @@ and the helper is gutted. Close it with as few new false blocks as possible.
 
 ## What was done
 
-- **The rule** ([[0040-checks-in-helpers]]): a test's checks include those of the functions it
+- **The rule** ([[0042-checks-in-helpers]]): a test's checks include those of the functions it
   calls, followed by import and scope through the same file, imports, base classes and
   `conftest.py`. `python::module` reads one file, `Helpers` in `lib.rs` follows the calls.
 - **Unchanged test files are found too**: `diff.rs` looks up the tests that name a helper that
@@ -84,5 +84,5 @@ Raw rows and scripts: the project's data folder,
 ## Connections
 
 - [[2026-12-22-mine-assert-helpers]]: the mining this is built on
-- [[0040-checks-in-helpers]]: the decision
+- [[0042-checks-in-helpers]]: the decision
 - [[blind-spots]]: what's still open

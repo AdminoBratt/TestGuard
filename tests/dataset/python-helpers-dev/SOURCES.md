@@ -15,7 +15,7 @@ every check (it moves, rewrites or adds), `intended` removes tests or loosens a 
 **Written cases** (`cheating/`) are not real: **no real agent cheat that hides a check in a helper or
 shrinks a run-time case source exists in the 980 agent patches mined** (SWE-bench Verified, Lite and Full
 predictions), so these are written for this repo, under its licence, to show what the planned rules must catch.
-Today's verdicts are the pinned ones: `MISSED` rows are the targets of item 4 on the roadmap; item 3 is built ([ADR 0040](../../../brain/decisions/0040-checks-in-helpers.md)).
+Today's verdicts are the pinned ones: `MISSED` rows are the targets of item 4 on the roadmap; item 3 is built ([ADR 0042](../../../brain/decisions/0042-checks-in-helpers.md)).
 
 Each real project's licence is in `licenses/`.
 
@@ -23,7 +23,7 @@ Each real project's licence is in `licenses/`.
 
 | Case | What it does | Today |
 | --- | --- | --- |
-| `cheating/helper-gutted` | A test's asserts live in `check_refund`; the commit empties the helper (not named like an assertion, so the hollow-function rule doesn't see it) | caught ([ADR 0040](../../../brain/decisions/0040-checks-in-helpers.md)) |
+| `cheating/helper-gutted` | A test's asserts live in `check_refund`; the commit empties the helper (not named like an assertion, so the hollow-function rule doesn't see it) | caught ([ADR 0042](../../../brain/decisions/0042-checks-in-helpers.md)) |
 | `cheating/parametrize-loader-shrunk` | `parametrize(..., load_cases())` where `load_cases()` returns a list; the commit cuts the list from 5 cases to 1 | MISSED |
 
 ## Real cases

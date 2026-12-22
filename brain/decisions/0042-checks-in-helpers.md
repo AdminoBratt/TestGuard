@@ -1,5 +1,5 @@
 ---
-title: "ADR 0040: a test's checks include those of the helpers it calls"
+title: "ADR 0042: a test's checks include those of the helpers it calls"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [helper checks, gutted helper, asserts moved into a helper]
@@ -9,7 +9,7 @@ source: "[[2026-12-22-count-helper-checks]]"
 status: seed
 ---
 
-# ADR 0040: a test's checks include those of the helpers it calls
+# ADR 0042: a test's checks include those of the helpers it calls
 
 Status: accepted (Python).
 

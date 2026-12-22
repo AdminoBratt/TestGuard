@@ -59,7 +59,7 @@ in a module the test imports.
   too, and only warns ([[blind-spots]]).
 - A hollow `assert_*` def nested inside a test still counts ([[blind-spots]]). One reached
   through `import helpers; helpers.assert_ok(...)`, or inherited from another module, doesn't
-  since [[0040-checks-in-helpers]].
+  since [[0042-checks-in-helpers]].
 
 ## In an interview
 

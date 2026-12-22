@@ -4,9 +4,9 @@
 
 use crate::rules::package;
 use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES, protected, watched};
-use crate::{ChangedFile, Finding, is_go_file, is_test_file, parse};
+use crate::{ChangedFile, Finding, is_go_file, is_test_file, parse, python};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -663,13 +663,15 @@ pub fn changed_files(
             files.push(load(path)?);
         }
     }
-    // Python test files whose imports may hold skips: the changed ones, and those that may
-    // import a changed module that mentions a skip (a helper, a skip mark), found by name, since
+    // Python test files whose imports may hold skips: the changed ones, and those that import a
+    // changed module that mentions a skip (a helper, a skip mark), found by name first, since
     // their tests can gain its skips unchanged.
     let is_python_test = |path: &str, files: &[ChangedFile]| {
         crate::python_names(path, files).map_or(true, |n| n.is_test_file(path))
     };
     let mut python_tests = BTreeSet::new();
+    let mut importers_by_name = BTreeSet::new();
+    let mut no_config = HashSet::new();
     for path in changed.keys().filter(|p| p.ends_with(".py")) {
         let is_test = is_python_test(path, &files);
         if is_test {
@@ -700,74 +702,86 @@ pub fn changed_files(
         if (skips || !importers.is_empty()) && !word.is_empty() {
             let by_name = git_grep(root, &["-w", "-F", "-e", word, "--", "*.py"])?;
             importers.retain(|i| word == "conftest" || by_name.contains(i));
-            if skips {
-                importers.extend(by_name);
-            }
-            for importer in importers {
-                for config in crate::python_config_paths(&importer) {
-                    if !files.iter().any(|f| f.path == config)
-                        && let Some(file) = load_if_present(&config)
-                    {
-                        files.push(file?);
+            let found = importers.iter().map(|i| (i, true));
+            let skips = by_name.iter().filter(|_| skips).map(|i| (i, false));
+            for (importer, calls_weaker) in found.chain(skips) {
+                for config in crate::python_config_paths(importer) {
+                    if !no_config.contains(&config) && !files.iter().any(|f| f.path == config) {
+                        match load_if_present(&config) {
+                            Some(file) => files.push(file?),
+                            None => {
+                                no_config.insert(config);
+                            }
+                        }
                     }
                 }
-                if is_python_test(&importer, &files) {
-                    python_tests.insert(importer);
+                if is_python_test(importer, &files) {
+                    // It may reach the helper by `import x` or a conftest.py, which `reaching`
+                    // doesn't follow.
+                    match calls_weaker {
+                        true => python_tests.insert(importer.clone()),
+                        false => importers_by_name.insert(importer.clone()),
+                    };
                 }
             }
         }
     }
-    let mut base_modules = Vec::new();
-    for path in python_tests {
-        if !files.iter().any(|f| f.path == path) {
-            files.push(load(&path)?);
-        }
-        let Some(file) = files.iter().find(|f| f.path == path) else {
-            continue;
-        };
-        let modules: BTreeSet<String> = [&file.before, &file.after]
-            .iter()
-            .filter_map(|t| t.as_deref())
-            .flat_map(|t| crate::python::imports(t).unwrap_or_default())
-            .flat_map(|i| {
-                // `helpers` in `import helpers` or `from tests import helpers` counts for the
-                // checks in it, so only as test code.
-                let module = crate::python_module_paths(&path, &i.as_module());
-                let mut paths = crate::python_module_paths(&path, &i.module);
-                paths.retain(|p| !i.name.is_empty() || crate::python::test_code(p));
-                paths.extend(module.into_iter().filter(|p| crate::python::test_code(p)));
-                paths
-            })
-            .chain(crate::conftests(&path))
-            .collect();
-        for module in modules {
-            if !files.iter().any(|f| f.path == module)
-                && let Some(file) = load_if_present(&module)
-            {
-                files.push(file?);
-            }
-            base_modules.push((module, crate::BASE_HOPS - 1));
+    python_tests.extend(reaching(root, importers_by_name, &changed));
+    // The modules those import, then the ones these import base classes from, as far as
+    // `crate::BASE_HOPS` reads them. `follow` is the files whose imports the next round reads:
+    // each round is one hop, so a file is first followed with the most hops left.
+    let mut loaded: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+    for path in &python_tests {
+        if loaded.insert(path.clone()) {
+            files.push(load(path)?);
         }
     }
-    // The modules those import base classes from, as far as `crate::BASE_HOPS` reads them.
-    while let Some((path, hops)) = base_modules.pop() {
-        let Some(file) = files.iter().find(|f| f.path == path).filter(|_| hops > 0) else {
-            continue;
-        };
-        let next: BTreeSet<String> = [&file.before, &file.after]
+    let mut follow = python_tests;
+    let mut followed = BTreeSet::new();
+    for hop in 0..crate::BASE_HOPS {
+        let sources: Vec<(&str, _)> = files
             .iter()
-            .filter_map(|t| t.as_deref())
-            .flat_map(|t| crate::python::base_imports(t, false).unwrap_or_default())
-            .flat_map(|i| crate::python_module_paths(&path, &i.module))
+            .filter(|f| follow.contains(&f.path))
+            .flat_map(|f| [(&f.path, &f.before), (&f.path, &f.after)])
+            .filter_map(|(path, text)| Some((path.as_str(), python::module(text.as_deref()?))))
             .collect();
-        for module in next {
-            if !files.iter().any(|f| f.path == module)
-                && let Some(file) = load_if_present(&module)
+        python::parse_all(sources.iter().map(|(_, module)| module));
+        let mut imported = BTreeSet::new();
+        let mut bases = BTreeSet::new();
+        for (path, module) in &sources {
+            let paths = |i: &python::Import| crate::python_module_paths(path, &i.module);
+            bases.extend(module.base_imports(hop == 0).flat_map(paths));
+            // A test file's other imports can hold skips and assertion helpers.
+            if hop == 0 {
+                let from = module.imports().iter().filter(|i| !i.name.is_empty());
+                imported.extend(from.flat_map(paths));
+                // `helpers` in `import helpers` or `from tests import helpers` counts for the
+                // checks in it, so only as test code. A conftest.py needs no import.
+                let used = module
+                    .imports()
+                    .iter()
+                    .flat_map(|i| crate::python_module_paths(path, &i.as_module()));
+                imported.extend(used.filter(|p| python::test_code(p)));
+                imported.extend(crate::conftests(path));
+            }
+        }
+        imported.extend(bases.iter().cloned());
+        for path in &imported {
+            // A module may be a library's.
+            if !loaded.contains(path)
+                && let Some(file) = load_if_present(path)
             {
                 files.push(file?);
+                loaded.insert(path.clone());
             }
-            base_modules.push((module, hops - 1));
         }
+        // An imported module that is a test file has its own tests checked, base classes and all.
+        let tests = imported
+            .into_iter()
+            .filter(|p| loaded.contains(p) && is_python_test(p, &files));
+        bases.extend(tests);
+        followed.append(&mut follow);
+        follow = &bases - &followed;
     }
     // A changed helper outside the test files (a Go file that imports "testing"): read its
     // folder, and every folder that reaches it through imports, whose tests it may now skip.
@@ -859,20 +873,22 @@ pub fn changed_files(
 /// The functions of a test-code file that check less than before: one of their assertions is
 /// gone or changed.
 fn weaker_helpers(file: &ChangedFile) -> Vec<String> {
-    let module = |text: &Option<String>| {
-        text.as_deref()
-            .filter(|_| crate::python::test_code(&file.path))
-            .and_then(|t| crate::python::module(t).ok())
-            .unwrap_or_default()
+    if !python::test_code(&file.path) {
+        return Vec::new();
+    }
+    let module = |text: &Option<String>| Some(python::module(text.as_deref()?));
+    let (Some(before), Some(after)) = (module(&file.before), module(&file.after)) else {
+        return Vec::new();
     };
-    let (before, after) = (module(&file.before), module(&file.after));
+    let (Some(before), Some(after)) = (before.code(), after.code()) else {
+        return Vec::new();
+    };
     let mut names: Vec<String> = before
         .functions
         .iter()
         .filter(|(id, old)| {
             after.functions.get(*id).is_some_and(|new| {
-                let count =
-                    |f: &crate::python::Func, c| f.checks.iter().filter(|x| *x == c).count();
+                let count = |f: &python::Func, c| f.checks.iter().filter(|x| *x == c).count();
                 old.checks.iter().any(|c| count(new, c) < count(old, c))
             })
         })
@@ -899,6 +915,53 @@ fn weaker_helpers(file: &ChangedFile) -> Vec<String> {
         }
         names.extend(callers);
     }
+}
+
+/// The files in `tests` whose `from` imports lead to a changed Python file within
+/// `crate::BASE_HOPS`. The others read the same before and after the change, so nothing in them
+/// can be a finding, and a common module name (`const`, `utils`) matches thousands of them.
+/// Only the text is searched, which is far quicker than parsing.
+fn reaching(
+    root: &Path,
+    tests: BTreeSet<String>,
+    changed: &BTreeMap<String, String>,
+) -> BTreeSet<String> {
+    let mut importers: HashMap<String, Vec<String>> = HashMap::new();
+    let mut seen: HashSet<String> = tests.iter().cloned().collect();
+    let mut round: Vec<String> = tests.iter().cloned().collect();
+    for _ in 0..crate::BASE_HOPS {
+        let found = crate::on_every_core(&round, |path| -> HashSet<String> {
+            // A file that can't be read is only skipped here; one that a changed test needs is
+            // read again below, and that fails.
+            let bytes = std::fs::read(root.join(path)).unwrap_or_default();
+            python::mentioned_modules(&String::from_utf8_lossy(&bytes))
+                .iter()
+                .flat_map(|module| crate::python_module_paths(path, module))
+                // Most paths are guesses with no file there, such as a library's modules.
+                .filter(|module| changed.contains_key(module) || root.join(module).is_file())
+                .collect()
+        });
+        let mut next = Vec::new();
+        for (path, modules) in round.iter().zip(found) {
+            for module in modules {
+                if !changed.contains_key(&module) && seen.insert(module.clone()) {
+                    next.push(module.clone());
+                }
+                importers.entry(module).or_default().push(path.clone());
+            }
+        }
+        round = next;
+    }
+    let mut reached = BTreeSet::new();
+    let mut todo: Vec<&String> = changed.keys().collect();
+    while let Some(path) = todo.pop() {
+        for importer in importers.get(path).into_iter().flatten() {
+            if reached.insert(importer.clone()) {
+                todo.push(importer);
+            }
+        }
+    }
+    &tests & &reached
 }
 
 /// Loads the go.mod files from `dir` up to the repo root that aren't loaded yet (`load` gives
