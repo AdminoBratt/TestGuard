@@ -336,6 +336,8 @@ fn value(node: Node, source: &str) -> Value {
         if n.kind() == "string" {
             let quote = part.find(['"', '\'']).unwrap_or(0);
             let (prefix, quoted) = part.split_at(quote);
+            // Python reads a line break in a source file as `\n`, also on Windows.
+            let quoted = quoted.replace("\r\n", "\n");
             text.push_str(prefix);
             text.push('"');
             text.push_str(quoted.trim_matches(['"', '\'']));

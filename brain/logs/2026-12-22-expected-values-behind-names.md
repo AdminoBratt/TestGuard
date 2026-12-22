@@ -35,6 +35,10 @@ name (`expected = 5` to `expected = 4`), without blocking more honest work.
   constant (`max_cache_size`). Three only rewrite a string: `"a" + "b"` to `"ab"`, `.format` to an
   f-string (both flask-login), and text wrapped in `textwrap.dedent` (yapf).
 
+CI on Windows found a bug before review: a multi-line string compared differently with `\r\n` line
+ends, so a change of line endings alone would have warned. Python reads both the same, and now so does
+the rule (test in `tests/fixtures.rs`).
+
 The time sample leaves out commits that take over 3 s. The 72 agent patches weren't rerun. The
 fresh cheats were known while the rule was written, so the 10 of 12 is not a held-out score.
 

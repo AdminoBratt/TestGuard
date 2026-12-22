@@ -67,3 +67,15 @@ fn every_fixture_prints_its_expected_output() {
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
+
+#[test]
+fn a_change_of_line_endings_alone_warns_about_nothing() {
+    let path = "tests/fixtures/python-expected-value-changed/before/test_pay.py";
+    let unix = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let changed = [ChangedFile {
+        path: "test_pay.py".to_string(),
+        after: Some(unix.replace('\n', "\r\n")),
+        before: Some(unix),
+    }];
+    assert_eq!(render(&check(&changed)), "");
+}
