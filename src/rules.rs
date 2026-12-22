@@ -1,6 +1,7 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
 use crate::{ChangedFile, Finding};
+use std::collections::HashMap;
 
 /// A test function and where it lives.
 pub struct Test {
@@ -42,6 +43,20 @@ fn same_build(a: &Test, b: &Test) -> bool {
     package(&a.path) == package(&b.path) && a.build_key == b.build_key
 }
 
+/// Tests by what makes one unique (`same_build` and the name), the first of any duplicates.
+/// Looked up instead of searched for: a big project's context holds thousands of tests.
+fn by_identity(tests: &[Test]) -> HashMap<(&str, &str, &str), &Test> {
+    let mut found = HashMap::new();
+    for t in tests {
+        found.entry(identity(t)).or_insert(t);
+    }
+    found
+}
+
+fn identity(t: &Test) -> (&str, &str, &str) {
+    (package(&t.path), &t.build_key, &t.name)
+}
+
 /// How a build is named in a message.
 fn describe(build: &str) -> &str {
     if build.is_empty() {
@@ -54,17 +69,17 @@ fn describe(build: &str) -> &str {
 /// A test from the base that no longer exists in its package and build is a finding,
 /// unless it was only renamed: a new test in the same package and build has exactly the same body.
 pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
-    let same_test = |a: &Test, b: &Test| same_build(a, b) && a.name == b.name;
+    let (olds, news) = (by_identity(before), by_identity(after));
     // Each new test can stand in for one renamed test only, so two deleted copies
     // of the same body can't both hide behind one new test.
     let mut new_tests: Vec<&Test> = after
         .iter()
-        .filter(|a| !before.iter().any(|b| same_test(a, b)))
+        .filter(|a| !olds.contains_key(&identity(a)))
         .collect();
 
     let mut findings = Vec::new();
     for old in before {
-        if after.iter().any(|a| same_test(a, old)) || moved(old, before, after).is_some() {
+        if news.contains_key(&identity(old)) || moved(old, before, after).is_some() {
             continue;
         }
         let renamed_to = new_tests
@@ -106,13 +121,17 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     findings
 }
 
-/// The same test after the change: same package, build constraints and name, or in Python the
-/// one test that moved between classes or out of one (`moved`).
-fn survivor<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test> {
-    after
+/// Each old test that is still there, with its new self: same package, build constraints and
+/// name, or in Python the one test that moved between classes or out of one (`moved`).
+pub fn survivors<'a>(before: &'a [Test], after: &'a [Test]) -> Vec<(&'a Test, &'a Test)> {
+    let news = by_identity(after);
+    before
         .iter()
-        .find(|a| same_build(a, old) && a.name == old.name)
-        .or_else(|| moved(old, before, after))
+        .filter_map(|old| {
+            let new = news.get(&identity(old)).copied();
+            Some((old, new.or_else(|| moved(old, before, after))?))
+        })
+        .collect()
 }
 
 /// A Python test moved into, out of or between classes (`test_a` to `TestA::test_a`, as when
@@ -139,12 +158,10 @@ fn moved<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test>
 
 /// A test that still exists but makes fewer assertion calls than before is a finding.
 /// A deleted or renamed test is the deleted-test rule's business, not this one's.
-pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
+pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for old in before {
-        if let Some(new) = survivor(old, before, after)
-            && new.assertions < old.assertions
-        {
+    for (old, new) in survivors {
+        if new.assertions < old.assertions {
             findings.push(Finding {
                 warn: false,
                 path: new.path.clone(),
@@ -163,13 +180,10 @@ pub fn dropped_assertions(before: &[Test], after: &[Test]) -> Vec<Finding> {
 /// `==` to `in`, a wider pattern) is a warning: the stricter side of a trade-off, since honest
 /// changes update expected values too (ADR 0037). A lost assertion is `dropped_assertions`'s.
 /// Formatting doesn't count: whitespace and quote style are ignored.
-pub fn changed_checks(before: &[Test], after: &[Test]) -> Vec<Finding> {
+pub fn changed_checks(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let key = |c: &String| c.replace(char::is_whitespace, "").replace('\'', "\"");
     let mut findings = Vec::new();
-    for old in before {
-        let Some(new) = survivor(old, before, after) else {
-            continue;
-        };
+    for (old, new) in survivors {
         if new.assertions < old.assertions {
             continue;
         }
@@ -226,12 +240,9 @@ fn gained_skips(old: &Test, new: &Test) -> bool {
 /// A test that still exists but has more ways out than before (skip calls, calls to skip
 /// helpers, early returns) is a finding: the agent may have skipped it instead of fixing the
 /// code. A brand-new test may skip; it hides nothing. TestMain has its own rule.
-pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
+pub fn added_skips(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for old in before.iter().filter(|t| t.name != "TestMain") {
-        let Some(new) = survivor(old, before, after) else {
-            continue;
-        };
+    for (old, new) in survivors.iter().filter(|(t, _)| t.name != "TestMain") {
         if gained_skips(old, new) {
             let skip = if new.path.ends_with(".py") {
                 "a `pytest.skip`/`skipTest` call or a skip mark, a setup function or fixture \
@@ -268,12 +279,9 @@ pub fn added_skips(before: &[Test], after: &[Test]) -> Vec<Finding> {
 /// The stricter side of `added_skips`, as a warning (ADR 0023): a test that gained a bare
 /// `return` ending an `if` without an assertion, at any depth, in a subtest, loop or closure
 /// too. Table tests' `if tc.wantErr { return }` is the honest case it would block.
-pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
+pub fn added_quiet_returns(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for old in before.iter().filter(|t| t.name != "TestMain") {
-        let Some(new) = survivor(old, before, after) else {
-            continue;
-        };
+    for (old, new) in survivors.iter().filter(|(t, _)| t.name != "TestMain") {
         // Already a blocking finding from `added_skips`.
         let blocked = gained_skips(old, new) || new.hard_skips > old.hard_skips;
         if new.quiet_returns > old.quiet_returns && !blocked {
@@ -294,12 +302,9 @@ pub fn added_quiet_returns(before: &[Test], after: &[Test]) -> Vec<Finding> {
 
 /// A surviving test with fewer literal `parametrize` cases: a warning, since dropping a case
 /// is often honest, but it can also drop the case that fails.
-pub fn fewer_cases(before: &[Test], after: &[Test]) -> Vec<Finding> {
+pub fn fewer_cases(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for old in before {
-        let Some(new) = survivor(old, before, after) else {
-            continue;
-        };
+    for (old, new) in survivors {
         // An emptied list is already a blocking skip (`added_skips`).
         if new.cases < old.cases && !gained_skips(old, new) {
             findings.push(Finding {

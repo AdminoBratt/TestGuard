@@ -1,0 +1,82 @@
+---
+title: "ADR 0041: read each Python module once, and only if it can matter"
+type: decision
+tags: [note, agent-safety, rust]
+aliases: [parse cache, Python speed, module memo]
+created: 2026-12-22
+updated: 2026-12-22
+source: "[[2026-12-22-python-parse-cache]]"
+status: seed
+---
+
+# ADR 0041: read each Python module once, and only if it can matter
+
+Status: accepted.
+
+## Context
+
+On 33 full Python projects one check in ten took over 22 s and three passed 150 s
+([[2026-12-22-full-repo-time]]). A Stop hook that slow is unusable, and one that times out lets
+the change through. The same module was parsed up to 170 times, because every import path that
+led to it read it again. With that fixed, profiling showed three more slow spots hidden behind
+it: home-assistant still took over five minutes.
+
+## Decision
+
+- **One parse per text.** `python::module` keeps every module by its text, and one parse
+  answers every question about it (imports, classes, skips, hollow assertion functions). The
+  walks over imports visit each module once per hop count instead of once per path to it.
+- **No parse when the text settles it.** A module with none of the words the skip queries look
+  for holds no skip, and one without a `def assert...` or `def fail...` has no hollow
+  assertion function. A test checks the word list against the queries.
+- **Only follow what is used.** From a test file's imports, the walk goes on only through
+  modules it takes a base class from (or that are test files themselves). When a changed helper
+  has a common name (`const`, `utils`), the thousands of test files that mention the word are
+  first narrowed to those whose `from` imports lead to a changed file, by text alone.
+- **Look tests up instead of searching.** The rules paired old and new tests by scanning the
+  whole list for each test; they now use a map, once for all rules. A test file whose text and
+  imports are the same on both sides isn't compared at all.
+- **Pytest configs are parsed once**, not three times per Python file.
+- Parsing and reading use every core, through the same helper the Go files use
+  ([[0019-hook-speed]]).
+
+Rust choices:
+
+- **`static LazyLock<Mutex<HashMap<..>>>`** for the two memos: one shared table, made on first
+  use, that only one thread touches at a time. Like a Go package variable with a
+  `sync.Mutex` around a map. `check` stays pure ([[0004-pure-core-io-at-the-edges]]): the same
+  text always gives the same answer, so remembering it can't change a verdict. The key is the
+  whole text and not a hash, so no two files can be mixed up.
+- **`Arc<Module>`** ("atomically reference counted"): several threads share one module with no
+  copy, and it is freed when the last one lets go. Go and C# do this for every object.
+- **`OnceLock`** inside a module: the parse runs the first time someone asks and never again,
+  like Go's `sync.Once`. The table's lock isn't held while parsing, so cores don't wait.
+- **64 MB stacks** for the worker threads, because walking deeply nested code is recursive and
+  a thread gets 2 MB by default. The memory is only reserved, not used.
+
+## Why
+
+- Every part removes work whose answer was already known or never used, so no rule changes and
+  no accuracy is traded for speed. A time budget, the other idea in the log, would have.
+- The memo lives for one run. A cache on disk would be faster still, but it is a file an agent
+  could edit.
+
+## Consequences
+
+- On the same 165 commits of 33 projects: **median 0.4 s, 90th percentile 1.6 s, slowest 4.4 s**,
+  from 1.0 s, 22 s and over 150 s. With the files not yet in memory (a first run after a
+  restart) it was 0.6 s, 2.3 s and 7.1 s. The old version did not finish the slowest two in 20 minutes.
+- Exit code and findings are identical on all 165. For the two the old version never finished,
+  the comparison is with a build that parses once but still reads every file the old one read.
+- What is left is mostly real work: parsing the test files a changed helper reaches, and git
+  comparing every file by content, which guards against edits hidden by a reset timestamp.
+  On home-assistant that git step alone is most of the check.
+- A module two imports away from a changed test is no longer read unless a base class leads
+  there, so a broken test file that far away no longer turns up by luck ([[blind-spots]]).
+
+## In short
+
+The slow checks came from asking the same question again for every path that led to it. Each
+module is now read once, only if its text says it can matter, and the verdicts are the same.
+
+Related: [[0019-hook-speed]], [[0004-pure-core-io-at-the-edges]].
