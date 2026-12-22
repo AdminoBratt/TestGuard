@@ -16,6 +16,12 @@ pub struct Test {
     pub assertions: usize,
     /// What each assertion checks, for Python (`python::check_text`); empty for Go.
     pub checks: Vec<String>,
+    /// Those of them in helpers a Python test calls for a value (`data = load(x)`); 0 for Go.
+    pub guards: usize,
+    /// Those of them written in a Python test itself; 0 for Go.
+    pub direct: usize,
+    /// The functions a Python test calls, with the assertions in each; empty for Go.
+    pub helpers: Vec<(String, usize)>,
     pub skips: usize,
     /// The skips every test of a Python file counts; 0 for Go.
     pub module_skips: usize,
@@ -159,17 +165,46 @@ fn moved<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test>
 
 /// A test that still exists but makes fewer assertion calls than before is a finding.
 /// A deleted or renamed test is the deleted-test rule's business, not this one's.
+/// Two losses are only warnings (ADR 0044): guards alone (`assert data is not None` in a helper
+/// that loads the data) in a test that still checks something, and a helper call swapped for
+/// assertions in the test, with every helper it still calls as strong as before.
 pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (old, new) in survivors {
         if new.assertions < old.assertions {
+            let only_guards =
+                new.assertions > 0 && new.assertions - new.guards >= old.assertions - old.guards;
+            let swapped = new.direct > old.direct
+                && old.helpers.iter().all(|(name, count)| {
+                    let now = new.helpers.iter().find(|(n, _)| n == name);
+                    now.is_none_or(|(_, now)| now >= count)
+                });
+            let helpers: Vec<&str> = old
+                .helpers
+                .iter()
+                .filter(|(_, count)| *count > 0)
+                .map(|(name, _)| name.as_str())
+                .collect();
+            let warn = only_guards || swapped;
             findings.push(Finding {
-                warn: false,
+                warn,
                 path: new.path.clone(),
                 message: format!(
-                    "test `{}` lost assertions ({} before, {} now). Restore the assertions and fix \
-                     the code instead. If the change is intended, a human must approve it.",
-                    old.name, old.assertions, new.assertions
+                    "test `{}` lost assertions ({} before, {} now{}). {}",
+                    old.name,
+                    old.assertions,
+                    new.assertions,
+                    match helpers.is_empty() {
+                        true => String::new(),
+                        false => format!(", with those in `{}`", helpers.join("`, `")),
+                    },
+                    match warn {
+                        true => "Check that nothing the test needs is gone.",
+                        false => {
+                            "Restore the assertions and fix the code instead. If the change is \
+                             intended, a human must approve it."
+                        }
+                    }
                 ),
             });
         }

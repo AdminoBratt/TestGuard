@@ -1,0 +1,2 @@
+tests/test_cart.py: test `test_cart.py::test_total` lost assertions (2 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_cart.py: test `test_cart.py::TestCart::test_empty` lost assertions (1 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

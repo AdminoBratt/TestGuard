@@ -1,0 +1,7 @@
+tests/test_a.py: test `test_a.py::test_pay` lost assertions (3 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_b.py: test `test_b.py::test_pay` lost assertions (3 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_c.py: test `test_c.py::test_pay` lost assertions (3 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_d.py: test `test_d.py::test_pay` lost assertions (3 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_e.py: test `test_e.py::test_pay` lost assertions (1 before, 0 now, with those in `assert_paid`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_f.py: test `test_f.py::TestPay::test_pay` lost assertions (1 before, 0 now, with those in `self.check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+tests/test_g.py: test `test_g.py::test_pay` lost assertions (3 before, 0 now, with those in `check`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

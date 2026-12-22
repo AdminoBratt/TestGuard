@@ -114,6 +114,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut after = tests_in(&after, &modules(|f| f.after.as_ref()));
     let old_modules = python_modules(files, |f| f.before.as_deref());
     let new_modules = python_modules(files, |f| f.after.as_deref());
+    let touched = touched(files, &old_modules, &new_modules);
     let python_files: Vec<&ChangedFile> =
         files.iter().filter(|f| f.path.ends_with(".py")).collect();
     let sources: Vec<&ChangedFile> = python_files
@@ -123,7 +124,8 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
         .copied()
         .collect();
     let python = on_every_core(&python_files, |f| {
-        python_versions(f, files, &old_modules, &new_modules)
+        let touched = touched.contains(f.path.as_str());
+        python_versions(f, files, &old_modules, &new_modules, touched)
     });
     for (old, new) in python {
         match (old, new) {
@@ -288,6 +290,7 @@ fn python_versions(
     files: &[ChangedFile],
     old_modules: &Modules,
     new_modules: &Modules,
+    touched: bool,
 ) -> (PythonTests, PythonTests) {
     let pytest = match python_names(&f.path, files) {
         Ok(pytest) if pytest.is_test_file(&f.path) => pytest,
@@ -296,15 +299,16 @@ fn python_versions(
     };
     let old = Imported::new(&f.path, &pytest, old_modules);
     let new = Imported::new(&f.path, &pytest, new_modules);
-    // Same text, same imports: the same tests on both sides, so nothing to compare. Most test
-    // files read are like this, there only because a changed one imports from them.
+    // Same text, same imports, same helpers: the same tests on both sides, so nothing to
+    // compare. Most test files read are like this, there only because a changed one imports
+    // from them.
     let parsed = |m: &Modules| m.get(f.path.as_str()).is_some_and(|m| m.parses());
-    if f.before == f.after && old == new && parsed(new_modules) {
+    if f.before == f.after && old == new && !touched && parsed(new_modules) {
         return (Ok(Vec::new()), Ok(Vec::new()));
     }
     (
-        python_tests(f, &f.before, "base", &pytest, &old),
-        python_tests(f, &f.after, "changed", &pytest, &new),
+        python_tests(f, &f.before, "base", &pytest, &old, old_modules),
+        python_tests(f, &f.after, "changed", &pytest, &new, new_modules),
     )
 }
 
@@ -328,7 +332,7 @@ impl Imported {
         };
         found.base_classes =
             imported_test_classes(path, pytest, modules, &mut HashMap::new(), BASE_HOPS);
-        for import in file.imports() {
+        for import in file.imports().iter().filter(|i| !i.name.is_empty()) {
             let local = |name: &String| match import.name.as_str() {
                 "*" => Some(name.clone()),
                 _ => (import.name == *name).then(|| import.local.clone()),
@@ -350,6 +354,255 @@ impl Imported {
     }
 }
 
+/// The Python test code (`python::test_code`, or a test file by the project's own names) that
+/// changed, or that leads to a change by an import or a conftest.py: only its tests can call a
+/// helper that is different now.
+fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -> HashSet<&'a str> {
+    let is_code = |p: &str| {
+        python::test_code(p) || python_names(p, files).is_ok_and(|names| names.is_test_file(p))
+    };
+    let changed = files.iter().filter(|f| f.before != f.after);
+    let mut todo: Vec<&str> = changed
+        .map(|f| f.path.as_str())
+        .filter(|p| p.ends_with(".py") && is_code(p))
+        .collect();
+    let mut out: HashSet<&str> = todo.iter().copied().collect();
+    if todo.is_empty() {
+        return out;
+    }
+    let code: HashSet<&str> = files
+        .iter()
+        .map(|f| f.path.as_str())
+        .filter(|p| p.ends_with(".py") && is_code(p))
+        .collect();
+    let sides = || {
+        code.iter()
+            .flat_map(|p| [(*p, old.get(p)), (*p, new.get(p))])
+    };
+    python::parse_all(sides().filter_map(|(_, module)| module));
+    let mut importers: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (path, module) in sides() {
+        let imports = module.map_or(&[][..], |m| m.imports()).iter();
+        let used = imports
+            .flat_map(|i| [i.module.clone(), i.as_module()])
+            .flat_map(|m| python_module_paths(path, &m))
+            .chain(conftests(path));
+        for module in used {
+            if let Some(module) = code.get(module.as_str()) {
+                importers.entry(module).or_default().push(path);
+            }
+        }
+    }
+    while let Some(path) = todo.pop() {
+        for importer in importers.get(path).into_iter().flatten() {
+            if out.insert(importer) {
+                todo.push(importer);
+            }
+        }
+    }
+    out
+}
+
+/// A function's file and its id there (`python::Code::functions`).
+type Found = (String, String);
+
+/// What a test checks, counting the functions it calls.
+#[derive(Default)]
+struct HelperChecks {
+    checks: Vec<String>,
+    /// How many of them are in functions called for a value (`data = load(x)`).
+    guards: usize,
+    /// How many are written in the test itself.
+    direct: usize,
+    /// The functions it calls, as called, with how many each holds.
+    helpers: Vec<(String, usize)>,
+}
+
+/// The functions Python tests call for their checks, in one version of the files.
+struct Helpers<'a> {
+    modules: &'a Modules<'a>,
+    /// The test file, whose own functions count whatever it is called. Others count only as
+    /// test code (`python::test_code`), so not a library's `testing.py`.
+    test_file: &'a str,
+}
+
+impl<'a> Helpers<'a> {
+    fn module(&self, path: &str) -> Option<(&'a python::Module, &'a python::Code)> {
+        let module = self
+            .modules
+            .get(path)
+            .filter(|_| path == self.test_file || python::test_code(path))?;
+        // One that won't parse fails the test run on import.
+        Some((module, module.code()?))
+    }
+
+    /// What a test checks, itself and in each function it calls that testguard can follow, with
+    /// the names of those functions. Each function counts once however often it's called, and
+    /// its assertions replace the call where the call is an assertion itself (`assert_ok(x)`),
+    /// so moving assertions into a helper or back out keeps the count.
+    fn checks(&self, path: &str, test: &python::PyTest) -> HelperChecks {
+        let class = test.name.rsplit_once("::").map_or("", |(class, _)| class);
+        let mut out = HelperChecks::default();
+        let mut seen = HashMap::from([((path.to_string(), test.name.clone()), false)]);
+        out.checks = self.expand(path, &test.func, (path, class), true, &mut seen, &mut out);
+        out
+    }
+
+    fn expand(
+        &self,
+        path: &str,
+        func: &python::Func,
+        class: (&str, &str),
+        checking: bool,
+        seen: &mut HashMap<(String, String), bool>,
+        out: &mut HelperChecks,
+    ) -> Vec<String> {
+        let mut own: Vec<Option<&String>> = func.checks.iter().map(Some).collect();
+        let mut more = Vec::new();
+        // The calls made for their checks first, so a function called both ways counts as those.
+        let (first, rest): (Vec<_>, Vec<_>) = func.calls.iter().partition(|c| c.checking);
+        for call in first.into_iter().chain(rest) {
+            let Some(found) = self.resolve(path, &call.callee, class) else {
+                continue;
+            };
+            let Some((module, helper)) = self
+                .module(&found.0)
+                .and_then(|(m, code)| Some((m, code.functions.get(&found.1)?)))
+            else {
+                continue;
+            };
+            let name = match found.1.rsplit_once("::") {
+                Some((_, method)) => format!(".{method}"),
+                None => found.1.clone(),
+            };
+            if let Some(&checks_nothing) = seen.get(&found) {
+                if let Some(i) = call.check.filter(|_| checks_nothing) {
+                    own[i] = None;
+                }
+                continue;
+            }
+            seen.insert(found.clone(), false);
+            let checking = checking && call.checking;
+            let checks = self.expand(&found.0, helper, class, checking, seen, out);
+            out.helpers.push((call.callee.clone(), helper.checks.len()));
+            // `def assert_ok(x): pass`, with no override that checks anything either.
+            let hollow = helper.noop || module.hollow().any(|h| *h == name);
+            let checks_nothing = checks.is_empty() && hollow;
+            if let Some(i) = call.check.filter(|_| checks_nothing || !checks.is_empty()) {
+                own[i] = None;
+            }
+            seen.insert(found, checks_nothing);
+            more.extend(checks);
+        }
+        let own = own.into_iter().flatten().cloned();
+        // The test's own come last, after those of everything it calls.
+        out.direct = own.clone().count();
+        if !checking {
+            out.guards += out.direct;
+        }
+        own.chain(more).collect()
+    }
+
+    /// The file and id of the function `callee` names in `path`: a method of the test's own
+    /// class or one it extends (`self.check`), a function of the module, an imported one, or a
+    /// fixture in a conftest.py. By import and scope, never by name alone.
+    fn resolve(&self, path: &str, callee: &str, class: (&str, &str)) -> Option<Found> {
+        // Each lookup asks a module for a name once, so an import cycle ends.
+        let seen = &mut HashSet::new();
+        match callee.rsplit_once('.') {
+            Some(("self" | "cls", name)) => self.method(class.0, class.1, name, seen),
+            Some((object, name)) => {
+                let (module, _) = self.module(path)?;
+                let imported = module.imports().iter().rfind(|i| i.local == object)?;
+                self.function(path, &imported.as_module(), name, seen)
+            }
+            None => self.named(path, callee, seen).or_else(|| {
+                let mut conftests = conftests(path).into_iter().rev();
+                conftests.find_map(|p| self.named(&p, callee, seen))
+            }),
+        }
+    }
+
+    /// The function `name` of the module `path` imports as `module`.
+    fn function(
+        &self,
+        path: &str,
+        module: &str,
+        name: &str,
+        seen: &mut HashSet<Found>,
+    ) -> Option<Found> {
+        let mut paths = python_module_paths(path, module).into_iter();
+        paths.find_map(|p| self.named(&p, name, seen))
+    }
+
+    /// The function `name` is in `path`: its own, or one it imports, through any modules that
+    /// only pass it on (a package's `__init__.py`).
+    fn named(&self, path: &str, name: &str, seen: &mut HashSet<Found>) -> Option<Found> {
+        let (module, code) = self.module(path)?;
+        let found = (path.to_string(), name.to_string());
+        if code.functions.contains_key(name) {
+            return Some(found);
+        }
+        if !seen.insert(found) {
+            return None;
+        }
+        passed_on(module, name).find_map(|(from, name)| self.function(path, from, name, seen))
+    }
+
+    /// The method `name` of `class` in `path`, or of the first base class that has it.
+    fn method(
+        &self,
+        path: &str,
+        class: &str,
+        name: &str,
+        seen: &mut HashSet<Found>,
+    ) -> Option<Found> {
+        let (module, code) = self.module(path)?;
+        let id = format!("{class}::{name}");
+        if code.functions.contains_key(&id) {
+            return Some((path.to_string(), id));
+        }
+        if !seen.insert((path.to_string(), id)) {
+            return None;
+        }
+        // Its bases, or the class itself where this module only passes it on.
+        let itself = [class.to_string()];
+        let bases = code.classes.get(class).map_or(&itself[..], |b| b);
+        bases.iter().find_map(|base| {
+            if code.classes.contains_key(base) {
+                return self.method(path, base, name, seen);
+            }
+            passed_on(module, base).find_map(|(from, base)| {
+                let paths = python_module_paths(path, from);
+                paths.iter().find_map(|p| self.method(p, base, name, seen))
+            })
+        })
+    }
+}
+
+/// The modules `name` can come from in `module`, with its name there, the last import first.
+fn passed_on<'a>(
+    module: &'a python::Module,
+    name: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let imports = module.imports().iter().rev();
+    imports.filter_map(move |i| match i.name.as_str() {
+        "" => None,
+        "*" => Some((i.module.as_str(), name)),
+        theirs => (i.local == name).then_some((i.module.as_str(), theirs)),
+    })
+}
+
+/// The conftest.py files whose fixtures `path` can use, the nearest last.
+pub fn conftests(path: &str) -> Vec<String> {
+    let mut out: Vec<String> = path
+        .match_indices('/')
+        .map(|(i, _)| format!("{}/conftest.py", &path[..i]))
+        .collect();
+    out.insert(0, "conftest.py".to_string());
+    out
+}
+
 /// One version of a Python test file's tests. Each is named by its pytest node id with the
 /// file (`test_pay.py::TestPay::test_refund`): Python tests are unique per file, while the
 /// rules match tests by folder, as Go's packages are.
@@ -359,9 +612,14 @@ fn python_tests(
     version: &str,
     pytest: &python::Names,
     imported: &Imported,
+    modules: &Modules,
 ) -> PythonTests {
     let Some(source) = source else {
         return Ok(Vec::new());
+    };
+    let helpers = Helpers {
+        modules,
+        test_file: &f.path,
     };
     let file = f.path.rsplit('/').next().unwrap_or(&f.path);
     let tests = python::tests(
@@ -381,14 +639,18 @@ fn python_tests(
     })?;
     Ok(tests
         .into_iter()
-        .map(|t| rules::Test {
+        .map(|t| (helpers.checks(&f.path, &t), t))
+        .map(|(found, t)| rules::Test {
             path: f.path.clone(),
             build: String::new(),
             build_key: String::new(),
             name: format!("{file}::{}", t.name),
             body: t.body,
-            assertions: t.checks.len(),
-            checks: t.checks,
+            assertions: found.checks.len(),
+            checks: found.checks,
+            guards: found.guards,
+            direct: found.direct,
+            helpers: found.helpers,
             skips: t.skips,
             module_skips: t.module_skips,
             // Only helpers this change adds: an old one is in the base's count too.
@@ -565,6 +827,9 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 body: t.body.clone(),
                 assertions: t.assertions,
                 checks: Vec::new(),
+                guards: 0,
+                direct: 0,
+                helpers: Vec::new(),
                 skips: t.skips + helper_skips.len(),
                 module_skips: 0,
                 idle_skips: 0,

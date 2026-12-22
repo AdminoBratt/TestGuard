@@ -372,8 +372,8 @@ fn glob(pattern: &str, text: &str) -> bool {
 pub struct PyTest {
     pub name: String,
     pub body: String,
-    /// What each assertion checks, in order (`check_text`); the count is the assertion count.
-    pub checks: Vec<String>,
+    /// What it checks itself, and what it calls (`Func`).
+    pub func: Func,
     pub skips: usize,
     /// The part of `skips` that every test of the file counts: module-level skips and marks,
     /// and the skips of the module's functions.
@@ -504,6 +504,7 @@ fn has_constructor(class: Node, source: &str) -> bool {
 pub struct Module {
     source: String,
     parsed: OnceLock<Result<Facts, String>>,
+    code: OnceLock<Result<Code, String>>,
 }
 
 /// What one parse of a module finds.
@@ -586,6 +587,12 @@ impl Module {
         facts.into_iter().flat_map(|f| &f.hollow)
     }
 
+    /// Its functions and classes, for the tests that call them. Read by a parse of its own,
+    /// since few modules are asked for it and keeping every tree would take too much memory.
+    pub fn code(&self) -> Option<&Code> {
+        self.code.get_or_init(|| code(&self.source)).as_ref().ok()
+    }
+
     /// The names of the test classes it defines, for the files that import them as base
     /// classes; `base_classes` are the test classes it imports in turn.
     pub fn test_class_names(
@@ -606,6 +613,7 @@ impl Module {
         self.imports()
             .iter()
             .filter(move |i| match i.name.as_str() {
+                "" => false,
                 "*" => star,
                 _ => bases.contains(&i.local),
             })
@@ -636,6 +644,7 @@ pub fn module(source: &str) -> Arc<Module> {
     let module = Arc::new(Module {
         source: source.to_string(),
         parsed: OnceLock::new(),
+        code: OnceLock::new(),
     });
     seen.insert(source.to_string(), module.clone());
     module
@@ -946,7 +955,9 @@ fn walk(
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
                 body: body.map(text).unwrap_or_default(),
-                checks: body.map_or(Vec::new(), |b| live_assertions(b, ctx)),
+                func: body.map_or_else(Func::default, |b| {
+                    func(b, source, ctx.assertions, ctx.skips, &ctx.hollow, false)
+                }),
                 skips: around
                     + def
                         .child_by_field_name("parameters")
@@ -1052,11 +1063,25 @@ fn imported_uses(node: Node, ctx: &Ctx) -> usize {
 }
 
 /// One name a module imports from another: `from <module> import <name> as <local>`.
-/// `module` keeps the leading dots of a relative import; `name` is `*` for `import *`.
+/// `module` keeps the leading dots of a relative import; `name` is `*` for `import *`. A plain
+/// `import helpers` has no `name`, and its uses are `local.x`.
 pub struct Import {
     pub module: String,
     pub name: String,
     pub local: String,
+}
+
+impl Import {
+    /// The module `local` is, if it is one: `import a.helpers`, or `from a import helpers`,
+    /// where `helpers` may also be a name inside `a`.
+    pub fn as_module(&self) -> String {
+        let dot = if self.name.is_empty() || self.module.ends_with('.') {
+            ""
+        } else {
+            "."
+        };
+        format!("{}{dot}{}", self.module, self.name)
+    }
 }
 
 /// The modules `source` may import from, read off the text without parsing it: every
@@ -1086,43 +1111,57 @@ pub fn mentioned_modules(source: &str) -> HashSet<String> {
         .collect()
 }
 
-/// The `from ... import ...` statements of a module, at module level (through `if`, `try`
-/// and `with`). Plain `import x` is left out: its uses are `x.name`.
+/// The imports of a module, at module level (through `if`, `try` and `with`).
 fn imports(root: Node, source: &str) -> Vec<Import> {
-    let text = |n: Option<Node>| n.map_or(String::new(), |n| source[n.byte_range()].to_string());
     let mut statements = Vec::new();
     flatten(root, source, 0, &mut statements);
-    let mut out = Vec::new();
-    for (statement, _) in statements {
-        if statement.kind() != "import_from_statement" {
-            continue;
-        }
-        let module = text(statement.child_by_field_name("module_name"));
-        let mut cursor = statement.walk();
-        let mut names: Vec<(String, String)> = statement
-            .children_by_field_name("name", &mut cursor)
-            .map(|n| match n.kind() {
-                "aliased_import" => (
-                    text(n.child_by_field_name("name")),
-                    text(n.child_by_field_name("alias")),
-                ),
-                _ => (text(Some(n)), text(Some(n))),
-            })
-            .collect();
-        let mut children = statement.walk();
-        if statement
-            .named_children(&mut children)
-            .any(|c| c.kind() == "wildcard_import")
-        {
-            names.push(("*".to_string(), "*".to_string()));
-        }
-        out.extend(names.into_iter().map(|(name, local)| Import {
-            module: module.clone(),
-            name,
-            local,
-        }));
+    statements
+        .into_iter()
+        .flat_map(|(statement, _)| imported(statement, source))
+        .collect()
+}
+
+/// What one statement imports; nothing if it isn't an import.
+fn imported(statement: Node, source: &str) -> Vec<Import> {
+    let text = |n: Option<Node>| n.map_or(String::new(), |n| source[n.byte_range()].to_string());
+    let plain = statement.kind() == "import_statement";
+    if !plain && statement.kind() != "import_from_statement" {
+        return Vec::new();
     }
-    out
+    let module = text(statement.child_by_field_name("module_name"));
+    let mut cursor = statement.walk();
+    let mut names: Vec<(String, String)> = statement
+        .children_by_field_name("name", &mut cursor)
+        .map(|n| match n.kind() {
+            "aliased_import" => (
+                text(n.child_by_field_name("name")),
+                text(n.child_by_field_name("alias")),
+            ),
+            _ => (text(Some(n)), text(Some(n))),
+        })
+        .collect();
+    let mut children = statement.walk();
+    if statement
+        .named_children(&mut children)
+        .any(|c| c.kind() == "wildcard_import")
+    {
+        names.push(("*".to_string(), "*".to_string()));
+    }
+    names
+        .into_iter()
+        .map(|(name, local)| match plain {
+            true => Import {
+                module: name,
+                name: String::new(),
+                local,
+            },
+            false => Import {
+                module: module.clone(),
+                name,
+                local,
+            },
+        })
+        .collect()
 }
 
 /// The names a module defines at module level that hold a skip, with how many: a function
@@ -1288,40 +1327,247 @@ fn returns(node: Node) -> usize {
     }
 }
 
-/// What the assertions in a test body check (`check_text`), leaving out those under
-/// `if False:`, `if None:` or `if 0:`, those in a nested `def` whose name is never used in the
-/// body, and those that can't fail (`vacuous`, or a call to one of `ctx.hollow`): swapping a
-/// real check for `assert True` or `assert_ok(x)` with `def assert_ok(x): pass` drops one.
-fn live_assertions(body: Node, ctx: &Ctx) -> Vec<String> {
+/// What one function checks and calls.
+#[derive(Default)]
+pub struct Func {
+    /// What each of its own assertions checks, in order (`check_text`).
+    pub checks: Vec<String>,
+    /// Every call by a plain or dotted name.
+    pub calls: Vec<Call>,
+    /// A lambda that calls nothing (`check = lambda x: None`), so it can't fail.
+    pub noop: bool,
+}
+
+pub struct Call {
+    /// As written: `check`, `self.check`, `helpers.check`.
+    pub callee: String,
+    /// Its place in `checks`, if it counts as an assertion itself (`assert_ok(x)`).
+    pub check: Option<usize>,
+    /// Called for what it does, not for its value: `check(x)` on a line of its own or in a
+    /// `return`, or an assertion. `data = load(x)` isn't, so an `assert` in `load` is a guard.
+    pub checking: bool,
+}
+
+/// A function body's assertions and calls, leaving out those under `if False:`, `if None:` or
+/// `if 0:`, those in a nested `def` whose name is never used in the body, and assertions that
+/// can't fail (`vacuous`, or a call to one of `hollow`): swapping a real check for
+/// `assert True` or `assert_ok(x)` with `def assert_ok(x): pass` drops one. In a `helper` what
+/// follows a `return` in its body is left out too (in a test that `return` is a skip).
+fn func(
+    body: Node,
+    source: &str,
+    assertions: &Query,
+    skips: &Query,
+    hollow: &HashSet<String>,
+    helper: bool,
+) -> Func {
     let mut defs = Vec::new();
     functions(body, &mut defs);
-    let uncalled: Vec<std::ops::Range<usize>> = defs
+    let name = |d: &Node| {
+        d.child_by_field_name("name")
+            .map(|n| &source[n.byte_range()])
+    };
+    let mut dead: Vec<std::ops::Range<usize>> = defs
         .iter()
-        .filter(|d| {
-            let name = d
-                .child_by_field_name("name")
-                .map(|n| &ctx.source[n.byte_range()]);
-            !name.is_some_and(|n| uses_name(body, n, d.byte_range(), ctx.source))
-        })
+        .filter(|d| !name(d).is_some_and(|n| uses_name(body, n, d.byte_range(), source)))
         .map(|d| d.byte_range())
         .collect();
-    let mut dead: Vec<std::ops::Range<usize>> = uncalled;
     dead.extend(
-        matches(ctx.skips, body, ctx.source)
+        matches(skips, body, source)
             .iter()
             .filter(|m| {
                 m.get("literal")
-                    .is_some_and(|l| l.kind() != "integer" || &ctx.source[l.byte_range()] == "0")
+                    .is_some_and(|l| l.kind() != "integer" || &source[l.byte_range()] == "0")
             })
             .filter_map(|m| m.get("dead").map(|d| d.byte_range())),
     );
-    matches(ctx.assertions, body, ctx.source)
+    if helper {
+        let end = always_returns(body, source);
+        dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
+    }
+    let live = |n: &Node| !dead.iter().any(|d| d.contains(&n.start_byte()));
+    let found: Vec<Node> = matches(assertions, body, source)
         .iter()
-        .filter_map(|m| m.get("assertion"))
-        .filter(|a| !dead.iter().any(|d| d.contains(&a.start_byte())))
-        .filter(|a| !vacuous(**a, ctx.source) && !calls_hollow(**a, &ctx.hollow, ctx.source))
-        .map(|a| check_text(*a, ctx.source))
-        .collect()
+        .filter_map(|m| m.get("assertion").copied())
+        .collect();
+    let counted: Vec<Node> = found
+        .iter()
+        .filter(|a| live(a) && !vacuous(**a, source) && !calls_hollow(**a, hollow, source))
+        .copied()
+        .collect();
+    let mut calls = Vec::new();
+    let mut stack = vec![body];
+    while let Some(n) = stack.pop() {
+        if n.kind() == "call"
+            && live(&n)
+            && let Some(f) = n.child_by_field_name("function")
+            // A nested def's own assertions are already in this body's.
+            && !defs.iter().any(|d| name(d) == Some(&source[f.byte_range()]))
+        {
+            let callee = &source[f.byte_range()];
+            let dotted = callee
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
+            let check = counted.iter().position(|a| a.id() == n.id());
+            // An assertion that was left out checks nothing, whatever it calls.
+            if dotted && (check.is_some() || !found.iter().any(|a| a.id() == n.id())) {
+                let mut parent = n.parent();
+                if let Some(p) = parent.filter(|p| p.kind() == "await") {
+                    parent = p.parent();
+                }
+                let alone = parent.is_some_and(|p| {
+                    matches!(p.kind(), "expression_statement" | "return_statement")
+                });
+                calls.push(Call {
+                    callee: callee.to_string(),
+                    check,
+                    checking: check.is_some() || alone,
+                });
+            }
+        }
+        stack.extend(n.named_children(&mut n.walk()));
+    }
+    Func {
+        checks: counted.iter().map(|a| check_text(*a, source)).collect(),
+        calls,
+        noop: false,
+    }
+}
+
+/// The statement of a block that always leaves the function: a `return`, or an `if True:` with
+/// one in it.
+fn always_returns<'t>(block: Node<'t>, source: &str) -> Option<Node<'t>> {
+    let mut cursor = block.walk();
+    block.named_children(&mut cursor).find(|n| match n.kind() {
+        "return_statement" => true,
+        "if_statement" => {
+            let always = n
+                .child_by_field_name("condition")
+                .is_some_and(|c| match c.kind() {
+                    "integer" => &source[c.byte_range()] != "0",
+                    kind => kind == "true",
+                });
+            let body = n.child_by_field_name("consequence");
+            always && body.is_some_and(|b| always_returns(b, source).is_some())
+        }
+        _ => false,
+    })
+}
+
+/// What a call into a Python file can reach.
+#[derive(Default)]
+pub struct Code {
+    /// Its functions and methods, by the same ids as tests (`check`, `TestPay::check`).
+    pub functions: HashMap<String, Func>,
+    /// Its classes, with their base classes as written.
+    pub classes: HashMap<String, Vec<String>>,
+}
+
+fn code(source: &str) -> Result<Code, String> {
+    let tree = parse(source)?;
+    let root = tree.root_node();
+    let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
+    let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
+    let mut out = Code::default();
+    let mut scopes = vec![(root, String::new())];
+    while let Some((scope, prefix)) = scopes.pop() {
+        let mut statements = Vec::new();
+        flatten(scope, source, 0, &mut statements);
+        for (statement, conditions) in statements {
+            // A name given a new value after its `def` is no longer that function.
+            if conditions == 0 {
+                for import in imported(statement, source) {
+                    out.functions.remove(&format!("{prefix}{}", import.local));
+                }
+            }
+            if conditions == 0
+                && let Some((name, value)) = assigned(statement, source)
+            {
+                let id = format!("{prefix}{name}");
+                match value.kind() {
+                    "lambda" => {
+                        if let Some(body) = value.child_by_field_name("body") {
+                            let mut f =
+                                func(body, source, assertions, skips, &HashSet::new(), true);
+                            f.noop = !has_call(body);
+                            out.functions.insert(id, f);
+                        }
+                    }
+                    "identifier" | "attribute" if source[value.byte_range()] != *name => {
+                        let call = Call {
+                            callee: source[value.byte_range()].to_string(),
+                            check: None,
+                            checking: true,
+                        };
+                        let calls = vec![call];
+                        let f = Func {
+                            calls,
+                            ..Default::default()
+                        };
+                        out.functions.insert(id, f);
+                    }
+                    // `check = retry(check)` still runs it.
+                    _ if mentions(&source[value.byte_range()], name).is_empty() => {
+                        out.functions.remove(&id);
+                    }
+                    _ => {}
+                }
+            }
+            let def = match statement.kind() {
+                "decorated_definition" => statement.child_by_field_name("definition"),
+                _ => Some(statement),
+            };
+            let Some(def) = def else { continue };
+            let (Some(name), Some(body)) = (
+                def.child_by_field_name("name"),
+                def.child_by_field_name("body"),
+            ) else {
+                continue;
+            };
+            let id = format!("{prefix}{}", &source[name.byte_range()]);
+            if def.kind() == "function_definition" {
+                // Which calls are hollow is settled where they're resolved: a base class's
+                // empty `assert_x` can be overridden.
+                let f = func(body, source, assertions, skips, &HashSet::new(), true);
+                out.functions.insert(id, f);
+            } else if def.kind() == "class_definition" {
+                let bases = def
+                    .child_by_field_name("superclasses")
+                    .map_or(Vec::new(), |list| {
+                        list.named_children(&mut list.walk())
+                            .map(|b| source[b.byte_range()].to_string())
+                            .collect()
+                    });
+                scopes.push((body, format!("{id}::")));
+                out.classes.insert(id, bases);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The name and value of a plain `name = value` statement.
+fn assigned<'t, 's>(statement: Node<'t>, source: &'s str) -> Option<(&'s str, Node<'t>)> {
+    let assignment = statement
+        .named_child(0)
+        .filter(|a| statement.kind() == "expression_statement" && a.kind() == "assignment")?;
+    let name = assignment
+        .child_by_field_name("left")
+        .filter(|l| l.kind() == "identifier")?;
+    let value = assignment.child_by_field_name("right")?;
+    Some((&source[name.byte_range()], value))
+}
+
+/// A file whose functions can hold a test's checks: a test file by its usual names, a
+/// conftest.py, or any file in a `test` or `tests` folder. An `assert` in the code under test
+/// is not a check, nor one in a library's own `testing` module (tornado's `self.wait()`).
+pub fn test_code(path: &str) -> bool {
+    let mut parts = path.rsplit('/');
+    let file = parts.next().unwrap_or(path);
+    matches!(file, "conftest.py" | "test.py" | "tests.py")
+        || file.starts_with("test_")
+        || file.ends_with("_test.py")
+        || parts.any(|d| matches!(d, "test" | "tests"))
 }
 
 /// The module-level functions and the methods (as `.name`) `source` defines that are named
@@ -1667,7 +1913,7 @@ def test_all():
             &Default::default(),
         )
         .unwrap();
-        assert_eq!(tests[0].checks.len(), 8);
+        assert_eq!(tests[0].func.checks.len(), 8);
     }
 
     #[test]
@@ -1702,7 +1948,7 @@ def test_x():
         )
         .unwrap();
         assert_eq!(
-            tests[0].checks,
+            tests[0].func.checks,
             [
                 "x",
                 "''",
@@ -1797,6 +2043,7 @@ def test_y():
                 &Default::default()
             )
             .unwrap()[0]
+                .func
                 .checks
                 .len(),
             1

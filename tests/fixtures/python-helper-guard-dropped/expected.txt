@@ -1,0 +1,2 @@
+test_export.py: warning: test `test_export.py::test_export` lost assertions (2 before, 1 now, with those in `load`). Check that nothing the test needs is gone.
+test_export.py: test `test_export.py::test_export_runs` lost assertions (1 before, 0 now, with those in `load`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
