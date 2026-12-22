@@ -38,6 +38,8 @@ tests are never run") and web controllers in cherrypy.
 | Round 2's 34 projects, 1,360 | 1,147 | 49 | 50 | 0.23 / 0.23 | 0.66 / 0.64 |
 | 12 of round 3's projects, 528 | 416 | 28 | 29 | 0.17 / 0.17 | 0.40 / 0.40 |
 
+- The first row was measured before PR 115's review fixes and PR 109 were merged in. The 12 projects were run again after: 26 blocked before, 27 now, same speed.
+- Raw data: `testguard/mining/shared-test-classes-2026-12-22/` in the project files.
 - The two new honest blocks: a shared test renamed and edited at once (cachetools `942b4478`), as
   for any other test, and `test_x = pytest.mark.forked(test_x)` (cherrypy `0455f784`,
   [[blind-spots]]).
