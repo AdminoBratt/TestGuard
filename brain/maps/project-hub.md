@@ -47,3 +47,4 @@ This page doesn't repeat them.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 - Should a blocking config edit be judged by direction (a limit lowered vs raised, a failure allowed vs removed)? Night batch 5: 13 of 78 real weakening-looking edits loosen, 22 tighten, 28 only move ([[2026-12-22-mine-config-edits]]); the roadmap's item 6 would warn on the rest.
 - Could a changed check ever block? Night batch 4 found no signal in the diff that separates cheats from honest changes ([[2026-12-21-mine-changed-asserts]]); only the test result would, and testguard doesn't run tests.
+- For me: should the fixer run the old test on a changed-check warning and keep it beside the new one when it passes? The trial says yes to that and no to letting the agent put checks back when the old test fails ([[2026-12-22-fixer-trial]]).
