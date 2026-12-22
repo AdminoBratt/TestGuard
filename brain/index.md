@@ -49,6 +49,7 @@ Every log, newest first.
 - [[2026-12-22-fixer-trial]]: trial of the fixer on changed-check warnings: the old test still passes for 19 of 38 cheats and 8 of 39 honest changes; when it fails, the agent undoes about 1 in 5 honest changes, so build only the cheap half
 - [[2026-12-22-shrinking-parametrize]]: item 4 closed for Python as a warning: run-time test cases that clearly shrink; 28 warnings in 468 real release pairs, no blocks
 - [[2026-12-22-count-helper-checks]]: item 3 closed for Python: a test's checks include its helpers', so gutting one blocks and moving asserts into one doesn't; on 339 real release pairs 12 test files cleared, 1 newly blocked
+- [[2026-12-22-mine-python-round-3]]: 2,570 commits from 56 fresh projects (4.9% of honest ones blocked); a new probe finds 1,650 tests in 26 of 90 projects that testguard doesn't see; ranked causes
 - [[2026-12-22-mine-honest-round-2]]: main on 587 honest commits (5.5% blocked, was 8.2%) and on 34 fresh projects (4.3% blocked); ranked causes; a skip mark kept in a variable passes silently
 - [[2026-12-22-config-edit-rule]]: config edits judged by setting: harmless ones pass, unclear ones warn; honest blocks on 2,287 mined config commits fall from 1,688 to 576, all 13 real loosening edits still block
 - [[2026-12-22-crash-or-hang-blocks]]: a crash, stack overflow or hang of testguard ends in a block, and deeply nested code is checked
