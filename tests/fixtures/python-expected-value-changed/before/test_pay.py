@@ -1,5 +1,5 @@
 import pytest
-from pay import report, total
+from pay import name, report, total
 
 WANT = {"total": 5, "n": 2}
 CASES = [((2, 2), 5), ((), 0)]
@@ -55,6 +55,26 @@ def test_parametrize(items, expected):
 def test_loop():
     for items, expected in CASES:
         assert total(items) == expected
+
+
+def test_default_argument():
+    expected = 5
+    assert total() == expected
+
+
+def test_unpacked_from_a_call():
+    expected = 5
+    assert total() == expected
+
+
+def test_starred():
+    expected = 5
+    assert total() == expected
+
+
+def test_quotes_are_part_of_the_value():
+    expected = "'4'"
+    assert name() == expected
 
 
 def test_long_text():

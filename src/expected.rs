@@ -19,6 +19,7 @@ pub struct Value {
 #[derive(Clone)]
 pub struct Expected {
     pub name: String,
+    /// Empty when nothing testguard reads sets it (an import, a default argument).
     pub values: Vec<Arc<Vec<Value>>>,
     /// The values are a column of `parametrize` rows or of a table the test loops over.
     pub cases: bool,
@@ -101,11 +102,11 @@ impl<'t, 's> Scope<'t, 's> {
             let in_class = format!("{prefix}{}", attribute.unwrap_or(name));
             let module = self.names.get(name);
             let bound = local.get(name).or(self.names.get(&in_class)).or(module);
-            let Some(bound) = bound else { continue };
+            let bound = bound.map_or(&[][..], Vec::as_slice);
             out.push(Expected {
                 name: name.clone(),
                 values: bound.iter().map(|b| self.values(*b, &local)).collect(),
-                cases: bound.iter().all(|b| b.column.is_some()),
+                cases: !bound.is_empty() && bound.iter().all(|b| b.column.is_some()),
             });
         }
         out
@@ -251,6 +252,13 @@ fn assignments<'t>(node: Node<'t>, source: &str, out: &mut Names<'t>) {
         out.entry(name).or_default().push(bound);
     };
     for n in own_code(node) {
+        // `if (x := 5):`
+        if n.kind() == "named_expression"
+            && let Some(name) = n.child_by_field_name("name")
+            && let Some(value) = n.child_by_field_name("value")
+        {
+            bind(name, whole(value));
+        }
         let (Some(left), Some(right)) = (
             n.child_by_field_name("left"),
             n.child_by_field_name("right"),
@@ -266,11 +274,11 @@ fn assignments<'t>(node: Node<'t>, source: &str, out: &mut Names<'t>) {
             "assignment" => {
                 let (names, values) = (children(left), children(right));
                 let each = matches!(right.kind(), "expression_list" | "tuple" | "list");
-                if each && names.len() == values.len() {
-                    names
-                        .into_iter()
-                        .zip(values)
-                        .for_each(|(name, value)| bind(name, whole(value)));
+                let starred = names.iter().any(|n| n.kind() == "list_splat_pattern");
+                let paired = each && !starred && names.len() == values.len();
+                for (i, name) in names.into_iter().enumerate() {
+                    // `_, expected = divmod(4, 5)`: all of it, since any part can be the value.
+                    bind(name, whole(if paired { values[i] } else { right }));
                 }
             }
             "for_statement" => {
@@ -338,9 +346,12 @@ fn value(node: Node, source: &str) -> Value {
             let (prefix, quoted) = part.split_at(quote);
             // Python reads a line break in a source file as `\n`, also on Windows.
             let quoted = quoted.replace("\r\n", "\n");
+            let triple = quoted.starts_with("\"\"\"") || quoted.starts_with("'''");
+            let marks = if triple { 3 } else { 1 };
+            let inner = quoted.get(marks..quoted.len().saturating_sub(marks));
             text.push_str(prefix);
             text.push('"');
-            text.push_str(quoted.trim_matches(['"', '\'']));
+            text.push_str(inner.unwrap_or_default());
             text.push('"');
             // An f-string's `{total()}` is a call.
             calls |= own_code(n).iter().any(|c| c.kind() == "call");

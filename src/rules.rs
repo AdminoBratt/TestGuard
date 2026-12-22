@@ -280,7 +280,8 @@ pub fn changed_checks(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
     for (old, new) in survivors {
-        if new.assertions < old.assertions {
+        // Already a blocking finding.
+        if new.assertions < old.assertions || gained_skips(old, new) {
             continue;
         }
         for was in &old.expected {
@@ -297,17 +298,18 @@ pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                 continue;
             };
             // A case that is only dropped is `fewer_cases`' business.
-            if was.cases && added.is_empty() {
+            let unread = now.values.iter().all(|v| v.is_empty());
+            if was.cases && added.is_empty() && !unread {
                 continue;
             }
             let now = added.first().map(|v| v.text.as_str());
-            let change = (&new.path, &was.name, first.text.as_str(), now);
+            let change = (&new.path, &was.name, first.text.as_str(), now, unread);
             found.entry(change).or_default().push(&old.name);
         }
     }
     found
         .into_iter()
-        .map(|((path, name, was, now), tests)| Finding {
+        .map(|((path, name, was, now, unread), tests)| Finding {
             warn: true,
             path: path.clone(),
             message: format!(
@@ -319,10 +321,11 @@ pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                     n => format!(" and {} more compare", n - 1),
                 },
                 from_change(was, now.unwrap_or_default()),
-                now.map_or(String::new(), |n| format!(
-                    ", now `{}`",
-                    from_change(n, was)
-                )),
+                match now {
+                    Some(now) => format!(", now `{}`", from_change(now, was)),
+                    None if unread => ", now set in a way testguard can't read".to_string(),
+                    None => String::new(),
+                },
             ),
         })
         .collect()

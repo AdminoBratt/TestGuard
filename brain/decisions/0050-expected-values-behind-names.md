@@ -29,10 +29,11 @@ For each test, look up the names its own checks compare with, and what each is s
   module, a fixture in the same file, a `parametrize` column, or a column of the table a `for` loops
   over.
 - **When it warns**: a value made of literals, with no call in it, is gone, or the name is set again
-  for the same checks. The new value may be anything, also `total()`.
+  for the same checks. The new value may be anything, also `total()`, or something testguard
+  can't read (an import, a default argument).
 - **When it stays quiet**: only style changed (spacing, quotes, comments), the value moved to a
   constant, cases were only added or only dropped (that is the case rules' business), or the test
-  lost an assertion and already blocks.
+  lost an assertion or gained a skip and already blocks.
 - One warning per changed value, not per test, since many tests can share one constant. A long value
   is shown from just before the place where it differs.
 - **It never blocks.**
@@ -57,6 +58,7 @@ For each test, look up the names its own checks compare with, and what each is s
 - 33 of 1,870 honest commits are newly pinged (1.8%, as estimated). No commit starts or stops blocking.
 - Two honest cases in `tests/dataset-python` now warn (`requests-f0198e6`, `sphinx-035a07c`), and
   both do change an expected value.
+- A value written another way also warns: `0xFF` to `0xff`, one string split in two, reordered dict keys.
 - Go is unchanged.
 
 ## In short

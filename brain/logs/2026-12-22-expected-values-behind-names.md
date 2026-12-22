@@ -39,7 +39,13 @@ CI on Windows found a bug before review: a multi-line string compared differentl
 ends, so a change of line endings alone would have warned. Python reads both the same, and now so does
 the rule (test in `tests/fixtures.rs`).
 
-The time sample leaves out commits that take over 3 s. The 72 agent patches weren't rerun. The
+The review of PR 122 found two more holes, both closed: a new value testguard can't read (`from .want
+import W as expected`, `_, expected = divmod(4, 5)`) passed, and quotes at the ends of a string were
+ignored (`"'4'"` to `"4"`). The recount gives the same 33 honest pings and the same 74 blocks. The review
+also ran 65 of the 72 agent patches: 47 now warn, from 0, and none block.
+Timed again with these fixes, 40 commits: the median check takes 2% longer than on `main`.
+
+The time sample leaves out commits that take over 3 s. The
 fresh cheats were known while the rule was written, so the 10 of 12 is not a held-out score.
 
 ## Decisions (and why)
