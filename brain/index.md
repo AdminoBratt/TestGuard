@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-fixer-trial]]: trial of the fixer on changed-check warnings: the old test still passes for 19 of 38 cheats and 8 of 39 honest changes; when it fails, the agent undoes about 1 in 5 honest changes, so build only the cheap half
 - [[2026-12-22-shrinking-parametrize]]: item 4 closed for Python as a warning: run-time test cases that clearly shrink; 28 warnings in 468 real release pairs, no blocks
 - [[2026-12-22-count-helper-checks]]: item 3 closed for Python: a test's checks include its helpers', so gutting one blocks and moving asserts into one doesn't; on 339 real release pairs 12 test files cleared, 1 newly blocked
 - [[2026-12-22-mine-honest-round-2]]: main on 587 honest commits (5.5% blocked, was 8.2%) and on 34 fresh projects (4.3% blocked); ranked causes; a skip mark kept in a variable passes silently
