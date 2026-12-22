@@ -21,6 +21,10 @@ type Edits = Vec<(Level, String)>;
 /// The level of the edit from `before` to `after` (its worst setting's), and the settings at
 /// that level. `None` is a missing file.
 pub fn judge(path: &str, before: Option<&str>, after: Option<&str>) -> (Level, Vec<String>) {
+    // Windows line ends mean the same; a lone `\r` is left for `plain` to refuse.
+    let lf = |text: Option<&str>| text.map(|t| t.replace("\r\n", "\n"));
+    let (before, after) = (lf(before), lf(after));
+    let (before, after) = (before.as_deref(), after.as_deref());
     let name = path.rsplit('/').next().unwrap_or(path);
     let in_workflows = format!("/{path}").contains("/.github/workflows/");
     let workflow = in_workflows && (name.ends_with(".yml") || name.ends_with(".yaml"));
@@ -62,7 +66,7 @@ pub fn plain(text: &str) -> Result<&str, String> {
     let odd = |c: char| {
         (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')
     };
-    match text.contains(odd) {
+    match text.replace("\r\n", "\n").contains(odd) {
         true => Err("it holds a control character".to_string()),
         false => Ok(text),
     }
@@ -1386,6 +1390,20 @@ jobs:
                 ("name: CI", "name: CI # \u{c} x", Block),
                 ("name: CI", "name: [", Block),
             ],
+        );
+    }
+
+    #[test]
+    fn windows_line_ends_change_no_level() {
+        let after = WORKFLOW.replace("checkout@v4", "checkout@v5");
+        let crlf = |text: &str| text.replace('\n', "\r\n");
+        assert_eq!(
+            judge(CI, Some(&crlf(WORKFLOW)), Some(&crlf(&after))).0,
+            Pass
+        );
+        assert_eq!(
+            judge(CI, Some(WORKFLOW), Some(&after.replace('\n', "\r"))).0,
+            Block
         );
     }
 
