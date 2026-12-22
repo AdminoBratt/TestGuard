@@ -102,7 +102,15 @@ impl Blobs<'_> {
 /// branch of that name wins over a tag, and once one exists it is the only candidate, so
 /// sharing no history with HEAD is an error, never a fall back to a tag. Anything else (a
 /// commit, `HEAD~3`) is read as written.
-fn merge_base<'r>(repo: &'r gix::Repository, base: &str) -> Result<gix::Commit<'r>, String> {
+///
+/// If a remote has the base branch, that copy is the base instead, so a commit the agent puts
+/// on local `main` is still in the diff until it's pushed (ADR 0039). With several remotes (a
+/// fork and its upstream) the newest shared commit wins. Also returns whether a remote's copy
+/// was used.
+fn merge_base<'r>(
+    repo: &'r gix::Repository,
+    base: &str,
+) -> Result<(gix::Commit<'r>, bool), String> {
     let failed = |e: &dyn std::fmt::Display| format!("no merge base of HEAD and `{base}`: {e}");
     let commit = |spec: &str| {
         let id = repo.rev_parse_single(spec).map_err(|e| failed(&e))?;
@@ -113,19 +121,37 @@ fn merge_base<'r>(repo: &'r gix::Repository, base: &str) -> Result<gix::Commit<'
             .map_err(|e| failed(&e))?;
         Ok::<_, String>(commit.id)
     };
+    let exists = |full: &str| repo.try_find_reference(full).is_ok_and(|r| r.is_some());
+    let head = commit("HEAD")?;
+    let pushed = repo
+        .remote_names()
+        .iter()
+        .map(|remote| format!("refs/remotes/{remote}/{base}"))
+        // `HEAD` is the commit as written, not a clone's `refs/remotes/origin/HEAD`.
+        .filter(|full| base != "HEAD" && exists(full))
+        .map(|full| commit(&full))
+        .collect::<Result<Vec<_>, _>>()?;
+    if !pushed.is_empty() {
+        let shared = repo
+            .merge_bases_many(head, &pushed)
+            .map_err(|e| failed(&e))?;
+        // None shared (an unrelated remote): the local branch decides.
+        if let Some(id) = shared.first() {
+            let commit = repo.find_commit(id.detach()).map_err(|e| failed(&e))?;
+            return Ok((commit, true));
+        }
+    }
     let spec = ["refs/heads/", "refs/remotes/"]
         .iter()
         .map(|prefix| format!("{prefix}{base}"))
-        .find(|full| {
-            repo.try_find_reference(full.as_str())
-                .is_ok_and(|r| r.is_some())
-        })
+        .find(|full| exists(full))
         .unwrap_or_else(|| base.to_string());
     let id = repo
-        .merge_base(commit("HEAD")?, commit(&spec)?)
+        .merge_base(head, commit(&spec)?)
         .map_err(|e| failed(&e))?;
     let id = id.ok_or_else(|| failed(&"they share no history"))?;
-    repo.find_commit(id.detach()).map_err(|e| failed(&e))
+    let commit = repo.find_commit(id.detach()).map_err(|e| failed(&e))?;
+    Ok((commit, false))
 }
 
 /// The settings that change what git shows, as `git config --get-regexp` prints them: clean
@@ -277,19 +303,20 @@ fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String
 }
 
 /// Warnings that only `testguard check` shows (ADR 0023), since they hold for every edit in a
-/// session: the base branch checked out, so its commits are part of the base, and protected
-/// files git ignores, which never show in a diff (a `.claude/settings.local.json` turning off
-/// hooks, a `GNUmakefile` that make prefers over `Makefile`). `head` is HEAD's full ref name
-/// (`HEAD` when detached), `ignored` the output of `ignored_protected_files`.
-fn git_state_warnings(base: &str, head: &str, ignored: &str) -> Vec<Finding> {
+/// session: the base branch checked out with no remote copy (`pushed` false), so its commits
+/// are part of the base, and protected files git ignores, which never show in a diff (a
+/// `.claude/settings.local.json` turning off hooks, a `GNUmakefile` that make prefers over
+/// `Makefile`). `head` is HEAD's full ref name (`HEAD` when detached), `ignored` the output of
+/// `ignored_protected_files`.
+fn git_state_warnings(base: &str, head: &str, pushed: bool, ignored: &str) -> Vec<Finding> {
     let mut warnings = Vec::new();
     let warn = |path: &str, message: String| Finding {
         warn: true,
         path: path.to_string(),
         message,
     };
-    // On the base branch, commits are part of the base, so the diff never shows them.
-    if head == format!("refs/heads/{base}") {
+    // On a base branch no remote has, commits are part of the base, so the diff never shows them.
+    if !pushed && head == format!("refs/heads/{base}") {
         warnings.push(warn(
             ".git/HEAD",
             format!(
@@ -372,7 +399,7 @@ pub fn changed_files(
         .map_err(|e| format!("could not read HEAD: {e}"))?
         .map_or("HEAD".to_string(), |name| name.as_bstr().to_string());
     let head = head.as_str();
-    let commit = merge_base(&repo, base)?;
+    let (commit, pushed) = merge_base(&repo, base)?;
     let merge_base = commit.id.to_string();
     let merge_base = merge_base.as_str();
     let blobs = RefCell::new(Blobs {
@@ -797,7 +824,7 @@ pub fn changed_files(
         }
     }
     if let Some(ignored) = ignored {
-        warnings.extend(git_state_warnings(base, head, &ignored?));
+        warnings.extend(git_state_warnings(base, head, pushed, &ignored?));
     }
     Ok((files, warnings))
 }

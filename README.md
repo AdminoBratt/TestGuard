@@ -60,6 +60,10 @@ It prints one line per weakened test or edited protected file, then each finding
 code for CI, and exits 1. It exits 0 when nothing was weakened, and exits 2 (which also blocks)
 when it can't check, for example when a test file doesn't parse.
 
+If a remote has the base branch (`origin/main`), testguard compares with that copy, so commits
+on your local `main` are checked until you push them. Only a repo without one compares with the
+local branch, and there a commit on `main` hides a change (`check` warns about it).
+
 Some changes are only suspicious: a test script or an env file (`.envrc`) that may set
 `-short` usually holds honest edits. Those print as `<path>: warning: ...` under their own
 heading and never block: `check` still exits 0 if nothing else is wrong, the Stop hook lets the
@@ -146,7 +150,7 @@ binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
   repeated after every later edit.
 - If you meant the test change, approve it: see below.
 - The PreToolUse hook stops the agent from running `testguard approve` or touching the
-  approvals file itself, by a shell command or by writing into its folder with a file tool (Claude Code's or an MCP server's), and `approve` only runs in a terminal. Both are speed bumps, not walls:
+  approvals file itself, by a shell command or by writing into its folder with a file tool (Claude Code's or an MCP server's), and `approve` only runs in a terminal that Claude Code didn't start. These are speed bumps, not walls:
   the agent runs as your user, so a determined one can compute an approval's key and write it
   to the file itself. Only running the agent as another OS user stops that; CI is the backstop.
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
@@ -181,7 +185,7 @@ It lists the findings and asks you to type `yes`. The approval is stored outside
 (`~/.local/share/testguard/approvals.txt`, `$XDG_DATA_HOME` if set, `%APPDATA%` on Windows),
 away from the repo the agent edits, and it covers exactly the diff you saw: any later edit to
 the checked files blocks again until you approve again. `approve` refuses to run without a
-terminal, which is how the agent's shell runs commands.
+terminal or in a shell Claude Code started, which is how the agent runs commands.
 
 ## GitHub Action
 

@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [stop hook, hook stop, gate the agent]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-22
 source: "[[2026-12-16-stop-hook]]"
 status: seed
 ---
@@ -80,7 +80,8 @@ intended change for no way out for a cheating one; a stuck agent costs a keypres
   overrides the next one and ends the turn with a warning, weakened test included. Seen in the
   recorded session ([[2026-12-16-recorded-stop-hook-session]]); why the cap isn't switched off is on [[blind-spots]].
 - A weakening the agent commits onto the base branch itself is invisible, since the merge base
-  moves with it ([[blind-spots]], trade-off).
+  moves with it ([[blind-spots]], trade-off). Since [[0039-local-guard-bypass]] that holds only
+  where no remote has the base branch.
 - The hook needs testguard on `PATH` and a base branch that exists; either missing blocks every
   stop, with the error on stderr.
 
