@@ -46,7 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
-- [[2026-12-22-agent-judge-trial]]: trial of a second agent as the judge of findings: it clears 58 of 78 honest changes but also 14 of 78 cheats; a persuasive author changed nothing
+- [[2026-12-22-agent-judge-trial]]: trial of a second agent as the judge of findings: it clears 58 of 78 honest changes but also 14 of 78 cheats; a persuasive author changed nothing. Idea dropped
 - [[2026-12-22-shared-test-classes]]: tests in shared classes are seen: 23 unseen tests left where round 3 counted 1,695; 2 more of 1,563 honest commits block, same speed
 - [[2026-12-22-passed-on-skips]]: a skip helper passed on by other modules is followed to the test; same findings on real edits, about as fast
 - [[2026-12-22-speed-round-2]]: Python checks made faster than before the helper rules (slowest small edit 3.8 s to 1.2 s), same findings

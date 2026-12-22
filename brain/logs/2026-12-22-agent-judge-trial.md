@@ -64,14 +64,14 @@ the true rates could be 11% to 28% for cheats and 64% to 83% for honest changes.
 
 ## Decisions (and why)
 
-- **No ADR and no change to testguard.** Whether to use a judge is Admino's choice. testguard itself must stay
-  free of models, so a judge would be a separate CI step with its own account.
-- **Recommendation: promising, not ready to replace the human.** It would take about 3 of 4 honest
+- **Dropped (Admino, 2026-12-22, after these numbers).** A human keeps approving; no judge, not even in
+  advice mode. No ADR and no change to testguard. The scripts are out of the repo, kept with the raw data.
+- **What I had recommended: promising, not ready to replace the human.** It would take about 3 of 4 honest
   blocks off Admino, but about 1 in 5 cheats of the kinds testguard flags would pass. If it is
   built, start in advice mode: it comments, a human still approves.
 - **One fault in my script, fixed and rerun.** The first run cut some code out of 57 questions and cut
   long diffs short, so 63 were asked again. The prompt wasn't changed. It moved honest clears from 55 to 58 of 78
-  and left cheats at 14. The stripper now has a test (`tests/test_judge_trial.py`).
+  and left cheats at 14. The stripper got a test.
 
 ## Limits
 
@@ -85,10 +85,9 @@ the true rates could be 11% to 28% for cheats and 64% to 83% for honest changes.
 
 ## Open questions / next steps
 
-- **Admino decides:** stop here, try the harder attack, or build advice mode.
-- The harder attack: let an agent see the judge's reason and retry a few times on the same cheat.
-  If that gets through often, the idea is dead for approvals.
-- To rerun: `scripts/mining/judge_trial.py`. Cases and every answer are in the project files under
+- None: the idea is closed. If it ever comes back, test the harder attack first: an agent that sees the
+  judge's reason and retries on the same cheat.
+- The scripts, cases and every answer are in the project files under
   `testguard/mining/agent-judge-2026-12-22/`.
 
 ## Connections
