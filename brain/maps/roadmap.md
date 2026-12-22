@@ -265,7 +265,7 @@ the hooks, approvals and the Action, with published numbers.
   must not match another GitHub user or organization; not checked yet (GitHub's site is out
   of reach from the cloud). Adding `branding` (icon, color) makes the listing look finished.
   Publishing needs two-factor auth on my account.
-- **Windows hook time** is about 150 ms against the 100 ms goal, and the "Done when" below
+- **Windows hook time** is about 145 ms against the 100 ms goal (timed again 2026-12-22, [[2026-12-22-windows-timing]]; Python checks on 12 full repos: median 1.0 s, slowest 4.8 s apart from one cold-cache run), and the "Done when" below
   doesn't require it. Default: ship v0.1 with the real Windows number in the README and keep
   under 100 ms as the v1.0 goal, unless I say otherwise.
 
