@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-tests-that-lose-their-call]]: a test without an assertion that loses a call now warns: 9 of 9 agent patches, 0.16% of honest commits newly pinged, no new block
 - [[2026-12-22-expected-values-behind-names]]: `expected = 5` to `expected = 4` now warns: 10 of 12 fresh cheats, 1.8% of honest commits newly pinged, no new block
 - [[2026-12-22-loop-round-1-holes]]: 50 new projects, 92 fresh cheats (88 silent) and the ranking of round 1: expected values behind a name first
 - [[2026-12-22-windows-timing]]: `main` timed on Windows: Go hook median 145 ms, Python checks on 12 full repos median 1.0 s and 90th percentile 4.0 s

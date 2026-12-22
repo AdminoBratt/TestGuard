@@ -64,6 +64,12 @@ impl<'t, 's> Scope<'t, 's> {
         }
     }
 
+    /// What the module sets `name` to last, as written.
+    pub fn assigned(&self, name: &str) -> Option<&'s str> {
+        let last = self.names.get(name)?.last()?;
+        Some(&self.source[last.node.byte_range()])
+    }
+
     /// What each of the names `compared` in the test `def` is set to. `prefix` is the classes
     /// around it (`TestPay::`).
     pub fn expected(&self, compared: &[String], def: Node<'t>, prefix: &str) -> Vec<Expected> {
@@ -229,7 +235,7 @@ fn whole(node: Node) -> Bound {
 }
 
 /// Every node in `node`, in source order, but not in the functions and classes inside it.
-fn own_code(node: Node) -> Vec<Node> {
+pub(crate) fn own_code(node: Node) -> Vec<Node> {
     let mut out = Vec::new();
     let mut stack = vec![node];
     while let Some(n) = stack.pop() {

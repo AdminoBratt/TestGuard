@@ -160,6 +160,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::dropped_assertions(&survivors));
     findings.extend(rules::changed_checks(&survivors));
     findings.extend(rules::changed_expected_values(&survivors));
+    findings.extend(rules::lost_calls(&survivors));
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
@@ -836,6 +837,32 @@ impl<'a> Helpers<'a> {
         own.chain(more).collect()
     }
 
+    /// The calls whose crash fails the test, as written: its own and those of each function it
+    /// calls that testguard can follow, which stand in for the first call to it.
+    fn crashes(
+        &self,
+        path: &str,
+        func: &python::Func,
+        class: (&str, &str),
+        seen: &mut HashSet<Found>,
+        out: &mut Vec<String>,
+    ) {
+        for call in func.calls.iter().filter(|c| !c.caught) {
+            let found = self.resolve(path, &call.callee, class);
+            let helper = found.and_then(|found| {
+                let (_, code) = self.module(&found.0)?;
+                Some((code.functions.get(&found.1)?, found))
+            });
+            match helper {
+                Some((helper, found)) if seen.insert(found.clone()) => {
+                    self.crashes(&found.0, helper, class, seen, out);
+                }
+                _ if call.check.is_none() => out.push(call.callee.clone()),
+                _ => {}
+            }
+        }
+    }
+
     /// The size of `source`, used in `path`, with that of everything it uses.
     fn cases(
         &self,
@@ -1111,6 +1138,13 @@ fn python_tests(
             guards: found.guards,
             direct: found.direct,
             helpers: found.helpers,
+            calls: {
+                let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
+                let mut calls = t.decorators.clone();
+                let mut seen = HashSet::from([(f.path.clone(), t.name.clone())]);
+                helpers.crashes(&f.path, &t.func, (&f.path, class), &mut seen, &mut calls);
+                calls
+            },
             skips: t.skips,
             module_skips: t.module_skips,
             runs: t.runs,
@@ -1308,6 +1342,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 quiet_returns: t.quiet_returns,
                 cases: 0,
                 sources: Vec::new(),
+                calls: Vec::new(),
                 expected: Vec::new(),
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,

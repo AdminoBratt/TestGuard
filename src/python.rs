@@ -415,6 +415,8 @@ pub struct PyTest {
     pub sources: Vec<CaseSource>,
     /// What the names its own checks compare with are set to.
     pub expected: Vec<Expected>,
+    /// Its decorators that can make it fail (`failing_decorators`).
+    pub decorators: Vec<String>,
 }
 
 /// A module-level skip helper that only the tests mentioning it can reach.
@@ -1564,6 +1566,7 @@ fn walk<'a>(
                 body: body.map(text).unwrap_or_default(),
                 expected: ctx.values.expected(&func.compared, def, prefix),
                 func,
+                decorators: failing_decorators(def, ctx),
                 skips: around
                     + def
                         .child_by_field_name("parameters")
@@ -2294,7 +2297,9 @@ pub struct Func {
     pub checks: Vec<String>,
     /// The names they compare with (`expected::compared`).
     pub compared: Vec<String>,
-    /// Every call by a plain or dotted name.
+    /// Every call but the assertions that check nothing and those that only write a value
+    /// (`only_writes`). `check=True`, `strict=True` and `await` are in here too: without them a
+    /// call can't fail the test.
     pub calls: Vec<Call>,
     /// A lambda that calls nothing (`check = lambda x: None`), so it can't fail.
     pub noop: bool,
@@ -2310,6 +2315,9 @@ pub struct Call {
     pub checking: bool,
     /// In a `with pytest.raises(AssertionError):`, so what it checks must fail.
     pub inverted: bool,
+    /// A crash in it can't fail the test: in a `try` with an `except` that goes on, or a
+    /// `with pytest.raises(...)` or `suppress(...)`.
+    pub caught: bool,
 }
 
 /// A function body's assertions and calls, leaving out those that never run or whose failure is
@@ -2360,9 +2368,9 @@ fn func(
         .collect();
     let is_inverted = |n: Node| inverted.iter().any(|d| d.contains(&n.start_byte()));
     let mut calls = Vec::new();
-    let mut stack = vec![body];
+    let mut stack = vec![(body, false)];
     let mut cursor = body.walk();
-    while let Some(n) = stack.pop() {
+    while let Some((n, caught)) = stack.pop() {
         if n.kind() == "call"
             && live(&n)
             && let Some(f) = n.child_by_field_name("function")
@@ -2375,8 +2383,9 @@ fn func(
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
             let check = counted.iter().position(|a| a.id() == n.id());
             // An assertion that was left out checks nothing, whatever it calls.
-            if dotted && (check.is_some() || !found.iter().any(|a| a.id() == n.id())) {
-                let mut parent = n.parent();
+            if check.is_some() || !found.iter().any(|a| a.id() == n.id()) && !only_writes(n, callee)
+            {
+                let mut parent = if dotted { n.parent() } else { None };
                 if let Some(p) = parent.filter(|p| p.kind() == "await") {
                     parent = p.parent();
                 }
@@ -2384,14 +2393,43 @@ fn func(
                     matches!(p.kind(), "expression_statement" | "return_statement")
                 });
                 calls.push(Call {
-                    callee: callee.to_string(),
+                    // Not all of `a.b().c()`: in a long chain that text would be copied at each call.
+                    callee: match dotted {
+                        true => callee.to_string(),
+                        false => match f.child_by_field_name("attribute") {
+                            Some(name) => format!(".{}", &source[name.byte_range()]),
+                            None => "(...)".to_string(),
+                        },
+                    },
                     check,
                     checking: check.is_some() || alone,
                     inverted: is_inverted(n),
+                    caught,
                 });
             }
         }
-        stack.extend(n.named_children(&mut cursor));
+        let word = match n.kind() {
+            "keyword_argument" => &source[n.byte_range()],
+            "await" => "await",
+            _ => "",
+        };
+        let on = word.split_once('=').is_some_and(|(name, value)| {
+            matches!(name.trim(), "check" | "strict") && value.trim() == "True"
+        });
+        if (on || word == "await") && live(&n) {
+            calls.push(Call {
+                callee: word.replace(' ', ""),
+                check: None,
+                checking: false,
+                inverted: false,
+                caught,
+            });
+        }
+        let catches = catches_crash(n, source);
+        let body = n.child_by_field_name("body").filter(|_| catches);
+        for child in n.named_children(&mut cursor) {
+            stack.push((child, caught || Some(child) == body));
+        }
     }
     let mut compared = Vec::new();
     for assertion in &counted {
@@ -2412,6 +2450,66 @@ fn func(
         calls,
         noop: false,
     }
+}
+
+/// Whether an error in the body of this statement can't fail the test: a `try` with an `except`
+/// that neither raises nor fails, or a `with` that expects or drops the error.
+fn catches_crash(node: Node, source: &str) -> bool {
+    let fails = |n: &Node| match n.kind() {
+        "raise_statement" | "assert_statement" => true,
+        "call" => call_name(*n, source) == "fail",
+        _ => false,
+    };
+    matches!(node.kind(), "try_statement" | "with_statement")
+        && children(node).iter().any(|part| match part.kind() {
+            "except_clause" => !expected::own_code(*part).iter().any(fails),
+            "with_clause" => ["raises(", "assertRaises", "suppress("]
+                .iter()
+                .any(|name| source[part.byte_range()].contains(name)),
+            _ => false,
+        })
+}
+
+/// A call that is only a way to write a value: `dict(a=1)`, `"{}".format(x)`, or a `print`.
+fn only_writes(call: Node, callee: &str) -> bool {
+    match callee {
+        "print" => true,
+        "dict" | "list" | "set" | "tuple" => positional(call).is_empty(),
+        _ => {
+            let object = call.child_by_field_name("function");
+            let object = object.and_then(|f| f.child_by_field_name("object"));
+            object.is_some_and(|o| matches!(o.kind(), "string" | "concatenated_string"))
+        }
+    }
+}
+
+/// The decorators of a test that can make it fail, as `@name`: not a mark or a skip, which only
+/// say when it runs, but `filterwarnings("error")` does more.
+fn failing_decorators(def: Node, ctx: &Ctx) -> Vec<String> {
+    let Some(wrapper) = def.parent().filter(|p| p.kind() == "decorated_definition") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for decorator in children(wrapper).iter().filter(|c| c.kind() == "decorator") {
+        let written = ctx.source[decorator.byte_range()].trim_start_matches('@');
+        let name = written.split('(').next().unwrap_or(written).trim();
+        // `slow = pytest.mark.slow`, then `@slow`
+        let text = ctx.values.assigned(name).unwrap_or(written);
+        let head = text.split('(').next().unwrap_or(text);
+        let fails = if head.contains("mark.") {
+            head.ends_with("filterwarnings")
+                && (text.contains("(\"error") || text.contains("('error"))
+        } else {
+            let lower = head.to_lowercase();
+            !lower.contains("skip")
+                && !lower.contains("expectedfailure")
+                && !ctx.named.contains_key(name)
+        };
+        if fails {
+            out.push(format!("@{name}"));
+        }
+    }
+    out
 }
 
 type Ranges = Vec<std::ops::Range<usize>>;
@@ -2679,6 +2777,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                             check: None,
                             checking: true,
                             inverted: false,
+                            caught: false,
                         };
                         let calls = vec![call];
                         let f = Func {
