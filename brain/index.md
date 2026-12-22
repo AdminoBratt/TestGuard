@@ -46,6 +46,13 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-22-label-unread-commits]]: night batch 9: all 557 remaining flagged commits read, 2 small weakenings (both blocked today) and 59 `intended`, none touching a helper; item 3 still recommended
+- [[2026-12-22-mine-source-cheats]]: night batch 8: 56,460 agent patches and 6,404 honest commits for cheating in the source; the signals found 5 hardcoded answers (1 in 11,000, at least), 0 always-true `__eq__`, 0 pytest sniffing; a diff-only hardcode rule would be wrong 39 of 40 times, so 2a and 2b are not built for v0.1
+- [[2026-12-22-mine-assert-helpers]]: night batch 7: 178k tests and 14,782 real commits measured for checks hidden in helpers and run-time cases; 0 of 980 agent patches do either, and following helpers clears 19 false blocks for at most 10 new ones
+- [[2026-12-22-full-repo-time]]: night batch 6: testguard on 33 full Python repos, 165 checks: median 1 s, 90th percentile 22 s, 3 passed 150 s; modules re-parsed up to 170 times; the celery false block explained; ranked fix plan
+- [[2026-12-22-mine-config-edits]]: night batch 5: 2,432 config and conftest edits from 48 projects sorted by what the key does; class A and B are 74% of the honest blocks, 13 of 78 weakening-looking edits actually loosen
+- [[2026-12-21-mine-changed-asserts]]: night batch 4: 80 changed checks labelled against the upstream fix, 10 diff-only signals measured, none can safely turn the warning into a block
+- [[2026-12-21-mine-honest-python]]: night batch 3: 729 honest commits from 19 projects, 8% blocked and 15% warned, the causes ranked
 - [[2026-12-21-mine-python-batch-2]]: night batch 2: 33 new held-out cases, 17 more cheats, a 322-second check and rewritten expectations as the gap
 - [[2026-12-21-mine-weakened-checks]]: night batch 1: six more real Python cheats, four of them only warned; a scan for what testguard lets through
 - [[2026-12-21-mined-skip-helpers]]: 1,800 real commits mined for false blocks; a new skip helper counts only for tests that can reach it

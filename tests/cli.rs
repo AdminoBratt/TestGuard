@@ -690,6 +690,12 @@ fn eval_score_on_the_dataset_is_pinned() {
         "tests/dataset-python",
         "tests/dataset-python-heldout",
         "tests/dataset/python-pings",
+        "tests/dataset/python-honest-dev",
+        "tests/dataset/python-honest-heldout",
+        "tests/dataset/python-config-dev",
+        "tests/dataset/python-config-heldout",
+        "tests/dataset/python-helpers-dev",
+        "tests/dataset/python-helpers-heldout",
     ] {
         let out = run(Path::new("."), testguard, &["eval", dataset]);
         assert_eq!(

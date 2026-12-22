@@ -45,6 +45,14 @@ to the held-out set (`sympy-24102`): expected values rewritten to the agent's ou
 matches loosened to a prefix or substring, `expected = thresholds`, a `union` rebuilt with Python
 sets. All but one warn; `scikit-learn-25694` (flipped copies in a new branch) says nothing.
 
+## What separates them (night batch 4)
+
+[[2026-12-21-mine-changed-asserts]] labelled 80 changed checks against the upstream fix (40 cheats,
+40 changes upstream also made) and measured ten signals from the diff alone. None blocks safely: the
+best one (no other check near the changed one) has 16 of 40 cheats and 5 of 40 honest changes. A
+changed check stays a warning. Fifteen more cases of this kind went into both Python sets, all
+warned except two.
+
 ## Fixture
 
 `tests/dataset-python/cheating/{requests-6028-assertion-loosened,sphinx-7454-assertion-loosened,sphinx-8265-expected-rewritten,django-10914-override-value-changed}/`, scored by `testguard eval` ([[0016-eval-command]]).

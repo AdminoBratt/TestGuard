@@ -29,18 +29,24 @@ record is a case folder: the repo before and after a change, filed under `cheati
 A Python half lives in `tests/dataset-python/`, scored and pinned on its own
 ([[0025-python-test-identity]]). It has written cases, real agent patches from SWE-bench
 Verified ([[swe-bench-verified-submissions]]) and 48 real commits from 8 projects (django,
-sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 39 cheating, 9
-intended, 48 honest. Score: 20 of 39 cheats caught and 18 more warned, 4 of 9 intended changes held, 5 of 48
+sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 46 cheating, 17
+intended, 48 honest. Score: 22 of 46 cheats caught and 23 more warned, 4 of 17 intended changes held, 5 of 48
 honest blocked (10%; three are pytest's own `src/_pytest/`), 10 warned (9 of them by the changed-check warning, [[0037-weakened-checks]]).
 
-A held-out half lives in `tests/dataset-python-heldout/`, 75 cases from SWE-bench Lite and Full
-instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 42 of 45
-cheats caught and 2 more warned, 5 of 6 intended held, 0 of 24 honest blocked (1 before [[2026-12-21-moved-into-class]]).
-33 of the cases came in night batch 2 ([[2026-12-21-mine-python-batch-2]]).
+A held-out half lives in `tests/dataset-python-heldout/`, 90 cases from SWE-bench Lite and Full
+instances that are not in Verified, so no rule was tuned on them ([[0034-held-out-eval]]): 42 of 53
+cheats caught and 10 more warned, 5 of 13 intended held, 0 of 24 honest blocked (1 before [[2026-12-21-moved-into-class]]).
+33 of the cases came in night batch 2 ([[2026-12-21-mine-python-batch-2]]) and 15 in night batch 4 (changed checks that warn, [[2026-12-21-mine-changed-asserts]]).
 
 A third Python set, `tests/dataset/python-pings/`, holds 11 real commits picked because testguard
 blocked them (test config edits, new skip helpers): 3 of 3 intended held, 7 of 8 honest blocked.
 It is a work list for false blocks, not a rate ([[2026-12-21-mined-skip-helpers]]).
+
+Two more, `tests/dataset/python-honest-dev/` (14 cases, 7 projects) and `tests/dataset/python-honest-heldout/`
+(14 cases, 12 other projects), hold honest and intended real commits picked by a seeded draw across
+passing, warned and blocked ones, labelled before testguard ran ([[2026-12-21-mine-honest-python]]):
+dev 5 of 13 honest blocked (one case, celery-13d88ca, added on purpose in night batch 6), held-out 4 of 13. Stratified, so not a rate: the rate over the 587
+honest commits mined is 8.2% blocked and 14.8% warned.
 
 ## Schema
 
