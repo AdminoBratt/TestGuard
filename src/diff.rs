@@ -1281,12 +1281,12 @@ fn gained_skips(
     };
     let old = sides.get(path, false);
     let mut names: BTreeSet<String> = new.skips().map(|(name, _)| name.clone()).collect();
-    let old_imports = old.as_ref().map_or(&[][..], |m| m.imports());
     for import in new.imports().iter().filter(|i| !i.name.is_empty()) {
         let same = |i: &python::Import| {
             (&i.module, &i.name, &i.local) == (&import.module, &import.name, &import.local)
         };
-        if old_imports.iter().any(same) {
+        // Not one the module replaced before: `from app.a import need`, then its own `def need`.
+        if old.iter().any(|m| m.imports_left(&import.local).any(same)) {
             continue;
         }
         if import.name != "*" {

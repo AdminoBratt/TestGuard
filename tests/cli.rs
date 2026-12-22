@@ -411,6 +411,11 @@ fn check_follows_a_skip_helper_passed_on_by_other_modules() {
             ("app/real.py", &skips),
             ("app/u.py", "from app.a import needs_db as db\n"),
             ("app/w.py", "from .u import *\n"),
+            (
+                "app/o.py",
+                "from app.real import needs_db as db\n\n\ndef db():\n    return 1\n",
+            ),
+            ("tests/test_o.py", &test.replace("app.w", "app.o")),
             ("app/t.py", &plain.replace("needs_db", "testing_db")),
             ("app/v.py", "from app.t import testing_db as db\n"),
             ("tests/test_t.py", &test.replace("app.w", "app.v")),
@@ -440,6 +445,12 @@ fn check_follows_a_skip_helper_passed_on_by_other_modules() {
         "app/t.py",
         &skips.replace("needs_db", "testing_db"),
         "test_t.py",
+    );
+    // The module in between had its own helper after the import, and loses it.
+    blocks(
+        "app/o.py",
+        "from app.real import needs_db as db\n",
+        "test_o.py",
     );
     // A changed test starts to use a chain that nothing else touched.
     fs::write(dir.join("app/u.py"), u).unwrap();
