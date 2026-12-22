@@ -43,7 +43,7 @@ each kind causes, and cut a compact set of cases. No rule or `src/` change.
 - **Cases**: `tests/dataset/python-config-dev` (17 honest, 5 intended) and
   `python-config-heldout` (13 honest, 4 intended), no shared projects, each case's verdict
   checked against the full-repo run (0 mismatches). GPL, LGPL and MPL projects (ansible-lint,
-  paramiko, certifi, hypothesis, tqdm) are cited here but not copied in.
+  paramiko, certifi, hypothesis, tqdm) are cited here but not copied in. A case with a pinned `requirements.txt` (scrapy `5fc5de3`) was dropped because the repo's trivy scan flags its old pins; the cutter should trim such files like `go.mod`.
 - Cut by `config_cases.py`; `config_table.py` makes the tables below. The raw rows (every
   commit, class and verdict), the full 150-row table and my labels for the 78 weakening-looking
   edits are in the project's data folder (`testguard/mining/config-edits-2026-12-22/`), not in git.
