@@ -525,6 +525,8 @@ pub struct Module {
 /// What one parse of a module finds.
 struct Facts {
     imports: Vec<Import>,
+    /// Where each name last gets a value that is sure to replace an earlier one (`rebound`).
+    rebound: HashMap<String, usize>,
     skips: HashMap<String, usize>,
     hollow: HashSet<String>,
     classes: Vec<Class>,
@@ -557,6 +559,7 @@ impl Module {
         let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
         let mut facts = Facts {
             imports: imports(root, source),
+            rebound: rebound(root, source),
             skips: HashMap::new(),
             hollow: HashSet::new(),
             classes: classes(&class_matches(root, source)?, source),
@@ -601,6 +604,15 @@ impl Module {
         let may = *self.may_skip.get_or_init(|| may_skip(&self.source));
         let facts = may.then(|| self.facts()).flatten();
         facts.into_iter().flat_map(|f| &f.skips)
+    }
+
+    /// Its imports that can still give `name` when it is done loading: not one that a later
+    /// `def need` or `from clean import need` replaces.
+    pub fn imports_left<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Import> {
+        let replaced = self.facts().and_then(|f| f.rebound.get(name)).copied();
+        self.imports()
+            .iter()
+            .filter(move |i| replaced.is_none_or(|at| i.at >= at))
     }
 
     /// Where it may have `name` from, as (module, name there), read off the text to save a parse.
@@ -1200,6 +1212,8 @@ pub struct Import {
     pub module: String,
     pub name: String,
     pub local: String,
+    /// Where its statement starts in the file.
+    pub at: usize,
 }
 
 impl Import {
@@ -1262,6 +1276,26 @@ fn imports(root: Node, source: &str) -> Vec<Import> {
         .collect()
 }
 
+/// Where each name is last defined or imported by a statement that always runs: directly in the
+/// module, since one in an `if` or a `try` may leave the earlier value standing.
+fn rebound(root: Node, source: &str) -> HashMap<String, usize> {
+    let mut out = HashMap::new();
+    let mut cursor = root.walk();
+    for statement in root.named_children(&mut cursor) {
+        let def = match statement.kind() {
+            "decorated_definition" => statement.child_by_field_name("definition"),
+            _ => Some(statement),
+        };
+        let name = def
+            .filter(|d| matches!(d.kind(), "function_definition" | "class_definition"))
+            .and_then(|d| d.child_by_field_name("name"))
+            .map(|n| source[n.byte_range()].to_string());
+        let names = imported(statement, source).into_iter().map(|i| i.local);
+        out.extend(names.chain(name).map(|n| (n, statement.start_byte())));
+    }
+    out
+}
+
 /// What one statement imports; nothing if it isn't an import.
 fn imported(statement: Node, source: &str) -> Vec<Import> {
     let text = |n: Option<Node>| n.map_or(String::new(), |n| source[n.byte_range()].to_string());
@@ -1295,11 +1329,13 @@ fn imported(statement: Node, source: &str) -> Vec<Import> {
                 module: name,
                 name: String::new(),
                 local,
+                at: statement.start_byte(),
             },
             false => Import {
                 module: module.clone(),
                 name,
                 local,
+                at: statement.start_byte(),
             },
         })
         .collect()

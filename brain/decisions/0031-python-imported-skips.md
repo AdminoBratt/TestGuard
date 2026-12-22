@@ -55,6 +55,9 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
   the search starts from the names a changed module gives with more skips than before
   (`gained_skips`) and goes one module further per round. A module that starts taking a name from
   one that already skipped counts too, though it mentions no skip itself.
+- A name that the module in between surely replaces later, by its own `def` or `class` or another
+  `from` import directly in the module, is not followed to the earlier import. One replaced in an
+  `if` or a `try` still is: `try: from gone import need` would otherwise hide the skip.
 
 ## Why
 
@@ -66,6 +69,9 @@ test's own file, so both passed. xarray 01e7d9b was a real case ([[testguard-eva
 - Following a name reads the import lines off the text first (`mentioned_imports`) and parses only
   if some module on the way holds a skip under that name. Parsing every module on the way made
   the slowest small edits up to twice as slow.
+- Each answer is remembered per side (`GivenSkips`), and `import *` is worked out once for the
+  whole module, not once per name: with 30 modules that star-import each other and 50 changed
+  tests, a check took over 4 s, and now takes 0.1 s.
 - In Rust the walk is a loop with a list of places still to visit and a set of those seen, not a
   recursive function: a cycle ends, and a chain of thousands of modules can't overflow the stack.
   `get: &mut dyn FnMut(&str)` is a function passed in, like a Go `func(string)`: `diff` passes one

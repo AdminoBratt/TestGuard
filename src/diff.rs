@@ -770,10 +770,14 @@ pub fn changed_files(
     };
     let both = sides.changed.values();
     python::parse_all(both.flatten().flatten());
+    let given: [crate::GivenSkips; 2] = Default::default();
     let mut gained: BTreeMap<String, BTreeSet<String>> = changed
         .keys()
         .filter(|p| p.ends_with(".py"))
-        .map(|p| (p.clone(), gained_skips(p, &mut sides)))
+        .map(|p| {
+            let is_test = python_tests.contains(p);
+            (p.clone(), gained_skips(p, is_test, &mut sides, &given))
+        })
         .collect();
     let mut known = BTreeSet::new();
     loop {
@@ -928,15 +932,13 @@ pub fn changed_files(
     read_imports(python_tests, &mut files, &mut loaded)?;
     // The modules between those tests and the skips they use, on both sides.
     for path in &follow_skips {
-        for new in [false, true] {
+        for (new, given) in [false, true].into_iter().zip(&given) {
             let module = sides.get(path, new);
             let imports = module.iter().flat_map(|m| m.imports());
             for import in imports.filter(|i| !i.name.is_empty()) {
                 for from in crate::python_module_paths(path, &import.module) {
                     let mut get = |p: &str| sides.get(p, new);
-                    for name in crate::given_names(&from, &import.name, &mut get) {
-                        crate::given_skips(&from, &name, &mut get);
-                    }
+                    crate::given_skips(&from, &import.name, &mut get, given);
                 }
             }
         }
@@ -1255,7 +1257,12 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
 
 /// The names the changed module at `path` gives with more skips than before: its own, and those
 /// it now imports from somewhere else.
-fn gained_skips(path: &str, sides: &mut Sides) -> BTreeSet<String> {
+fn gained_skips(
+    path: &str,
+    is_test: bool,
+    sides: &mut Sides,
+    given: &[crate::GivenSkips; 2],
+) -> BTreeSet<String> {
     let Some(new) = sides.get(path, true) else {
         return BTreeSet::new();
     };
@@ -1274,12 +1281,19 @@ fn gained_skips(path: &str, sides: &mut Sides) -> BTreeSet<String> {
             continue;
         }
         for from in crate::python_module_paths(path, &import.module) {
-            names.extend(crate::given_names(&from, "*", &mut |p| sides.get(p, true)));
+            let from = crate::given_skips(&from, "*", &mut |p| sides.get(p, true), &given[1]);
+            names.extend(from.keys().cloned());
         }
     }
-    let mut skips = |name: &str, new| crate::given_skips(path, name, &mut |p| sides.get(p, new));
+    let mut skips = |name: &str, new| {
+        let given = &given[usize::from(new)];
+        let found = crate::given_skips(path, name, &mut |p| sides.get(p, new), given);
+        found.get(name).copied()
+    };
     // Nothing imports a test to call it.
-    names.retain(|name| !name.starts_with("test") && skips(name, true) > skips(name, false));
+    names.retain(|name| {
+        !(is_test && name.starts_with("test")) && skips(name, true) > skips(name, false)
+    });
     names
 }
 

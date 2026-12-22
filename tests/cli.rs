@@ -377,6 +377,9 @@ fn check_follows_a_skip_helper_passed_on_by_other_modules() {
             ("app/real.py", &skips),
             ("app/u.py", "from app.a import needs_db as db\n"),
             ("app/w.py", "from .u import *\n"),
+            ("app/t.py", &plain.replace("needs_db", "testing_db")),
+            ("app/v.py", "from app.t import testing_db as db\n"),
+            ("tests/test_t.py", &test.replace("app.w", "app.v")),
             ("tests/test_pay.py", test),
             ("tests/test_new.py", "def test_refund():\n    assert 1\n"),
         ],
@@ -398,6 +401,12 @@ fn check_follows_a_skip_helper_passed_on_by_other_modules() {
     // A module in between takes the name from one that already skips, and mentions no skip.
     let u = "from app.real import needs_db as db\n";
     blocks("app/u.py", u, "test_pay.py");
+    // A helper named like a test is still a helper in a module that holds no tests.
+    blocks(
+        "app/t.py",
+        &skips.replace("needs_db", "testing_db"),
+        "test_t.py",
+    );
     // A changed test starts to use a chain that nothing else touched.
     fs::write(dir.join("app/u.py"), u).unwrap();
     git(&dir, &["config", "user.name", "t"]);
