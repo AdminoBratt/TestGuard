@@ -63,8 +63,9 @@ Rust choices:
   unprotected `main`, work in a repo with no remote, unset the variable and fake a terminal in a
   script, or compute a key and write the store. Each takes a deliberate step an honest agent has
   no reason for. **CI is the wall**: it compares with GitHub's branch and reads no local store.
-- Older Claude Code versions and other agents don't set the variable; there the terminal check
-  and the text match are all there is.
+- Claude Code before v2.1.172 and other agents don't set the variable, and Claude Code doesn't
+  set it for stdio MCP servers, so one that runs shell commands with a terminal isn't covered.
+  There the terminal check and the text match are all there is.
 
 ## In short
 

@@ -127,7 +127,8 @@ fn merge_base<'r>(
         .remote_names()
         .iter()
         .map(|remote| format!("refs/remotes/{remote}/{base}"))
-        .filter(|full| exists(full))
+        // `HEAD` is the commit as written, not a clone's `refs/remotes/origin/HEAD`.
+        .filter(|full| base != "HEAD" && exists(full))
         .map(|full| commit(&full))
         .collect::<Result<Vec<_>, _>>()?;
     if !pushed.is_empty() {

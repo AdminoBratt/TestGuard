@@ -121,11 +121,12 @@ fn names_the_store_folder(command: &str, store_dir: Option<&Path>) -> bool {
     .into_iter()
     .chain(full.as_deref())
     .any(|dir| {
-        // Not a longer name, like `testguard-docs`.
-        command
-            .split(dir)
-            .skip(1)
-            .any(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || "-_.".contains(c)))
+        // Not part of a longer name, like `localappdata/testguard` or `testguard-docs`.
+        command.match_indices(dir).any(|(at, _)| {
+            !command[..at].ends_with(char::is_alphanumeric)
+                && !command[at + dir.len()..]
+                    .starts_with(|c: char| c.is_alphanumeric() || "-_.".contains(c))
+        })
     })
 }
 
@@ -212,7 +213,15 @@ mod tests {
         ));
         assert!(caught(r"cat k >> ${XDG_DATA_HOME}/testguard/app*"));
         assert!(caught(r"Add-Content $env:APPDATA\\testguard\\app*.txt x"));
+        assert!(caught(r"echo x >> %APPDATA%\\testguard\\app*"));
+        assert!(caught("echo x >> $APPDATA/testguard/app*"));
         assert!(!caught("ls ~/.local/share/testguard-docs"));
+        // A natural install folder on Windows, not the store.
+        assert!(!caught(
+            r"$env:LOCALAPPDATA\\testguard\\testguard.exe check"
+        ));
+        assert!(!caught(r"%LOCALAPPDATA%\\testguard\\testguard.exe check"));
+        assert!(!caught("$LOCALAPPDATA/testguard/testguard check"));
         assert!(!caught("cd ~/src/testguard && cargo test"));
         let custom = std::path::Path::new("/data/x/testguard");
         assert!(tries_to_approve(&call("echo x >> /data/x/testguard/a*"), Some(custom)).unwrap());

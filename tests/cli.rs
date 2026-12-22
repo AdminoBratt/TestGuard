@@ -1159,6 +1159,11 @@ fn a_commit_on_local_main_is_checked_until_it_is_pushed() {
     assert_eq!(code, Some(2));
     assert!(stderr.contains("`TestRefund` was deleted"), "{stderr}");
 
+    // Base `HEAD` is the commit itself, not a clone's `origin/HEAD`.
+    git(&dir, &["update-ref", "refs/remotes/origin/HEAD", "HEAD~2"]);
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check", "HEAD"]);
+    assert_eq!(out.status.code(), Some(0));
+
     // A second remote that has the commit (a fork whose upstream was pulled) clears it, even
     // on a new branch while local main lags behind.
     add_remote("upstream");
