@@ -39,7 +39,7 @@ flowchart LR
     config["config<br/>testguard.toml ignore list"]
     classify["classify<br/>test, snapshot, protected, other"]
     parse["parse, python<br/>tree-sitter + queries/*.scm"]
-    rules["rules<br/>pure functions"]
+    rules["rules, source<br/>pure functions"]
   end
   main --> diff --> classify --> parse --> rules --> approve --> render
   config -->|drop ignored findings| rules
@@ -61,6 +61,7 @@ flowchart LR
 | Python parse | `src/python.rs` | Finds the tests in a Python test file (`test_*.py`, `*_test.py`, `test*.py` for unittest, plus the project's own `python_files`, `python_functions` and `python_classes`, read from the base version of each pytest config above the file): `test*` functions at module level or in test classes, named by pytest node id with the file, with their assertion and skip counts (skips include marks, setup code and the `if` around a def; tests pytest won't collect are dropped). A syntax error is an error ([[0025-python-test-identity]], [[0027-python-assertions]], [[0028-python-skips]], [[0029-python-test-names]], [[0031-python-imported-skips]]) | `queries/python/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/quiet_returns.scm` (a branch that returns, or a `goto`, for a warning), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`); `queries/python/tests.scm` (a Python test function and test class), `queries/python/conftest.scm` (pytest hooks and collection settings), `queries/python/assertions.scm` (what a Python assertion is), `queries/python/skips.scm` (skip and exit calls, `raise SkipTest`, `if False:` blocks), `queries/python/marks.scm` (skip marks) | parse, python |
 | Rules | `src/rules.rs` | Pure functions from old and new tests to findings. Today: deleted test, dropped assertions, added skips, a TestMain that runs no tests, and changed protected files (`protected` is the list, [[0013-protected-file-rule]]); the pytest part of `conftest.py`, `pyproject.toml`, `setup.cfg`, `hatch.toml` and `pixi.toml` (`python_config`) and the `pytest_*` hooks of any other non-test Python module (`python_module`, [[0026-python-protected-parts]]); warnings for changed test scripts and env files (`watched`) for quiet returns (`added_quiet_returns`, [[0023-block-and-warn]]) for fewer Python parametrize cases (`fewer_cases`) and for a Python check changed at the same count (`changed_checks`, [[0037-weakened-checks]]) | lib, diff |
+| Source cheats | `src/source.rs` | Warns when a changed Python file that isn't a test gains an always-true `__eq__`, a check for the test runner, or a literal branch its comment calls a special case ([[0040-warn-on-source-cheats]]). Reads only files `diff` already loaded, and parses only those with a word it looks for | python, lib |
 | Eval | `src/eval.rs`, `tests/dataset/` (Go), `tests/dataset-python/`, `tests/dataset-python-heldout/` and `tests/dataset/python-pings/`, each `{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; each dataset's score is pinned in its `expected.txt`, so every language has its own numbers ([[0017-real-commits-in-the-dataset]], [[0025-python-test-identity]]) | git, `diff`, lib |
 | Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
 | Dataset cutter | `scripts/dataset_case.py`, `scripts/patch_case.py` | Cuts a commit of a cloned Go repo into a case (its changed files and trimmed `go.mod` files), or an agent's patch on a Python repo (the test files it touched, before and after, plus the unchanged modules their test classes take a base class from). Run by hand, never by testguard ([[0017-real-commits-in-the-dataset]], [[swe-bench-verified-submissions]]) | git, `tests/dataset/`, `tests/dataset-python/` |
@@ -105,7 +106,7 @@ Today, `testguard check [<base>]` (default `main`):
 2. `check` parses each version, on every core, biggest file first, an unchanged file once
    ([[0019-hook-speed]]); a file that won't parse becomes a finding and is left out.
    A Python module that others import is read once per run however many files lead to it, and
-   parsed only if its text can matter ([[0040-read-each-python-module-once]]).
+   parsed only if its text can matter ([[0041-read-each-python-module-once]]).
    Per side, it settles which funcs skip their caller (across packages, through go.mod) and
    which types are testify suites, since those can live in another file.
 3. The deleted-test rule compares the tests before and after (package + build constraints +

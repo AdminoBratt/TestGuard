@@ -13,6 +13,7 @@ pub mod eval;
 mod parse;
 pub mod python;
 mod rules;
+mod source;
 
 /// One file the checks read: its path from the repo root and its text before and after.
 /// `None` means the file did not exist on that side. Besides changed test files and changed
@@ -114,6 +115,12 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let new_modules = python_modules(files, |f| f.after.as_deref());
     let python_files: Vec<&ChangedFile> =
         files.iter().filter(|f| f.path.ends_with(".py")).collect();
+    let sources: Vec<&ChangedFile> = python_files
+        .iter()
+        .filter(|f| f.before != f.after)
+        .filter(|f| python_names(&f.path, files).is_ok_and(|n| !n.is_test_file(&f.path)))
+        .copied()
+        .collect();
     let python = on_every_core(&python_files, |f| {
         python_versions(f, files, &old_modules, &new_modules)
     });
@@ -134,6 +141,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
     findings.extend(rules::test_main_never_runs(&before, &after));
+    findings.extend(source::cheats(&sources));
     // The rules above saw every file, so a helper in an ignored folder still counts for the
     // tests outside it. The config itself is never ignored.
     findings.retain(|f| f.path == config::PATH || !config::is_ignored(&f.path, &ignored));

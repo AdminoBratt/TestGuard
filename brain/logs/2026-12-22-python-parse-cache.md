@@ -57,7 +57,7 @@ the parser directly.
 
 ## Decisions (and why)
 
-- [[0040-read-each-python-module-once]]: a memo for one run, no cache on disk (an agent could
+- [[0041-read-each-python-module-once]]: a memo for one run, no cache on disk (an agent could
   edit it) and no time budget (nothing needs one now).
 - Found while checking that the fix loses nothing: a base class gutted in a changed module that
   never mentions a skip isn't noticed in unchanged tests. The old version missed it too. It is

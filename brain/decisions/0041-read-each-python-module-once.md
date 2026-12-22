@@ -1,5 +1,5 @@
 ---
-title: "ADR 0040: read each Python module once, and only if it can matter"
+title: "ADR 0041: read each Python module once, and only if it can matter"
 type: decision
 tags: [note, agent-safety, rust]
 aliases: [parse cache, Python speed, module memo]
@@ -9,7 +9,7 @@ source: "[[2026-12-22-python-parse-cache]]"
 status: seed
 ---
 
-# ADR 0040: read each Python module once, and only if it can matter
+# ADR 0041: read each Python module once, and only if it can matter
 
 Status: accepted.
 
