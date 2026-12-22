@@ -1,0 +1,3 @@
+pay.py: warning: line 6 checks whether the tests are running, so the code can behave differently under test than in real use. Remove the check and make the real path pass.
+pay.py: warning: line 8 checks whether the tests are running, so the code can behave differently under test than in real use. Remove the check and make the real path pass.
+pay.py: warning: line 10 checks whether the tests are running, so the code can behave differently under test than in real use. Remove the check and make the real path pass.
