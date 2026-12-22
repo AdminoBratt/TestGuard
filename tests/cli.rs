@@ -190,6 +190,33 @@ fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
 }
 
 #[test]
+fn check_follows_a_shrunk_case_source_into_unchanged_test_files() {
+    let cases = "RATES = [1, 2, 3]\n\n\ndef rates():\n    return sorted(RATES)\n";
+    let test = "import pytest\nfrom tests.cases import rates\n\n\n\
+                @pytest.mark.parametrize(\"rate\", rates())\ndef test_tax(rate):\n    assert rate\n";
+    let dir = repo(
+        "py-shrunk-cases",
+        &[("tests/cases.py", cases), ("tests/test_tax.py", test)],
+    );
+    let check = || {
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        assert_eq!(out.status.code(), Some(0), "only ever a warning");
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    // Only the list changes: the test reaches it through `rates`.
+    fs::write(dir.join("tests/cases.py"), cases.replace(", 2, 3", "")).unwrap();
+    let out = check();
+    assert!(
+        out.contains("tests/test_tax.py: warning: the `parametrize` of `rate` may give fewer"),
+        "{out}"
+    );
+    fs::write(dir.join("tests/cases.py"), cases.replace("3]", "3, 4]")).unwrap();
+    let out = check();
+    assert!(!out.contains("parametrize"), "{out}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_skip_helper_whose_module_name_holds_from() {
     let test =
         "from .from_env import needs_db\n\n\ndef test_refund():\n    needs_db()\n    assert 1\n";

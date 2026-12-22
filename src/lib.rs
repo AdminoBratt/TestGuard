@@ -143,6 +143,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
+    findings.extend(rules::shrunk_sources(&survivors));
     findings.extend(rules::test_main_never_runs(&before, &after));
     findings.extend(source::cheats(&sources));
     // The rules above saw every file, so a helper in an ignored folder still counts for the
@@ -421,6 +422,8 @@ struct Helpers<'a> {
     /// The test file, whose own functions count whatever it is called. Others count only as
     /// test code (`python::test_code`), so not a library's `testing.py`.
     test_file: &'a str,
+    /// Whether a module defines the name looked for.
+    defines: fn(&python::Code, &str) -> bool,
 }
 
 impl<'a> Helpers<'a> {
@@ -499,6 +502,31 @@ impl<'a> Helpers<'a> {
         own.chain(more).collect()
     }
 
+    /// The size of `source`, used in `path`, with that of everything it uses.
+    fn cases(
+        &self,
+        path: &str,
+        source: &python::Source,
+        seen: &mut HashSet<(String, String)>,
+        out: &mut rules::CaseSize,
+    ) {
+        out.entries += source.entries;
+        out.gates += source.gates;
+        for name in &source.uses {
+            let found = self.resolve(path, name, ("", ""));
+            let Some(found) = found else {
+                out.unknown.insert(name.clone());
+                continue;
+            };
+            if seen.insert(found.clone())
+                && let Some((_, code)) = self.module(&found.0)
+                && let Some(source) = code.sources.get(&found.1)
+            {
+                self.cases(&found.0, source, seen, out);
+            }
+        }
+    }
+
     /// The file and id of the function `callee` names in `path`: a method of the test's own
     /// class or one it extends (`self.check`), a function of the module, an imported one, or a
     /// fixture in a conftest.py. By import and scope, never by name alone.
@@ -512,7 +540,7 @@ impl<'a> Helpers<'a> {
             }
             None => {
                 let (module, code) = self.module(path)?;
-                if code.functions.contains_key(callee) {
+                if (self.defines)(code, callee) {
                     return Some((path.to_string(), callee.to_string()));
                 }
                 module
@@ -526,7 +554,7 @@ impl<'a> Helpers<'a> {
                     })
                     .or_else(|| {
                         conftests(path).into_iter().rev().find_map(|p| {
-                            let found = self.module(&p)?.1.functions.contains_key(callee);
+                            let found = (self.defines)(self.module(&p)?.1, callee);
                             found.then(|| (p, callee.to_string()))
                         })
                     })
@@ -537,7 +565,7 @@ impl<'a> Helpers<'a> {
     /// The function `name` of the module `path` imports as `module`.
     fn function(&self, path: &str, module: &str, name: &str) -> Option<(String, String)> {
         python_module_paths(path, module).into_iter().find_map(|p| {
-            let found = self.module(&p)?.1.functions.contains_key(name);
+            let found = (self.defines)(self.module(&p)?.1, name);
             found.then(|| (p, name.to_string()))
         })
     }
@@ -590,6 +618,11 @@ fn python_tests(
     let helpers = Helpers {
         modules,
         test_file: &f.path,
+        defines: |code, name| code.functions.contains_key(name),
+    };
+    let sources = Helpers {
+        defines: |code, name| code.sources.contains_key(name),
+        ..helpers
     };
     let file = f.path.rsplit('/').next().unwrap_or(&f.path);
     let tests = python::tests(
@@ -635,6 +668,15 @@ fn python_tests(
                 .sum(),
             quiet_returns: 0,
             cases: t.cases,
+            sources: t
+                .sources
+                .into_iter()
+                .map(|s| {
+                    let mut size = rules::CaseSize::default();
+                    sources.cases(&f.path, &s.source, &mut HashSet::new(), &mut size);
+                    (s.names, s.literal, size)
+                })
+                .collect(),
             hard_skips: 0,
             reaches_run: true,
         })
@@ -805,6 +847,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 idle_skips: 0,
                 quiet_returns: t.quiet_returns,
                 cases: 0,
+                sources: Vec::new(),
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,
             });

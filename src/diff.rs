@@ -687,7 +687,7 @@ pub fn changed_files(
                 .any(|t| t.to_lowercase().contains("skip") || t.contains("xfail"));
         let name = path.trim_end_matches(".py").trim_end_matches("/__init__");
         let word = name.rsplit('/').next().unwrap_or(name);
-        // Its helpers that lost a check: the tests that call one can lose it unchanged. A
+        // Its helpers that lost a check or a case: the tests that use one can lose it unchanged. A
         // fixture is used without an import, by any test in the conftest's folder.
         let weaker = weaker_helpers(file);
         let mut args = vec!["-w", "-F"];
@@ -871,7 +871,7 @@ pub fn changed_files(
 }
 
 /// The functions of a test-code file that check less than before: one of their assertions is
-/// gone or changed.
+/// gone or changed. And what may give a `parametrize` fewer cases (`python::Source`).
 fn weaker_helpers(file: &ChangedFile) -> Vec<String> {
     if !python::test_code(&file.path) {
         return Vec::new();
@@ -895,6 +895,7 @@ fn weaker_helpers(file: &ChangedFile) -> Vec<String> {
         .map(|(id, _)| id.rsplit("::").next().unwrap_or(id).to_string())
         .filter(|name| !name.starts_with("test"))
         .collect();
+    names.extend(smaller_sources(before, after));
     // And the file's functions that call one of those, however deep.
     loop {
         let callers: Vec<String> = before
@@ -915,6 +916,32 @@ fn weaker_helpers(file: &ChangedFile) -> Vec<String> {
         }
         names.extend(callers);
     }
+}
+
+/// The functions and assigned names that may make fewer cases than before, and those that use
+/// one, however deep. `rules::shrunk_sources` decides, once the tests that use them are read.
+pub fn smaller_sources(before: &python::Code, after: &python::Code) -> Vec<String> {
+    let mut names: Vec<String> = before
+        .sources
+        .iter()
+        .filter(|(id, old)| {
+            let new = after.sources.get(*id);
+            new.is_some_and(|new| new.entries < old.entries || new.gates > old.gates)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut at = 0;
+    while let Some(name) = names.get(at).cloned() {
+        for (id, source) in &before.sources {
+            if source.uses.contains(&name) && !names.contains(id) {
+                names.push(id.clone());
+            }
+        }
+        at += 1;
+    }
+    // A method or a test is no source another file can name.
+    names.retain(|n| !n.contains("::") && !n.starts_with("test") && n.is_ascii());
+    names
 }
 
 /// The files in `tests` whose `from` imports lead to a changed Python file within
