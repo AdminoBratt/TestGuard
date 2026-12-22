@@ -400,7 +400,12 @@ fn check_follows_a_skip_helper_passed_on_by_other_modules() {
     blocks("app/u.py", u, "test_pay.py");
     // A changed test starts to use a chain that nothing else touched.
     fs::write(dir.join("app/u.py"), u).unwrap();
-    git(&dir, &["commit", "-qam", "u skips"]);
+    git(&dir, &["config", "user.name", "t"]);
+    git(&dir, &["config", "user.email", "t@example.com"]);
+    git(
+        &dir,
+        &["-c", "commit.gpgsign=false", "commit", "-qam", "u skips"],
+    );
     git(&dir, &["checkout", "-q", "-b", "work"]);
     blocks("tests/test_new.py", test, "test_new.py");
 
