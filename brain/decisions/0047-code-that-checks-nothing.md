@@ -78,11 +78,12 @@ are protected and read for test names. `tox.toml`, `.coveragerc.toml` and `poe_t
 
 ## Consequences
 
-- On 347 pairs of real releases from about 115 PyPI projects (9,818 changed test files), 780 tests
-  no longer block and 4 newly do. The same 737 files block before and after. Of the
-  780, 779 are tests that don't use the new or changed skip mark in their file. The last, scipy's
-  `test_download_all`, is a fixture and no longer read as a test; its file still blocks. Each of the 4 gained a real skip of
-  its own, which used to hide behind a named mark that left the file in the same change.
+- On 351 pairs of real releases from about 115 PyPI projects (13,200 changed test files), 782 tests
+  no longer block and 4 newly do. The same 1,224 files block before and after. Of the 782, 779 are
+  tests that don't use the new or changed skip mark in their file. The other three (scipy's
+  `test_download_all`, pandas' `test_frame1` and `test_frame3`) are fixtures and no longer read as
+  tests. Each of the 4 gained a real skip of its own, which used to hide behind a named mark that
+  left the file in the same change.
 - No case in the eval datasets changed.
 - The numbers in fixture `python-skip-mark-added` went from 2 to 1 for three tests that don't use
   the mark defined next to them. They still block.

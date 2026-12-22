@@ -26,7 +26,7 @@ second honest mining round found.
 - The review found live checks counted as swallowed: a retry loop, a flag, `pytest.fail()` under
   `except Exception:`, another library's `Exception`. They count again, with a fixture.
 - Nine new fixtures, and a test through git for a package's `__init__.py`.
-- Compared with `main` on 347 real release pairs from PyPI: 780 fewer blocked tests and 4 new
+- Compared with `main` on 351 real release pairs from PyPI: 782 fewer blocked tests and 4 new
   ones. The 4 (one in paramiko, three in pydantic) gained a real skip that used to be masked.
 - Rows re-tested: `from . import check` is fixed; the base class row is now only about modules
   outside a tests folder; the false block on a new named mark is gone. The trivial `assert 3 < 4`
