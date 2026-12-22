@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [architecture, system design]
 created: 2026-12-14
-updated: 2026-12-21
+updated: 2026-12-22
 status: seed
 ---
 
@@ -56,7 +56,7 @@ flowchart LR
 | CLI entry | `src/main.rs` | Parses `testguard check [<base>]` and `testguard hook stop [<base>]` with plain `std::env::args` and a slice match. `check`: exit 0 clean, 1 findings, 2 error. `hook stop` moves to `CLAUDE_PROJECT_DIR` and puts findings on stderr with exit 2 ([[0014-stop-hook]]); `hook post-tool-use` does the same after each file edit, to warn early ([[0024-post-tool-use-warning]]). `eval <dir>` prints the dataset's scores. `approve` lists findings and stores them once a human types `yes` in a terminal; `hook pre-tool-use` blocks the agent from approving ([[0020-approvals]]) | `lib`, `diff`, `eval`, `approvals` |
 | Core API | `src/lib.rs` | The shared types (`ChangedFile`, `Finding`), `is_test_file` (classify), `check` (settles skip helpers and suites per folder, then runs the rules) and `render` (plain text). Split into model, classify and render modules once they grow | parse, rules |
 | Config | `src/config.rs` | Reads the `ignore` list from the root `testguard.toml` (the base's version, [[0015-ignore-list]]); anything else in the file is an error | lib |
-| Diff | `src/diff.rs` | Reads the repo, merge base, base files and config in-process with gitoxide ([[0033-gitoxide-in-the-hook-path]]) and runs `git` (with `core.fsmonitor` and replace objects off; the merge base is a branch before a tag of the same name, in gix too) for changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and reads their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git, gix |
+| Diff | `src/diff.rs` | Reads the repo, merge base, base files and config in-process with gitoxide ([[0033-gitoxide-in-the-hook-path]]) and runs `git` (with `core.fsmonitor` and replace objects off; the merge base is with the remotes' copies of the base branch, else the local branch, before a tag of the same name, in gix too, [[0039-local-guard-bypass]]) for changed and untracked test and protected files, files flagged `--skip-worktree` or `--assume-unchanged`, and reads their old and new contents, plus context: every Go file in those folders, the go.mod files above them, the module packages their testing code imports, and the test folders that import a changed helper ([[0012-follow-helpers-across-the-module]]). Any git or read error blocks | git, gix |
 | Parse | `src/parse.rs` | Parses a Go file with tree-sitter (the vendored grammar) (queries compiled once per run) and lists its tests with their assertion, skip and quiet-return counts, the helpers they call, and whether TestMain reaches `m.Run()`; also `build_key`, the normalized build constraints. A syntax error is an error | `queries/` |
 | Python parse | `src/python.rs` | Finds the tests in a Python test file (`test_*.py`, `*_test.py`, `test*.py` for unittest, plus the project's own `python_files`, `python_functions` and `python_classes`, read from the base version of each pytest config above the file): `test*` functions at module level or in test classes, named by pytest node id with the file, with their assertion and skip counts (skips include marks, setup code and the `if` around a def; tests pytest won't collect are dropped). A syntax error is an error ([[0025-python-test-identity]], [[0027-python-assertions]], [[0028-python-skips]], [[0029-python-test-names]], [[0031-python-imported-skips]]) | `queries/python/` |
 | Language queries | `queries/` | tree-sitter query files (`.scm`) per language. Today `queries/go/tests.scm` (what a Go test is), `queries/go/assertions.scm` (what an assertion is) `queries/go/names.scm` (test handles, testify names, suites), `queries/go/skips.scm` (what a skip or early return is), `queries/go/quiet_returns.scm` (a branch that returns, or a `goto`, for a warning), `queries/go/calls.scm` (helper calls) and `queries/go/main.scm` (what TestMain does before `m.Run()`); `queries/python/tests.scm` (a Python test function and test class), `queries/python/conftest.scm` (pytest hooks and collection settings), `queries/python/assertions.scm` (what a Python assertion is), `queries/python/skips.scm` (skip and exit calls, `raise SkipTest`, `if False:` blocks), `queries/python/marks.scm` (skip marks) | parse, python |
@@ -77,13 +77,15 @@ flowchart LR
 
 - **The agent can't approve its own changes.** Approvals live outside the repo, keyed by a
   hash of the exact finding and diff. `approve` runs only in a terminal (the agent's shell has
-  none) and the PreToolUse hook blocks `testguard approve` from the agent
-  ([[0002-approvals-outside-the-repo]], [[0020-approvals]]). Both are speed bumps: an agent
-  running as the same OS user can forge a key into the store, so CI is the wall.
+  none, and it refuses in any shell Claude Code started) and the PreToolUse hook blocks
+  `testguard approve` from the agent ([[0002-approvals-outside-the-repo]], [[0020-approvals]],
+  [[0039-local-guard-bypass]]). All are speed bumps: an agent running as the same OS user can forge a key into the store, so CI is the wall.
 - **The guard's own config is protected.** Edits to `.claude/settings*.json`, `testguard.toml`,
   test-runner config and `.github/workflows/` are findings, so the agent can't switch the guard off.
 - **The agent can't mute findings.** The ignore list is read from the merge base, so an
   agent's edit to it counts only once a human merges it ([[0015-ignore-list]]).
+- **The agent can't move the base by committing to `main`.** The base is the last `main` a remote
+  had; the local branch counts only when no remote has it ([[0039-local-guard-bypass]]).
 - **Fail closed.** An unparseable test file blocks ([[0001-fail-closed]]).
 - **No network, no LLM.** testguard reads the repo and git, nothing else. Same input, same output.
 - **Only `diff` and `approve` touch the disk; only `main` and `render` touch the terminal.**
@@ -96,7 +98,7 @@ flowchart LR
 
 Today, `testguard check [<base>]` (default `main`):
 
-1. `diff` finds the repo root and the merge base with the base branch, then lists changed and
+1. `diff` finds the repo root and the merge base with the base branch (a remote's copy if there is one), then lists changed and
    untracked `*_test.go`, Python test (`test_*.py`, `*_test.py`) and protected files and reads both versions of each, plus the context
    helpers need: every Go file in those folders, go.mod, and the module packages testing code
    imports. It also reads the root `testguard.toml`, changed or not.
@@ -134,7 +136,7 @@ steps and exits 2 with the findings on stderr, which Claude Code shows the agent
 `testguard approve [<base>]`, run by a human in a terminal: steps 1 to 4, then it lists the
 unapproved findings, asks for `yes`, and appends their keys to the store.
 `testguard hook pre-tool-use` reads the tool call's JSON from stdin and exits 2 if a Bash
-command names `testguard` and `approve`, or `approvals.txt`, or a file tool (Edit, Write, an
+command names `testguard` and `approve`, `approvals.txt` or the store's folder, or a file tool (Edit, Write, an
 MCP write tool, ...) writes into the store: a normalized path ending in
 `testguard/approvals.txt`, or any file in the store's folder on disk.
 

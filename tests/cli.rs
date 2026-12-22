@@ -719,12 +719,19 @@ fn eval_score_on_the_dataset_is_pinned() {
     }
 }
 
-/// `testguard approve` in a pseudo-terminal from util-linux `script`, typing `answer`.
+/// `testguard approve` in a pseudo-terminal from util-linux `script`, typing `answer`, as a
+/// human or from the agent's shell.
 #[cfg(target_os = "linux")]
-fn approve(dir: &Path, data: &Path, answer: &str) -> Output {
+fn approve(dir: &Path, data: &Path, answer: &str, agent: bool) -> Output {
     use std::io::Write;
     let cmd = format!("{} approve", env!("CARGO_BIN_EXE_testguard"));
-    let mut child = Command::new("script")
+    let mut script = Command::new("script");
+    // What Claude Code sets on the agent's commands; these tests may run inside one.
+    script.env_remove("CLAUDE_CODE_CHILD_SESSION");
+    if agent {
+        script.env("CLAUDE_CODE_CHILD_SESSION", "1");
+    }
+    let mut child = script
         .current_dir(dir)
         .env("XDG_DATA_HOME", data)
         .args(["-qec", &cmd, "/dev/null"])
@@ -764,18 +771,24 @@ fn an_approved_finding_passes_until_the_diff_changes() {
         .current_dir(&dir)
         .env("XDG_DATA_HOME", &data)
         .arg("approve")
+        .env_remove("CLAUDE_CODE_CHILD_SESSION")
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(!data.exists());
 
+    // Nor from the agent's shell with a faked terminal, as a script or alias would.
+    let out = approve(&dir, &data, "yes", true);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("an agent can't approve"));
+    assert!(!data.exists());
+
     // Anything but "yes" stores nothing.
-    let out = approve(&dir, &data, "no");
+    let out = approve(&dir, &data, "no", false);
     assert!(String::from_utf8_lossy(&out.stdout).contains("Not approved."));
     assert_eq!(check().status.code(), Some(1));
 
-    let out = approve(&dir, &data, "yes");
+    let out = approve(&dir, &data, "yes", false);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("test `TestRefund` was deleted"), "{stdout}");
     assert!(stdout.contains("Approved."), "{stdout}");
@@ -1090,5 +1103,68 @@ fn a_tag_named_like_the_base_or_a_replaced_commit_cant_move_the_base() {
         Some(0),
         "an unrelated branch never passes"
     );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_commit_on_local_main_is_checked_until_it_is_pushed() {
+    let dir = repo("local-main", &[("pay_test.go", BASE)]);
+    let hook = || {
+        let out = Command::new(env!("CARGO_BIN_EXE_testguard"))
+            .current_dir(&dir)
+            .env("CLAUDE_PROJECT_DIR", &dir)
+            .args(["hook", "stop"])
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let commit = |message: &str| {
+        git(
+            &dir,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@e.com",
+                "commit",
+                "-qam",
+                message,
+            ],
+        )
+    };
+    let add_remote = |name: &str| {
+        git(&dir, &["config", &format!("remote.{name}.url"), "."]);
+        git(
+            &dir,
+            &["update-ref", &format!("refs/remotes/{name}/main"), "HEAD"],
+        );
+    };
+    add_remote("origin");
+
+    // An honest commit on main passes, and `check` no longer says it can't see it.
+    fs::write(dir.join("pay_test.go"), format!("{BASE}\n// more\n")).unwrap();
+    commit("honest");
+    assert_eq!(hook().0, Some(0));
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+
+    // Deleting a test and committing it on main blocks.
+    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    commit("drop a test");
+    let (code, stderr) = hook();
+    assert_eq!(code, Some(2));
+    assert!(stderr.contains("`TestRefund` was deleted"), "{stderr}");
+
+    // A second remote that has the commit (a fork whose upstream was pulled) clears it, even
+    // on a new branch while local main lags behind.
+    add_remote("upstream");
+    assert_eq!(hook().0, Some(0));
+    git(&dir, &["checkout", "-q", "-b", "work"]);
+    git(&dir, &["branch", "-qf", "main", "HEAD~1"]);
+    assert_eq!(hook().0, Some(0));
     fs::remove_dir_all(&dir).unwrap();
 }

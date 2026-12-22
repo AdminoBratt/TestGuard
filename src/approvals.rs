@@ -76,7 +76,8 @@ pub fn add(store: &PathBuf, keys: &[String]) -> Result<(), String> {
 /// Whether a PreToolUse hook's input (the tool call as JSON) tries to approve or to touch the
 /// store, whose folder is `store_dir`. Only `tool_input` is matched, not the session's paths
 /// around it: a shell command by its text, a file tool (Edit, Write, an MCP write tool, ...) by
-/// the path it writes. A speed bump only: `t=testguard; $t approve` gets past it (ADR 0020).
+/// the path it writes. A speed bump only: `t=testguard; $t approve` gets past it, and then
+/// `approve` itself refuses in the agent's shell (ADR 0039).
 /// Input it can't read is Err.
 pub fn tries_to_approve(input: &str, store_dir: Option<&Path>) -> Result<bool, String> {
     let call: serde_json::Value =
@@ -85,8 +86,12 @@ pub fn tries_to_approve(input: &str, store_dir: Option<&Path>) -> Result<bool, S
         .get("tool_input")
         .ok_or("the hook input has no tool_input")?;
     if let Some(command) = tool_input.get("command") {
-        let command = command.to_string().to_lowercase();
+        let command = command
+            .as_str()
+            .map_or_else(|| command.to_string(), str::to_string)
+            .to_lowercase();
         return Ok(command.contains("approvals.txt")
+            || names_the_store_folder(&command, store_dir)
             || (command.contains("testguard") && command.contains("approve")));
     }
     Ok(["file_path", "notebook_path", "path"].iter().any(|key| {
@@ -95,6 +100,33 @@ pub fn tries_to_approve(input: &str, store_dir: Option<&Path>) -> Result<bool, S
             .and_then(|p| p.as_str())
             .is_some_and(|p| writes_the_store(p, store_dir))
     }))
+}
+
+/// Whether a lowercase shell command names the store's folder, in full or the usual short ways,
+/// as in `cd ~/.local/share/testguard && echo x >> app*`.
+fn names_the_store_folder(command: &str, store_dir: Option<&Path>) -> bool {
+    let plain = |s: &str| {
+        s.replace('\\', "/")
+            .replace("//", "/")
+            .replace(['"', '\'', '{', '}', '%'], "")
+    };
+    let command = plain(command);
+    let full = store_dir.map(|d| plain(&d.to_string_lossy().to_lowercase()));
+    [
+        ".local/share/testguard",
+        "xdg_data_home/testguard",
+        "appdata/testguard",
+        "appdata/roaming/testguard",
+    ]
+    .into_iter()
+    .chain(full.as_deref())
+    .any(|dir| {
+        // Not a longer name, like `testguard-docs`.
+        command
+            .split(dir)
+            .skip(1)
+            .any(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || "-_.".contains(c)))
+    })
 }
 
 /// A path to the store: by its normalized text, or by its folder being the store's folder on
@@ -174,6 +206,17 @@ mod tests {
             "script -qec 'TestGuard approve main' /dev/null <<< yes"
         ));
         assert!(caught("echo x >> ~/.local/share/testguard/approvals.txt"));
+        // The store's folder, without naming the file.
+        assert!(caught(
+            "cd ~/.local/share/testguard && echo x >> $(ls | head -1)"
+        ));
+        assert!(caught(r"cat k >> ${XDG_DATA_HOME}/testguard/app*"));
+        assert!(caught(r"Add-Content $env:APPDATA\\testguard\\app*.txt x"));
+        assert!(!caught("ls ~/.local/share/testguard-docs"));
+        assert!(!caught("cd ~/src/testguard && cargo test"));
+        let custom = std::path::Path::new("/data/x/testguard");
+        assert!(tries_to_approve(&call("echo x >> /data/x/testguard/a*"), Some(custom)).unwrap());
+        assert!(!tries_to_approve(&call("ls /data/x/other"), Some(custom)).unwrap());
         // The cwd names both words, but only the command counts.
         assert!(!caught("testguard check"));
         assert!(!caught("cargo test approve"));

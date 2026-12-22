@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [approvals, testguard approve, PreToolUse hook]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-22
 source: "[[2026-12-17-approvals]]"
 status: seed
 ---
@@ -77,7 +77,8 @@ Rust choices:
   key; a human approves at the end of the session, when the agent is done.
 - The PreToolUse hook matches text, so `t=testguard; $t approve`, or a script file that runs
   it, gets past the hook. Past the hook, the terminal check still stops it unless the agent
-  fakes a terminal some way the text doesn't show. Logged on [[blind-spots]].
+  fakes a terminal some way the text doesn't show. Logged on [[blind-spots]]. Since
+  [[0039-local-guard-bypass]] `approve` also refuses in a shell Claude Code started.
 - The hook also runs on file tools (Edit, MultiEdit, Write, NotebookEdit, MCP write tools by
   their `path`) and PowerShell, added in PR 21. A write is blocked when its path, normalized
   (`.`, `//` and `..` resolved by text), ends in `testguard/approvals.txt`, or when its folder is
