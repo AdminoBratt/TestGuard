@@ -32,14 +32,15 @@ The 23 are right to leave out: classes nothing inherits (statsmodels' own commen
 tests are never run") and web controllers in cherrypy. After merging PR 112 the probe lists 17 more:
 fixtures and helper methods named `test_*`, which pytest doesn't run either.
 
-**Real commits**, this branch against the branch of PR 115 it builds on:
+**Real commits**, the final version against `main` with PR 115:
 
 | Commits | Labelled `keeps` | Blocked before | Blocked now | Median s | 90th percentile s |
 | --- | --- | --- | --- | --- | --- |
-| Round 2's 34 projects, 1,360 | 1,147 | 49 | 50 | 0.23 / 0.23 | 0.66 / 0.64 |
-| 12 of round 3's projects, 528 | 416 | 28 | 29 | 0.17 / 0.17 | 0.40 / 0.40 |
+| Round 2's 34 projects, 1,360 | 1,147 | 50 | 51 | 0.19 / 0.19 | 0.45 / 0.48 |
+| 12 of round 3's projects, 528 | 416 | 26 | 27 | 0.14 / 0.15 | 0.35 / 0.35 |
 
-- The first row was measured before PR 115's review fixes and PR 109 were merged in. The 12 projects were run again after: 26 blocked before, 27 now, same speed.
+- All 1,888 together take 4% longer. A test file with 1,000 classes takes as long as before.
+- The new warning ("now runs only through classes that inherit it") fired on none of them.
 - Raw data: `testguard/mining/shared-test-classes-2026-12-22/` in the project files.
 - The two new honest blocks: a shared test renamed and edited at once (cachetools `942b4478`), as
   for any other test, and `test_x = pytest.mark.forked(test_x)` (cherrypy `0455f784`,
@@ -54,8 +55,12 @@ a class given a base testguard can't read, wrapped in an uncalled function, or l
 subclasses that are off; and a project's own fake `TestCase` taken for unittest's. All block now
 ("unsure" in the ADR), as does a chain it missed (a class that only inherits its tests, used from
 another file). A second round found more subclasses that never run anything (skipped, under
-`if False:`, with empty overrides), so the check now asks for a plain subclass instead. On the same 1,888 commits this changed no finding and no speed: 77 honest ones
-blocked, as before the review.
+`if False:`, with empty overrides), so the check now asks for a plain subclass instead. A third found
+that Python always has one more way to switch a subclass off, so a test that now runs only through
+subclasses warns. It also found the check slow on files with 1,000 classes (3.5 s), fixed by
+collecting each scope's names once. Measuring again on real commits showed one more slowdown
+(statsmodels, 0.9 s to 1.7 s: any new method in a source class sent testguard to every file that
+imports it), fixed too.
 
 ## Decisions (and why)
 

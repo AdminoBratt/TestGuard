@@ -405,9 +405,7 @@ pub struct PyTest {
     /// The part of `skips` that every test of the file counts: module-level skips and marks,
     /// and the skips of the module's functions.
     pub module_skips: usize,
-    /// Nothing here shows that it runs: `test_classes` isn't sure of its class, the class sits in
-    /// a function, or every class that inherits it drops it.
-    pub unsure: bool,
+    pub runs: Runs,
     /// The part of `module_skips` in helpers this test can't reach, by name (`helpers`).
     pub idle: Vec<(String, usize)>,
     /// Cases the literal `parametrize` lists around the test make (`literal_cases`).
@@ -427,8 +425,8 @@ struct Helper {
 struct Ctx<'a> {
     source: &'a str,
     test_fns: HashSet<usize>,
-    /// By definition, whether it surely runs (`test_classes`).
-    test_classes: HashMap<usize, bool>,
+    /// By definition.
+    test_classes: HashMap<usize, Runs>,
     /// Those of them that count inside a function too (`def make(kind): class _T(TestCase)`).
     local_classes: HashSet<usize>,
     /// The classes that test classes inherit from.
@@ -448,6 +446,19 @@ struct Ctx<'a> {
     helpers: Vec<Helper>,
     /// Functions named like assertions that can't fail (`hollow_in`), here or imported.
     hollow: HashSet<String>,
+}
+
+/// What the files show about whether a test runs.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Runs {
+    /// By itself or in its own class.
+    #[default]
+    Surely,
+    /// Only in classes that inherit its class.
+    Inherited,
+    /// Nothing shows it: `test_classes` isn't sure of its class, the class sits in a function, or
+    /// every class that inherits it drops it.
+    Unsure,
 }
 
 /// One class of a file, with what decides whether it holds tests.
@@ -487,6 +498,7 @@ pub struct Users {
 
 fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
     let mut classes: HashMap<usize, Class> = HashMap::new();
+    let mut scopes: HashMap<usize, Bindings> = HashMap::new();
     for m in found {
         let named = m.get("class");
         let Some(def) = m
@@ -496,22 +508,41 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
         else {
             continue;
         };
-        let class = classes.entry(def.id()).or_insert_with(|| Class {
+        let test_case = m.contains_key("class_node");
+        if let Some(class) = classes.get_mut(&def.id()) {
+            class.test_case |= test_case;
+            continue;
+        }
+        let name = def.child_by_field_name("name");
+        let name = name.map_or("", |n| &source[n.byte_range()]);
+        let parent = def.parent();
+        let decorated = parent.filter(|p| p.kind() == "decorated_definition");
+        let whole = decorated.unwrap_or(def);
+        let scope = decorated.map_or(parent, |d| d.parent());
+        let later = scope.map(|scope| {
+            scopes.entry(scope.id()).or_insert_with(|| {
+                let mut bindings = Bindings::default();
+                bind(scope, &mut bindings, source);
+                bindings
+            })
+        });
+        let after = |at: Option<&usize>| at.is_some_and(|at| *at > def.end_byte());
+        let class = Class {
             id: def.id(),
-            name: def
-                .child_by_field_name("name")
-                .map_or(String::new(), |n| source[n.byte_range()].to_string()),
+            name: name.to_string(),
             bases: bases(def, source),
-            test_case: false,
+            test_case,
             methods: methods(def, source),
             constructor: has_constructor(def, source),
             dropped: dropped(def, source),
             off: flag(def, source).is_some_and(|v| matches!(v, "False" | "None"))
-                || deleted_after(def, source),
+                || later.as_ref().is_some_and(|l| after(l.deleted.get(name))),
             on: flag(def, source) == Some("True"),
-            plain: is_plain(def, source),
-        });
-        class.test_case |= m.contains_key("class_node");
+            plain: !later.as_ref().is_some_and(|l| after(l.bound.get(name)))
+                && scope.is_some_and(unconditional)
+                && is_plain(def, whole, source),
+        };
+        classes.insert(def.id(), class);
     }
     let mut classes: Vec<Class> = classes.into_values().collect();
     // A constructor is inherited too.
@@ -583,16 +614,9 @@ fn dropped(class: Node, source: &str) -> Vec<String> {
     names
 }
 
-/// Whether a class that inherits tests surely runs them: not made in a function or under a
-/// condition, nothing that skips in its decorators, attributes or setup, no `__test__` that isn't
-/// `True` or `False`, and its name isn't bound again further down.
-fn is_plain(class: Node, source: &str) -> bool {
-    let wrapper = class
-        .parent()
-        .filter(|p| p.kind() == "decorated_definition");
-    let whole = wrapper.unwrap_or(class);
-    let mut around = std::iter::successors(whole.parent(), Node::parent);
-    let nested = |n: Node| matches!(n.kind(), "module" | "block" | "class_definition");
+/// Whether a class that inherits tests surely runs them, by itself: nothing that skips in its
+/// decorators, attributes or setup, and no `__test__` that isn't `True` or `False`.
+fn is_plain(class: Node, whole: Node, source: &str) -> bool {
     let own = |function: Node| {
         let name = function.child_by_field_name("name");
         name.is_some_and(|n| source[n.byte_range()].starts_with("test"))
@@ -603,47 +627,51 @@ fn is_plain(class: Node, source: &str) -> bool {
             .iter()
             .filter(|(_, function)| !function.is_some_and(own))
             .any(|(statement, _)| may_skip(&source[statement.byte_range()]));
-    let name = class.child_by_field_name("name");
-    let name = name.map_or("", |n| &source[n.byte_range()]);
-    let mut later = std::iter::successors(whole.next_named_sibling(), Node::next_named_sibling);
-    around.all(nested)
-        && !skips
-        && matches!(flag(class, source), None | Some("True" | "False" | "None"))
-        && !later.any(|statement| binds(statement, name, source))
+    !skips && matches!(flag(class, source), None | Some("True" | "False" | "None"))
 }
 
-/// Whether a statement, or one under its conditions, gives `name` or its `__test__` a new value.
-fn binds(statement: Node, name: &str, source: &str) -> bool {
-    let is = |field: &str| {
-        let node = statement.child_by_field_name(field);
-        node.is_some_and(|n| {
-            let mut parts = source[n.byte_range()].split(',').map(str::trim);
-            parts.any(|part| part == name || part.strip_suffix(".__test__") == Some(name))
-        })
-    };
-    match statement.kind() {
-        "function_definition" | "class_definition" => is("name"),
-        "assignment" if is("left") => true,
-        _ => {
-            let mut cursor = statement.walk();
-            let mut inside = statement.named_children(&mut cursor);
-            inside.any(|n| binds(n, name, source))
+/// Whether what stands in this scope is always there: no function or condition around it.
+fn unconditional(scope: Node) -> bool {
+    std::iter::successors(Some(scope), Node::parent)
+        .all(|n| matches!(n.kind(), "module" | "block" | "class_definition"))
+}
+
+/// Where a scope last gives each name (or its `__test__`) a value, and where it last deletes it.
+#[derive(Default)]
+struct Bindings<'s> {
+    bound: HashMap<&'s str, usize>,
+    deleted: HashMap<&'s str, usize>,
+}
+
+/// Collects those of a statement and of the ones under its conditions, in order.
+fn bind<'s>(node: Node, out: &mut Bindings<'s>, source: &'s str) {
+    let names = |n: Node| source[n.byte_range()].split(',').map(str::trim);
+    for child in node.named_children(&mut node.walk()) {
+        let at = child.start_byte();
+        match child.kind() {
+            "function_definition" | "class_definition" => {
+                let name = child.child_by_field_name("name");
+                out.bound
+                    .extend(name.into_iter().flat_map(names).map(|n| (n, at)));
+                continue;
+            }
+            "assignment" => {
+                let left = child
+                    .child_by_field_name("left")
+                    .into_iter()
+                    .flat_map(names);
+                let left = left.map(|n| n.strip_suffix(".__test__").unwrap_or(n));
+                out.bound.extend(left.map(|n| (n, at)));
+            }
+            "delete_statement" => {
+                let gone = names(child).map(|n| n.trim_start_matches("del").trim());
+                out.deleted.extend(gone.map(|n| (n, at)));
+            }
+            "call" | "dictionary" | "list" | "set" | "string" | "tuple" => continue,
+            _ => {}
         }
+        bind(child, out, source);
     }
-}
-
-/// Whether a `del` next to the class, further down, takes its name away.
-fn deleted_after(class: Node, source: &str) -> bool {
-    let name = class.child_by_field_name("name").map(|n| n.byte_range());
-    let wrapper = class
-        .parent()
-        .filter(|p| p.kind() == "decorated_definition");
-    std::iter::successors(wrapper.unwrap_or(class).next_named_sibling(), |n| {
-        n.next_named_sibling()
-    })
-    .filter(|n| n.kind() == "delete_statement")
-    .flat_map(|n| source[n.byte_range()].split(|c: char| c == ',' || c.is_whitespace()))
-    .any(|word| name.clone().is_some_and(|n| word == &source[n]))
 }
 
 /// The test classes among `classes`, as the ids of their definitions and as names: pytest's
@@ -914,8 +942,11 @@ impl Module {
                 break;
             }
         }
+        // A test class counts without a user.
         let loose = classes.iter().map(|c| &c.name);
-        loose.filter(move |n| holds.contains(&***n) && !used.contains(&***n))
+        loose.filter(move |n| {
+            holds.contains(&***n) && !used.contains(&***n) && names.get(*n) != Some(&true)
+        })
     }
 
     /// The skips each name it defines holds (`exported_skips`).
@@ -986,8 +1017,7 @@ impl Module {
                 .iter()
                 .map(|c| {
                     let bases: BTreeSet<String> = c.bases.iter().cloned().collect();
-                    let runs = (c.off, c.on, c.plain, c.dropped.clone());
-                    (c.name.clone(), bases, c.test_case, c.constructor, runs)
+                    (c.name.clone(), bases, c.test_case, c.constructor)
                 })
                 .collect();
             all.sort();
@@ -1154,9 +1184,15 @@ pub fn tests(
         (all_classes, _) = test_classes(&classes, pytest, base_classes);
         (local_classes, _) = test_classes(&classes, pytest, &HashMap::new());
     }
+    let runs = |sure: bool, by| if sure { by } else { Runs::Unsure };
+    let own = all_classes.into_iter();
+    let mut all_classes: HashMap<usize, Runs> = own
+        .map(|(id, sure)| (id, runs(sure, Runs::Surely)))
+        .collect();
     for class in &classes {
         if let Some(users) = shared.get(&class.name) {
-            *all_classes.entry(class.id).or_default() |= users.sure;
+            let of_class = all_classes.entry(class.id).or_insert(Runs::Unsure);
+            *of_class = (*of_class).min(runs(users.sure, Runs::Inherited));
         }
     }
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
@@ -1199,7 +1235,15 @@ pub fn tests(
     let mut tests = Vec::new();
     // A module this one imports that skips as it loads takes this one with it.
     let inherited = imported.get(WHOLE_MODULE).copied().unwrap_or(0);
-    let module_skips = walk(root, "", None, false, (inherited, 1, &[]), &ctx, &mut tests);
+    let module_skips = walk(
+        root,
+        "",
+        None,
+        Runs::Surely,
+        (inherited, 1, &[]),
+        &ctx,
+        &mut tests,
+    );
     for test in &mut tests {
         test.module_skips = module_skips;
     }
@@ -1349,7 +1393,7 @@ fn walk(
     scope: Node,
     prefix: &str,
     shared: Option<&Users>,
-    unsure: bool,
+    runs: Runs,
     (inherited, inherited_cases, inherited_sources): (usize, usize, &[CaseSource]),
     ctx: &Ctx,
     tests: &mut Vec<PyTest>,
@@ -1534,7 +1578,10 @@ fn walk(
                             )
                     }),
                 module_skips: 0,
-                unsure: unsure || shared.is_some_and(|users| users.dropped.contains(name)),
+                runs: match shared {
+                    Some(users) if users.dropped.contains(name) => Runs::Unsure,
+                    _ => runs,
+                },
                 idle: ctx
                     .helpers
                     .iter()
@@ -1555,9 +1602,9 @@ fn walk(
                 let of_it = gone.filter_map(|(_, n)| n.strip_prefix(name)?.strip_prefix('.'));
                 users.dropped.extend(of_it.map(str::to_string));
             }
-            let unsure = unsure || !ctx.test_classes[&def.id()];
+            let runs = runs.max(ctx.test_classes[&def.id()]);
             let skips = (around, cases, &sources[..]);
-            walk(body, &prefix, users.as_ref(), unsure, skips, ctx, tests);
+            walk(body, &prefix, users.as_ref(), runs, skips, ctx, tests);
         } else if def.kind() == "function_definition"
             && !ctx.local_classes.is_empty()
             && !ctx.test_fns.contains(&def.id())
@@ -1585,7 +1632,7 @@ fn walk(
                     let prefix = format!("{prefix}{name}::{}::", text(own));
                     // Nothing here shows that the function is called.
                     let skips = (around, cases, &sources[..]);
-                    walk(body, &prefix, shared, true, skips, ctx, tests);
+                    walk(body, &prefix, shared, Runs::Unsure, skips, ctx, tests);
                 }
             }
         }

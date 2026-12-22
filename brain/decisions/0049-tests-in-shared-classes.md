@@ -47,6 +47,9 @@ never opened the shared one: [[2026-12-22-mine-python-round-3]] found about 1,65
   whose name it binds itself, unless its method calls the one it replaces. A list of what is fine,
   because a list of tricks never ends. When a class stops being plain, the other files with a
   user of the same shared class are looked up first.
+- **A test whose own class ran it and that now runs only in subclasses is a warning.** It is an
+  honest way to share tests, but Python has more ways to switch a subclass off than can be
+  followed (`setattr`, a skip under another name). So a person gets to look, and nothing blocks.
 - **`__test__ = <expression>`** is one skip, not off. `__test__ = False` in a shared class is a skip
   too, since a subclass can switch it back on.
 - In `class T(TestCase, Mixin)` the `assertEqual` is unittest's, as Python has it, not a stub in the
@@ -57,11 +60,13 @@ never opened the shared one: [[2026-12-22-mine-python-round-3]] found about 1,65
 - **Once, not per subclass:** the other way names every inherited test under every class that runs
   it. That is closer to pytest, but one weakened test would give dozens of findings. What it would
   add is on [[blind-spots]].
-- The tests keep pytest-like ids unique per file ([[0025-python-test-identity]]), so no rule changed.
+- The tests keep pytest-like ids unique per file ([[0025-python-test-identity]]), so the rules compare them as before.
   A test moved from `TestCard` up into a new `PayMixin` in the same file is still paired with itself.
-- **A yes/no "unsure", not an extra skip:** a skip count would print "1 before, 2 now" for a test
+- **Its own answer (surely, inherited, unsure), not an extra skip:** a skip count would print "1 before, 2 now" for a test
   with no skip in it, and removing a real skip could hide the new doubt.
-- **In Rust:** `HashMap<String, HashMap<String, Users>>` holds file, class, and what is known about
+- **In Rust:** `enum Runs` derives `Ord`, so "runs less surely than before" is `new.runs > old.runs`:
+  the variants are ordered as they're written, like the numbers behind a C# enum.
+- `HashMap<String, HashMap<String, Users>>` holds file, class, and what is known about
   the test classes that use it. It is a `Dictionary` of dictionaries in C# terms; a graph type would be more code for one
   walk. The walk keeps its own `Vec` of what's left to visit, so a long chain can't overflow the
   stack.
@@ -71,7 +76,8 @@ never opened the shared one: [[2026-12-22-mine-python-round-3]] found about 1,65
 - The same probe now finds 19 unseen tests where it found 960 (34 projects), and 4 where it found
   735 (15 more; another 97 sit in files the probe itself broke, which block). The 23 left are
   classes nothing inherits, or web controllers.
-- 2 more of 1,563 honest commits block, and the speed is the same.
+- 2 more of 1,563 honest commits block, the new warning fires on none of 1,888 commits, and the
+  median check is as fast as before (4% more time over all of them).
 
 ## In short
 

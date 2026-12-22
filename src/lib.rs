@@ -258,13 +258,18 @@ pub const BASE_HOPS: usize = 5;
 type Modules<'a> = HashMap<&'a str, Arc<python::Module>>;
 
 fn python_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>) -> Modules<'_> {
-    let modules: Modules = files
+    let modules = unread_modules(files, side);
+    python::parse_weakening(modules.values());
+    modules
+}
+
+/// The same, each parsed only when it is asked something.
+fn unread_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>) -> Modules<'_> {
+    files
         .iter()
         .filter(|f| f.path.ends_with(".py"))
         .filter_map(|f| Some((f.path.as_str(), python::module(side(f)?))))
-        .collect();
-    python::parse_weakening(modules.values());
-    modules
+        .collect()
 }
 
 /// The names `path` imports that are test classes in their module, through a chain of such
@@ -562,8 +567,8 @@ fn inherited<'a>(
 /// before the change.
 pub fn less_used(files: &[ChangedFile]) -> BTreeMap<String, BTreeSet<String>> {
     let modules: [Modules; 2] = [
-        python_modules(files, |f| f.before.as_deref()),
-        python_modules(files, |f| f.after.as_deref()),
+        unread_modules(files, |f| f.before.as_deref()),
+        unread_modules(files, |f| f.after.as_deref()),
     ];
     // Most changes leave every class running what it ran, and then there's nothing to compare.
     let fewer = |f: &&ChangedFile| {
@@ -1106,7 +1111,7 @@ fn python_tests(
             helpers: found.helpers,
             skips: t.skips,
             module_skips: t.module_skips,
-            unsure: t.unsure,
+            runs: t.runs,
             // Only helpers this change adds: an old one is in the base's count too.
             idle_skips: t
                 .idle
@@ -1295,7 +1300,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 helpers: Vec::new(),
                 skips: t.skips + helper_skips.len(),
                 module_skips: 0,
-                unsure: false,
+                runs: python::Runs::Surely,
                 idle_skips: 0,
                 quiet_returns: t.quiet_returns,
                 cases: 0,
