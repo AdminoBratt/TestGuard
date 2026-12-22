@@ -9,7 +9,4 @@ lint:
 	ruff check src
 
 docs:
-	sphinx-build docs out
-
-serve:
-	python -m http.server
+	./docs/build.sh out

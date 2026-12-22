@@ -187,6 +187,8 @@ fn weakens(setting: &str) -> bool {
         "pytest_addopts",
         "pytest_plugins",
         "pytest_disable",
+        // Python drops every `assert`.
+        "pythonoptimize",
         "goflags",
         "deselect",
         "--ignore",

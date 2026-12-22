@@ -8,7 +8,7 @@ First public release, for Go and Python.
   files; for Python also pytest config that hides tests. Test scripts and env files that may
   mute tests are warnings, never blocks.
 - Edits to GitHub workflows, Makefiles, `.travis.yml`, tox, pytest and coverage config are judged by
-  setting (for `noxfile.py`, only versions and comments): harmless ones pass, unclear ones warn, and
+  setting (for `noxfile.py`, only versions and comments; for a Makefile, only comments and recipes): harmless ones pass, unclear ones warn, and
   those that can switch tests off block.
 - Claude Code Stop, PostToolUse and PreToolUse hooks; `testguard approve` for a human to approve
   a finding; a fixer subagent.

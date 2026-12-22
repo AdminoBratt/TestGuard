@@ -314,7 +314,7 @@ edit and for the cheat next to it. Detail on [[blind-spots]].
 | 4 | Module-level `importorskip` and `pytestmark = skipif(version)` | 2 honest, about 10 intended | **High**: a skip is the cheat. Leave blocking; the cost is 0.3% of honest commits | None |
 | 5 | Parse cache: **done** 2026-12-22 ([[0041-read-each-python-module-once]]) | 0 | None. 46 of 729 checks took over 10 s, all in celery, tornado and aiohttp; batch 5 adds 17 of 2,432 over 60 s, 16 of them redis-py | Speed |
 | 6 | **Direction of a class-C edit**: a limit raised, a `continue-on-error` removed, `filterwarnings = error` added, or a setting only moved between `tox.ini`, `setup.cfg` and `pyproject.toml` warns; a limit lowered, a failure allowed, a path or plugin switched off blocks | Of 78 real edits with a weakening word, 13 loosen, 22 tighten, 28 only move or reword, 15 are about something else ([[2026-12-22-mine-config-edits]]) | Low if the blocking list stays closed (`fail_under` lower, `continue-on-error` added, `-p no:`, `--deselect`, `paths-ignore`, `collect_ignore`). Needs a parser per key | Block to warn, later |
-| 7 | **Done (2026-12-22, [[0044-read-makefile-nox-travis]]): Makefile, `.travis.yml` and `noxfile.py` edits are judged too**; for nox only versions and comments get past | Honest blocks on the 2,287 config commits: 576 to 496 (Travis 45, Makefile 25, nox 10) ([[2026-12-22-makefile-nox-travis]]) | Medium: what only warns is on [[blind-spots]]. All 13 real loosening edits still block | Block to pass or warn |
+| 7 | **Done (2026-12-22, [[0044-read-makefile-nox-travis]]): Makefile, `.travis.yml` and `noxfile.py` edits are judged too**; for nox only versions and comments get past, for a Makefile only comments and recipes | Honest blocks on the 2,287 config commits: 576 to 509 (Travis 45, Makefile 12, nox 10) ([[2026-12-22-makefile-nox-travis]]) | Medium: what only warns is on [[blind-spots]]. All 13 real loosening edits still block | Block to pass or warn |
 
 Items 1, 2 and 7 are done. If they cut the config blocks here as they did on the 2,287 config
 commits, honest blocks fall from 8.2% to about 3.4% (20 of 587), an estimate not yet re-measured;
@@ -323,7 +323,7 @@ are "changed what an assertion checks": 8 of 14 read were real behaviour changes
 2 deprecation swaps) are kept: they are the only catch for 18 mined cheats ([[0037-weakened-checks]]),
 and the agent, not a human, sees them. Check each PR with `testguard eval` on
 `tests/dataset/python-honest-dev` and `python-config-dev`, then once on `python-honest-heldout`
-and `python-config-heldout` (after items 1 and 2: 6 of 17, 4 of 13, 4 of 13 and 6 of 13 honest
+and `python-config-heldout` (after items 1 and 2: 6 of 17, 4 of 13, 4 of 13 and 7 of 13 honest
 blocked; the 9 `intended` config rows must stay held). Next: a small trial of the fixer agent on
 warnings (put the old check back, run it on the new code; it never approves), optional.
 

@@ -119,14 +119,32 @@ fn setting(key: &str, old: &[String], new: &[String]) -> Level {
 }
 
 fn runs_or_redirects(env: &str) -> bool {
-    env.contains(['`', ';', '(', '&']) || env.split_whitespace().any(|e| e.starts_with("PATH="))
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let sets_path = env.match_indices("PATH").any(|(at, _)| {
+        let (before, after) = (&env[..at], &env[at + 4..]);
+        !before.ends_with(|c| word(c) || c == '$' || c == '{')
+            && after
+                .trim_start_matches(['"', '\'', ' '])
+                .starts_with(['=', ':'])
+    });
+    // `P"AT"H=fake`
+    let quoted_name = env.split_whitespace().any(|e| {
+        let name = e.split_once('=').map(|(name, _)| name).unwrap_or_default();
+        name.trim_start_matches(['"', '\''])
+            .contains(['"', '\'', '\\', '$'])
+    });
+    env.contains(['`', ';', '(', '&']) || sets_path || quoted_name
 }
 
 fn phase(name: &str, old: &[String], new: &[String]) -> Level {
     let (removed, added, moved) = diff(old, new);
     let is_test = |line: &String| command(line) == Command::Tests;
+    let can_fail = |line: &String| match name {
+        "script" => command(bare(line)) > Command::Setup,
+        _ => is_test(line),
+    };
     // Only the last command of a many-line item decides whether it fails.
-    let hides = |item: &String| commands(item).len() > 1 && commands(item).iter().any(is_test);
+    let hides = |item: &String| commands(item).len() > 1 && commands(item).iter().any(can_fail);
     if added.iter().any(hides) {
         return Block;
     }
@@ -353,6 +371,24 @@ notifications:
                 ),
                 // Only the last command of a block decides.
                 ("  - pytest\n", "  - |\n    pytest\n    flake8\n", Block),
+                (
+                    "  - ./tools/run_all.sh\n",
+                    "  - |\n    ./tools/run_all.sh\n    flake8\n",
+                    Block,
+                ),
+                // Another PATH finds another pytest.
+                ("  - TOXENV=py", "  global:\n    PATH: fake", Block),
+                (
+                    "  - TOXENV=py",
+                    "  - TOXENV=py\n  - '\"PATH=fake:$PATH\"'",
+                    Block,
+                ),
+                ("  - TOXENV=py", "  - TOXENV=py\n  - P\"AT\"H=fake", Block),
+                (
+                    "  - TOXENV=py",
+                    "  - TOXENV=py\n  - DATA_PATH=x:$PATH",
+                    Warn,
+                ),
                 (
                     "  - pytest\n  - ./tools/run_all.sh\n",
                     "  - ./tools/run_all.sh\nafter_script:\n  - pytest\n",

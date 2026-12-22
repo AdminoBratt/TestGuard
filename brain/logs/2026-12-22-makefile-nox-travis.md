@@ -24,20 +24,20 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
 
 | Honest commits (2,287) | Before | After |
 | --- | --- | --- |
-| Blocked | 576 (25%) | 496 (22%) |
-| Warned | 708 | 781 |
-| Passed | 1,003 | 1,010 |
+| Blocked | 576 (25%) | 509 (22%) |
+| Warned | 708 | 769 |
+| Passed | 1,003 | 1,009 |
 
 | Blocks only this file caused | Before | Cleared |
 | --- | --- | --- |
 | `.travis.yml` | 66 | 45 |
-| Makefile | 42 | 25 |
+| Makefile | 42 | 12 |
 | `noxfile.py` | 40 | 10 |
 
 - **No weakening gets through that blocked before**, as far as the data shows: all 13 real
   loosening edits still block, one of them in a Makefile (joblib `ba557c4`) and one in a
-  `.travis.yml` (pexpect `8b4974f`). Two commits labelled as changing tests went from block to
-  warn; I read both and the config edit isn't what weakens them.
+  `.travis.yml` (pexpect `8b4974f`). One commit labelled as changing tests went from block to
+  warn (pyOpenSSL `f46314f`, a newer minimum version); the config edit isn't what weakens it.
 - **A hole this uncovered, closed here**: `@skipUnless(...)` on a `setUp` skips every test of the class,
   and testguard said nothing. colorama `1a27ad1` had it, held until now only by its `.travis.yml`
   edit. Skip marks on setup functions now count (fixture `python-skip-mark-on-setup`); no honest
@@ -47,8 +47,12 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
   `$(MAKE) test` under `.ONESHELL`, `git checkout` in a target made along with the tests, a
   variable that hides one, `PATH=` in Travis `env`, and a `coding: utf-7` line in a noxfile, under
   which a comment can hold code.
-- Eval scores: `python-config-heldout` 7 to 6 of 13 honest blocked (`colorama-f7efb11`, a Makefile
-  edit). Every other dataset is unchanged.
+- **The review of PR 109 found 16 ways past** (12 Makefile, 2 Travis, 2 nox). All block now and are
+  pinned as tests. First I closed them one by one, at no cost in honest commits; then I turned the
+  Makefile reader around, so that only comments and recipe lines may change and the rest of
+  the file must stay the same text. That costs 13 honest commits (25 cleared to 12) and is half
+  the code.
+- Eval scores: unchanged on every dataset.
 
 ## Decisions (and why)
 
@@ -62,9 +66,10 @@ blocked. Give them the pass, warn and block treatment of [[0043-config-edits-by-
 
 ## Open questions / next steps
 
-1. Item 6 on [[roadmap]], the direction of a change, is the next saving on config: most of the 496
+1. Item 6 on [[roadmap]], the direction of a change, is the next saving on config: most of the 509
    left are changed test commands and job conditions.
-2. pipenv's Makefile has `include .env`, so its variable edits block. One project, left alone.
+2. New Makefile targets and version variables still block; 13 commits wait there, only worth it with
+   an equally strict rule.
 
 ## Connections
 

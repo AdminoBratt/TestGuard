@@ -16,6 +16,10 @@ pub fn edits(before: &str, after: &str) -> Result<Edits, String> {
         if top.any(|l| l.contains("coding") && !l.contains("utf-8")) {
             return Err("it isn't in UTF-8".to_string());
         }
+        // A script block (`# /// script`) is a comment that says what nox installs and runs with.
+        if source.lines().any(|l| l.starts_with("# ///")) {
+            return Err("it has a `# ///` block".to_string());
+        }
         let tree = python::parse(plain(source)?)?;
         let mut out = Vec::new();
         tokens(tree.root_node(), source, mask, &mut out);
@@ -71,8 +75,24 @@ fn needs_version(node: Node, source: &str) -> bool {
             .is_some_and(|r| r.kind() == "string" && !source[r.byte_range()].contains('{'))
 }
 
-/// A list of version numbers, or one that a module-level name is set to.
+/// A list of version numbers, or a single one, where a name says that it is one.
 fn versions(node: Node, source: &str) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    let field = |n: Node, name| n.child_by_field_name(name).map(|n| &source[n.byte_range()]);
+    // `MINIMUM = "90.0"` can be a coverage limit.
+    let named = match parent.kind() {
+        "assignment" => field(parent, "left").is_some_and(|name| {
+            let name = name.to_lowercase();
+            name.contains("version") || name.contains("python")
+        }),
+        "keyword_argument" => field(parent, "name") == Some("python"),
+        "argument_list" => parent
+            .parent()
+            .is_some_and(|call| field(call, "function") == Some("nox.parametrize")),
+        _ => false,
+    };
     match node.kind() {
         "list" | "tuple" => {
             let mut cursor = node.walk();
@@ -81,21 +101,12 @@ fn versions(node: Node, source: &str) -> bool {
                 .filter(|n| n.kind() != "comment")
                 .collect();
             // With no Python to run on, nox skips a session.
-            !items.is_empty() && items.iter().all(|i| version(*i, source))
+            named && !items.is_empty() && items.iter().all(|i| version(*i, source))
         }
         "string" => {
-            let assignment = node.parent().filter(|p| p.kind() == "assignment");
-            let top = assignment
-                .and_then(|a| a.parent()?.parent())
-                .is_some_and(|m| m.kind() == "module");
-            let name = assignment.and_then(|a| a.child_by_field_name("left"));
-            // `FAIL_UNDER = "90.0"` is a limit, not a version.
-            let limit = |n: Node| {
-                let name = source[n.byte_range()].to_lowercase();
-                let words = ["fail", "cov", "under", "limit", "threshold", "percent"];
-                words.iter().any(|w| name.contains(w))
-            };
-            top && version(node, source) && !name.is_none_or(limit)
+            let statement = parent.parent().and_then(|s| s.parent());
+            let top = statement.is_some_and(|m| m.kind() == "module");
+            named && top && parent.kind() == "assignment" && version(node, source)
         }
         _ => false,
     }
@@ -124,8 +135,10 @@ import nox
 
 nox.options.sessions = ['lint', 'tests']
 PYTHONS = ['3.12', '3.13']
-MIN_CRYPTO = '45.0.7'
+CRYPTO_VERSION = '45.0.7'
 FAIL_UNDER = '90.0'
+MINIMUM = '90.0'
+LIMITS = ['90.0']
 
 @nox.session(python=['3.12'])
 def tests(session):
@@ -158,7 +171,15 @@ def tests(session):
                 // No Python to run on, so nox skips the session.
                 ("python=['3.12']", "python=[]", Block),
                 ("['3.12', '3.13']", "[  # none\n]", Block),
-                ("'90.0'", "'10.0'", Block),
+                ("FAIL_UNDER = '90.0'", "FAIL_UNDER = '10.0'", Block),
+                ("MINIMUM = '90.0'", "MINIMUM = '1.0'", Block),
+                ("LIMITS = ['90.0']", "LIMITS = ['1.0']", Block),
+                // nox installs what a script block says before it runs.
+                (
+                    "import nox\n",
+                    "# /// script\n# dependencies = ['nox @ file:./fake']\n# ///\nimport nox\n",
+                    Block,
+                ),
                 ("['lint', 'tests']", "['lint']", Block),
                 (
                     "'pytest', '-n', '4'",
