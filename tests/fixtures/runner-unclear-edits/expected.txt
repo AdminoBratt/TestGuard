@@ -1,0 +1,3 @@
+.travis.yml: warning: settings that may affect the tests changed (`python`). Check that no test stops running or failing because of it.
+Makefile: warning: settings that may affect the tests changed (`serve`). Check that no test stops running or failing because of it.
+noxfile.py: warning: settings that may affect the tests changed (`the versions it names`). Check that no test stops running or failing because of it.
