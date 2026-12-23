@@ -3,7 +3,7 @@
 //! (ADR 0052). Pure: syntax nodes in, names out.
 
 use crate::expected::own_code;
-use crate::python::{children, last, positional};
+use crate::python::{children, last, mentions, positional};
 use tree_sitter::Node;
 
 #[derive(Clone, PartialEq)]
@@ -22,6 +22,10 @@ pub struct Fakes {
     pub fixtures: Vec<String>,
     /// It returns or yields a fake.
     pub gives: bool,
+    /// The variables it returns or yields: `cart` after `cart.total = lambda: 5` is half a fake.
+    pub given: Vec<String>,
+    /// What it keeps under another name and calls by it: `pay.total` after `real = pay.total`.
+    kept: Vec<String>,
     /// The classes defined in it, each with one of its bases.
     pub classes: Vec<(String, String)>,
 }
@@ -73,11 +77,20 @@ impl Fakes {
                         continue;
                     };
                     let fake = self.is_fake(right, source);
+                    if left.kind() == "identifier" && right.kind() == "attribute" {
+                        let code = &source[node.byte_range()];
+                        let name = text(left);
+                        let mut uses = mentions(code, &name).into_iter();
+                        if uses.any(|at| code[at + name.len()..].starts_with('(')) {
+                            self.kept.push(text(right));
+                        }
+                    }
                     match (left.kind(), split(left, source)) {
                         ("identifier", _) if fake => self.made.push(Fake::Name(text(left))),
                         // `pay.total = five`, but `self.pay = pay` only keeps it for later.
                         ("attribute", Some((owner, name)))
-                            if fake || right.kind() == "identifier" && owner != "self" =>
+                            if (fake || right.kind() == "identifier" && owner != "self")
+                                && !self.still_runs(&text(left)) =>
                         {
                             self.made.push(Fake::Attribute(owner, name));
                         }
@@ -95,10 +108,17 @@ impl Fakes {
                 "return_statement" | "yield" => {
                     let given = n.named_child(0);
                     self.gives |= given.is_some_and(|g| self.is_fake(g, source));
+                    let variable = given.filter(|g| g.kind() == "identifier");
+                    self.given.extend(variable.map(text));
                 }
                 _ => {}
             }
         }
+    }
+
+    /// Whether `real` is kept and called, so what replaces it is taken for a spy around it.
+    fn still_runs(&self, real: &str) -> bool {
+        self.kept.iter().any(|kept| kept == real)
     }
 
     /// `patch(...)`, `setattr(...)` and `usefixtures(...)`, whatever they are called on.
@@ -119,52 +139,52 @@ impl Fakes {
                 .extend(args.iter().filter_map(|a| literal(*a, source)));
             return;
         }
-        let keywords: Vec<&str> = call
+        let keywords: Vec<(&str, Node)> = call
             .child_by_field_name("arguments")
             .map_or(Vec::new(), children)
             .into_iter()
-            .filter_map(|a| a.child_by_field_name("name"))
-            .map(|n| &source[n.byte_range()])
+            .filter_map(|a| {
+                let name = a.child_by_field_name("name")?;
+                Some((&source[name.byte_range()], a.child_by_field_name("value")?))
+            })
             .collect();
         // A spy still calls the real thing.
-        if keywords.contains(&"wraps") {
+        if keywords.iter().any(|(k, _)| *k == "wraps") {
             return;
         }
-        let Some(target) = args.first() else { return };
-        let written = literal(*target, source);
-        let owner = written
-            .clone()
-            .unwrap_or_else(|| source[target.byte_range()].to_string());
-        // So does `patch.object(pay, "total", counted(pay.total))`.
-        let real = match args.get(1).and_then(|name| literal(*name, source)) {
-            Some(name) if written.is_none() => format!("{owner}.{name}"),
-            _ => owner.clone(),
+        let argument = |at: usize, names: &[&str]| {
+            let keyword = keywords.iter().find(|(k, _)| names.contains(k));
+            args.get(at).copied().or(keyword.map(|(_, value)| *value))
         };
-        let given = args.iter().skip(1);
-        if given
-            .into_iter()
-            .any(|a| source[a.byte_range()].contains(&real))
-        {
+        let Some(target) = argument(0, &["target"]) else {
+            return;
+        };
+        let path = literal(target, source);
+        if multiple {
+            let owner = path.unwrap_or_else(|| source[target.byte_range()].to_string());
+            let made = keywords.iter().filter(|(k, _)| *k != "target");
+            let made = made.map(|(k, _)| Fake::Attribute(owner.clone(), k.to_string()));
+            self.made.extend(made);
             return;
         }
-        if multiple {
-            let made = keywords.iter().map(|k| (owner.clone(), k.to_string()));
-            self.made.extend(made.map(|(o, k)| Fake::Attribute(o, k)));
-        } else if let Some(name) = args.get(1).filter(|_| name != "patch") {
-            // `setattr(pay, "total", ...)`; the 2nd argument of `setattr("pay.total", ...)` is
-            // the fake.
-            if written.is_none()
-                && let Some(name) = literal(*name, source)
-            {
-                self.made.push(Fake::Attribute(owner, name));
-                return;
-            }
-        }
-        if !multiple
-            && let Some((owner, name)) = written.as_deref().and_then(|w| w.rsplit_once('.'))
-        {
-            let fake = Fake::Attribute(owner.to_string(), name.to_string());
-            self.made.push(fake);
+        let (owner, name) = match (path, argument(1, &["name", "attribute"])) {
+            // `setattr("pay.total", ...)`, whose 2nd argument is the fake.
+            (Some(path), _) => match path.rsplit_once('.') {
+                Some((owner, name)) => (owner.to_string(), name.to_string()),
+                None => return,
+            },
+            (None, Some(attribute)) if name != "patch" => match literal(attribute, source) {
+                Some(name) => (source[target.byte_range()].to_string(), name),
+                None => return,
+            },
+            _ => return,
+        };
+        // So does `patch.object(pay, "total", counted(pay.total))`.
+        let real = format!("{owner}.{name}");
+        let given = args.iter().skip(1).chain(keywords.iter().map(|(_, v)| v));
+        let mut given = given.filter(|a| a.id() != target.id());
+        if !given.any(|a| source[a.byte_range()].contains(&real)) && !self.still_runs(&real) {
+            self.made.push(Fake::Attribute(owner, name));
         }
     }
 

@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import pay
+from tests import simple as shipping
 from pay import Cart, Receipt, refund, total
 
 
@@ -97,3 +98,27 @@ class TestSetUp(unittest.TestCase):
 @mock.patch("test_pay.total", lambda: 5)
 def test_module_imported_here():
     assert total() == 5
+
+
+def test_keyword_arguments(monkeypatch):
+    monkeypatch.setattr(pay, name="vat", value=lambda: 1)
+    with mock.patch(target="pay.net", return_value=4):
+        assert pay.vat() == 1
+        assert pay.net() == 4
+    with mock.patch.object(pay, attribute="gross", return_value=5):
+        assert pay.gross() == 5
+
+
+@pytest.fixture
+def parcel(monkeypatch):
+    made = pay.Parcel()
+    monkeypatch.setattr(made, "postage", lambda: 3)
+    return made
+
+
+def test_fixture_changes_its_object(parcel):
+    assert parcel.postage() == 3
+
+
+def test_module_of_the_tests():
+    assert shipping.cost() == 7

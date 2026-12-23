@@ -953,6 +953,14 @@ impl<'a> Helpers<'a> {
                     && let Some(fixture) = code.functions.get(&found.1)
                     && seen.insert(found.clone())
                 {
+                    // `cart.total` of the fixture's own variable is that of the fixture's name.
+                    for fake in &fixture.fakes.made {
+                        if let fakes::Fake::Attribute(owner, attribute) = fake
+                            && fixture.fakes.given.contains(owner)
+                        {
+                            made.push((name, attribute));
+                        }
+                    }
                     if fixture.fakes.gives {
                         out.insert(format!("{name}."), name.to_string());
                     }
@@ -977,6 +985,15 @@ impl<'a> Helpers<'a> {
             names.insert(format!("{head}."));
             if real.is_some() {
                 names.insert(format!("import {head}"));
+            }
+            // `from tests import simple as pay`
+            if callee.contains('.')
+                && let Some(module) = self.imported_as(file, head)
+                && python_module_paths(file, &module)
+                    .iter()
+                    .any(|p| python::test_code(p) && self.modules.get(p.as_str()).is_some())
+            {
+                out.insert(format!("import {head}"), head.to_string());
             }
             for (owner, name) in &made {
                 if self.leads_to(file, callee, real.as_deref(), owner, name) {

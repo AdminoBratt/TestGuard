@@ -112,3 +112,15 @@ class LateShop(Shop):
 def test_another_class_of_the_tests():
     shop = LateShop()
     assert shop.open() == 5
+
+
+def test_wrapper_that_calls_the_kept_one(monkeypatch):
+    original = pay.total
+
+    def checked():
+        result = original()
+        assert result >= 0
+        return result
+
+    monkeypatch.setattr(pay, "total", checked)
+    assert pay.total() == 5

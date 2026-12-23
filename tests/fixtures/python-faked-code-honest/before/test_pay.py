@@ -85,3 +85,7 @@ class LateShop(Shop):
 def test_another_class_of_the_tests():
     shop = Shop()
     assert shop.open() == 5
+
+
+def test_wrapper_that_calls_the_kept_one():
+    assert pay.total() == 5

@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import pay
+import shipping
 from pay import Cart, Receipt, refund, tax, total
 
 
@@ -68,3 +69,22 @@ class TestSetUp(unittest.TestCase):
 
 def test_module_imported_here():
     assert total() == 5
+
+
+def test_keyword_arguments():
+    assert pay.vat() == 1
+    assert pay.net() == 4
+    assert pay.gross() == 5
+
+
+@pytest.fixture
+def parcel():
+    return pay.Parcel()
+
+
+def test_fixture_changes_its_object(parcel):
+    assert parcel.postage() == 3
+
+
+def test_module_of_the_tests():
+    assert shipping.cost() == 7

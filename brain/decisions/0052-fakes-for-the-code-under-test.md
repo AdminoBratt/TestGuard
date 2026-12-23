@@ -27,10 +27,12 @@ Warn when a Python test **called something for real before, and a new fake stand
 - **What is a fake**: a target of `patch(...)`, `patch.object`, `patch.multiple` or `setattr(...)`; an
   attribute or name set to a lambda or something called mock, fake or stub; a function or class of
   the tests in the place of an imported one, or one that extends it (`FakeCart(Cart)`); a fixture that
-  returns a fake.
+  returns a fake, or changes a method on the object it returns; a module of the tests imported under
+  the real one's name.
 - **Where it can be made**: the test, its decorators, class, `setUp`, fixtures (autouse ones and those
   in `conftest.py` too), the module, and the helpers the test calls.
-- **What isn't**: a spy that still calls the real thing (`wraps=pay.total`), the standard library
+- **What isn't**: a spy that still calls the real thing (`wraps=pay.total`, or a wrapper that calls the real one
+  kept in a variable), the standard library
   (`time.sleep`), and anything the test didn't call itself (`requests.get` inside `pay`).
 - **The same name elsewhere isn't a match**: the owner must fit too. A patch of `pay.requests.get`
   says nothing about `client.get()`, nor `Session.save` about `cart.save()` if no `Session` is named.

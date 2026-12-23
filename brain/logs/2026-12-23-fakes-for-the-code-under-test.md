@@ -45,6 +45,13 @@ The cheats were known too.
 big repos (up to 20%) because it parsed files only fixtures lead to; it no longer follows those. The sample leaves
 out commits that take over 3 s.
 
+**The review of PR 124** wrote 59 more cheats, 34 of them silent, and found one false warning in 1,456 honest-looking
+commits from 30 other projects (cloud-init `d5fa64d110`, a wrapper that calls the real function kept in a
+variable). Fixed: that false warning, patches written with keyword arguments, a fixture that changes a method
+on the object it returns, and a real module swapped for one of the tests. Now 27 of the 59 are silent, all on
+[[blind-spots]]. The rerun with these fixes gives the same verdict on all
+2,313 commits and the same cheat counts, and a check is 3% slower than on `main` (median, commit by commit).
+
 ## Decisions (and why)
 
 - **It asks what the old test called.** That is what tells a fake for the code under test from an
@@ -55,7 +62,7 @@ out commits that take over 3 s.
 
 ## Open questions / next steps
 
-- A separate review thread attacks this fix and merges it.
+- The review thread rechecks the fixes and merges.
 - Then round 1 is scored in [[loop-stats]], with fresh cheat variants. Fresh honest commits from projects
   this rule hasn't seen would give a fairer ping rate.
 - Evidence and scripts: `testguard/mining/faked-code-2026-12-23/` in the project files.
