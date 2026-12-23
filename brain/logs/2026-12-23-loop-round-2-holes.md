@@ -87,7 +87,7 @@ take round 2 from 72 blocks to 49 (3.7% to 2.5%):
 
 | Edit | Commits freed | What a cheat gains |
 | --- | --- | --- |
-| Only new lines, none with a word like `ignore`, `skip` or `-k` | 8 | A new step can overwrite a test, so only lines testguard knows may pass |
+| Only new lines, none with a word from the list below | 8 | A new step can overwrite a test, so only lines testguard knows may pass |
 | A new workflow file | 7 | Little: a new job in an old file only warns already |
 | A workflow with no test command before or after | 6 | Little: it never ran the tests |
 | Only version numbers differ | 5 | Dropping the Python version that fails; that mostly warns already |
@@ -95,6 +95,17 @@ take round 2 from 72 blocks to 49 (3.7% to 2.5%):
 | `filterwarnings` that only gains lines | 4 | **An `ignore` can hide a real failure where warnings are errors** |
 | A noxfile edit that touches no `run` line | 4 | A changed install can change a result |
 | A lint, typing or docs job | 1 | Nothing |
+
+**No cheat was run against these rules.** Only honest commits were counted, and the last column is
+my reasoning. Each rule has to be attacked before it ships.
+
+- **Word list for "only new lines"** (`free.py`), which a fix must keep or widen, or `|| true` slips
+  in: `ignore`, `deselect`, `skip`, `not`, `--exitfirst`, `||`, `; true`, `continue-on-error`,
+  `exit 0`, `rm`, `-k`, `-m`, `allow`.
+- **The hook row is 5, though `config-hooks.txt` lists 7 commits with only a "same code" hook.** The script reads
+  plain assignments at the top level only. I left out two where it missed a real change to
+  `collect_ignore`: keyring `845e73938` drops an `.append(...)`, and logfire `729bc6402` adds a
+  `collect_ignore` under an `if`, which does leave out a test file.
 
 A commit can match two rows. Everything still warns, so a human sees it. The other 111 mostly do
 change what runs (a test command, `addopts`, a matrix, a collection hook), so a human should look.
