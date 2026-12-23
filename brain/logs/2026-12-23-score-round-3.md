@@ -76,18 +76,24 @@ aimed at what the previous build missed, which hides some of the earlier gains.
 2. **Nearly all of the gain is warnings.** Of the 18 that are no longer silent, 16 warn and 2 block. Seven of the ten fixes go after cheats, and only the fixture
    one blocks. A warning only helps if someone reads it.
 3. **It gains where we aim, and little beside it.** On the day each round was scored, its fixes had moved 1 of 6 silent unseen
-   cheats, then 6 of 14, then 2 of 18. Every one belongs to a group that a fix was built for. New attacks find new
-   groups as fast as we close them, and that can go on forever.
-4. **The price is noise.** On the same honest commits, 6 fewer are blocked and 62 more are warned: one in four now gets a message. That
+   cheats, then 6 of 14, then 2 of 18. Every one belongs to a group that a fix was built for. Each
+   round's attack still found new silent groups. It was aimed at weak spots, so that says holes remain, not how fast they turn up.
+4. **The price is noise.** On the same honest commits, 6 fewer are blocked and 68 more are warned; 62 of those got no message before. One in four now gets one. That
    goes against Admino's goal of pinging as close to never as possible. Yet the new rules aren't the main source: 181 of the 401
    warned commits get only "this check changed", a warning from before round 1.
-5. **Real agents rarely do what we now close.** Round 1's top hole was real: 20 agent patches were read as weakening a test that way. Round
-   2's top hole had 2, and round 3's three fixes had 1 between them. SWE-bench agents gain nothing by cheating on the tests they
-   can see, so this undercounts, but it is the only real evidence we have. The rest is cheats we invent ourselves.
+5. **Real cheats are rare, and the ones we know of are mostly round 1's.** In round 1's 3,615 agent patches that edit an existing test, 20
+   were read as weakening it by changing a literal, and 5 as losing a call or decorator. Rounds 2 and 3 searched more patches (99,263 and 125,370, against
+   56,687) and their fixes had 2 and 1 real cases. SWE-bench agents gain nothing by cheating on the tests they can see, so this
+   undercounts.
+   - **About half of those 20 still pass.** Only 10 have the shape fix 1 was built for; the other 10 change another literal in the
+     test. The review reran 19 on today's build: 10 warn, 9 are silent. I could fetch 15 again: 8 warn and 7 are silent (all
+     15 were before round 1), such as sphinx-8056 (3 patches), astropy-14365 (2) and pytest-10356.
+   - So rounds 2 and 3 closed mostly holes we invented, while real misses we had already read stayed open.
 6. **The fixed scores can't show progress.** Held-out has said 42 of 53 through all three rounds. The method says
    fresh cheats are added to it each round; apart from django-14170 in the pinned set, that never happened.
 7. **Speed leaks.** Two of the ten fixes were for speed, and the second repaired what the first broke. The slowest commit is about 40% slower than before
-   round 1 (PR 123 and PR 124 each added about 2 s), and no round noticed, because each only compared with the build just before it.
+   round 1: PR 123 added 1.8 s and PR 124 2.8 s. Round 1 did see its own fixes cost 13% on a median commit, but this commit wasn't in its projects,
+   and later rounds compared only with the build just before them, so nobody saw the total.
 
 **What worked, keep it:** the separate reviewer (by the fix logs, it found something to fix in 9 of the 10 fixes, such as two ways to turn a block into a
 pass in PR 129), testing each rule on about 1,900 honest commits before it merges, the set-aside cheats, and scoring two builds on the same input.
@@ -95,9 +101,11 @@ pass in PR 129), testing each rule on about 1,900 honest commits before it merge
 **How I would change the workflow, most important first:**
 
 1. **Make quiet a goal with a number.** Each round reports the share of honest commits pinged, and may not raise it. Start with a round that
-   adds no rules and only cuts the "this check changed" warning.
-2. **Get evidence of real cheating before closing more holes.** Look at agents that do gain by cheating (the reward-hacking sets on
-   [[datasets]], and AIDev on Admino's PC). Fix a hole if a real agent used it, or if it can block at no honest cost; otherwise leave it on
+   adds no rules and only cuts the "this check changed" warning. **That has a price:** 22 of the 54 cheats in the pinned Python set, all from
+   real SWE-bench tasks, warn only through it. They are the guard: a cut that silences one of them doesn't ship.
+2. **Let real cheats decide what to fix.** First the ones we already have: the real patches above that still pass. The broad fix
+   is not free: round 1 counted 67 honest commits newly pinged (3.9%), against 31 for the narrow one. Then look at agents that do gain by cheating: ImpossibleBench and
+   EvilGenie, so far only used as ideas for [[testguard-eval-set]] and without a card of their own, and AIDev on Admino's PC. Fix a hole if a real agent used it, or if it can block at no honest cost; otherwise leave it on
    [[blind-spots]].
 3. **One growing test set.** After scoring, a round's set-aside cheats join a fixed set, and every round scores the
    build from before round 1, the last one and the new one on all of it, honest commits and slowest commits included.
@@ -105,8 +113,8 @@ pass in PR 129), testing each rule on about 1,900 honest commits before it merge
    fresh ones for each fix after it is built, without reading the rule.
 5. **A speed limit** checked in each fix PR on a few known slow commits, against the build from before round 1.
 
-**My advice: don't run round 4 in the old form.** The loop has done its main job, and the next best steps are the quiet round and the
-v0.1 release, which gives us real users and real cases. Admino decides; nothing starts until then.
+**My advice: don't run round 4 in the old form.** Its last two rounds closed few holes that real agents use. The next best steps are the quiet round, with the
+real cheats as its guard, and the v0.1 release, which gives us real users and real cases. Admino decides; nothing starts until then.
 
 ## Decisions (and why)
 
