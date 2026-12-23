@@ -30,6 +30,8 @@ pub struct Test {
     pub helper_code: Vec<(String, String, Arc<str>)>,
     /// The text of a Python test, without its decorators; empty for Go.
     pub code: Arc<str>,
+    /// The last part of the name in each call a Python test makes itself; empty for Go.
+    pub calls_itself: HashSet<String>,
     /// The calls in it and in those functions whose crash fails a Python test; empty for Go.
     pub calls: Vec<String>,
     /// The names in the calls it and those functions make (`Helpers::fakes`); empty for Go.
@@ -505,28 +507,27 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 
 /// An edited test that calls another helper in the place of one, with other code, can be loosened
 /// that way too: `close(total(), 5)` to `near(total(), 5)` (ADR 0053). A warning, once per swap.
-pub fn swapped_helpers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+pub fn swapped_helpers<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
     let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    // Many tests share a helper, so each text is read once.
+    let mut gives: HashMap<&str, bool> = HashMap::new();
+    let mut same: HashMap<[(&str, &str); 2], bool> = HashMap::new();
     for (old, new) in survivors {
         // Unedited, or already another finding.
         if old.code == new.code || new.assertions < old.assertions || gained_skips(old, new) {
             continue;
         }
-        let calls = |test: &Test, name: &str| {
-            let mut places = mentions(&test.code, name).into_iter();
-            places.any(|at| test.code[at + name.len()..].starts_with('('))
-        };
-        // The helpers `a` calls itself and `b` doesn't, each with its code under a neutral name.
-        let only = |a: &Test, b: &Test| -> Vec<(String, String)> {
-            let helpers = a.helper_code.iter();
+        // The helpers `a` calls itself and `b` doesn't, each with its code.
+        let mut only = |a: &'a Test, b: &Test| -> Vec<(&'a str, &'a str)> {
+            let helpers = a
+                .helper_code
+                .iter()
+                .map(|(name, _, text)| (&**name, &**text));
             helpers
-                .filter(|(name, _, text)| calls(a, name) && !calls(b, name) && gives_value(text))
-                .map(|(name, _, text)| {
-                    let mut text = text.to_string();
-                    for at in mentions(&text, name).into_iter().rev() {
-                        text.replace_range(at..at + name.len(), "_");
-                    }
-                    (name.clone(), text)
+                .filter(|(name, text)| {
+                    a.calls_itself.contains(*name)
+                        && !b.calls_itself.contains(*name)
+                        && *gives.entry(text).or_insert_with(|| gives_value(text))
                 })
                 .collect()
         };
@@ -547,11 +548,15 @@ pub fn swapped_helpers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             more.retain(|(name, _)| !checks(name));
         }
         // The same code under another name was only renamed.
+        let mut renamed = |a, b| {
+            let same = same.entry([a, b]);
+            *same.or_insert_with(|| same_code(&unnamed(a), &unnamed(b)))
+        };
         let all = gone.clone();
-        gone.retain(|(_, a)| !more.iter().any(|(_, b)| same_code(a, b)));
-        more.retain(|(_, b)| !all.iter().any(|(_, a)| same_code(a, b)));
+        gone.retain(|a| !more.iter().any(|b| renamed(*a, *b)));
+        more.retain(|b| !all.iter().any(|a| renamed(*a, *b)));
         if let (Some((was, _)), Some((now, _))) = (gone.first(), more.first()) {
-            let swap = (&new.path, was.clone(), now.clone());
+            let swap = (&new.path, *was, *now);
             found.entry(swap).or_default().push(&old.name);
         }
     }
@@ -571,6 +576,15 @@ pub fn swapped_helpers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             ),
         })
         .collect()
+}
+
+/// A helper's code with a neutral name in the place of its own.
+fn unnamed((name, text): (&str, &str)) -> String {
+    let mut out = text.to_string();
+    for at in mentions(text, name).into_iter().rev() {
+        out.replace_range(at..at + name.len(), "_");
+    }
+    out
 }
 
 /// The values in `a` that `b` doesn't have, counting repeats.

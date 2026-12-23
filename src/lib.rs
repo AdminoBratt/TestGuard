@@ -1546,6 +1546,10 @@ fn python_tests(
             helpers: found.helpers,
             helper_code: found.helper_code,
             code: t.func.text.clone(),
+            calls_itself: {
+                let calls = t.func.calls.iter();
+                calls.map(|c| python::last(&c.callee).to_string()).collect()
+            },
             calls: {
                 let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
                 let mut calls = t.decorators.clone();
@@ -1743,6 +1747,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 guards: 0,
                 helper_code: Vec::new(),
                 code: "".into(),
+                calls_itself: HashSet::new(),
                 direct: 0,
                 helpers: Vec::new(),
                 skips: t.skips + helper_skips.len(),

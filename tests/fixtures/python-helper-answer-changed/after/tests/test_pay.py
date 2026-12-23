@@ -97,6 +97,7 @@ def test_edited_and_unreadable():
 
 
 def test_calls_a_looser_helper():
+    # Was exactly(total(), 5).
     ok = roughly(total(), 5)
     assert ok
 

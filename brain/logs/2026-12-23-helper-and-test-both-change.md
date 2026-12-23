@@ -36,9 +36,12 @@ test helper even when the test that uses it was edited too. One added `print` us
   test calls another, looser helper and keeps the answer in a variable.
 - **The review of PR 132 asked to close that hole here**, with a trial that pinged no new honest commit among 2,503. Now
   `rules::swapped_helpers` warns: all 19 are seen, and 2 more of the reviewer's 27 cheats (20 of 27). On round 3's 1,933
-  honest commits it pings none (run before the exception below, which only makes it quieter).
+  honest commits it pings none.
 - **The pinned scores caught one honest case, django `57fdc10`**: the test's checks moved into a new helper that still
   calls the old one. A new helper like that, with checks of its own, stays quiet. No pinned score changed.
+- **The second review found the new rule slow**: it parsed a helper again for every test. On a made-up file with 1,500
+  tests that all swap a 300-line helper, 35.8 s became 1.2 s, as fast as `main`: each helper is now read once.
+  The rule also asks for the calls the test really makes, so the old name in a comment or a string no longer hides a swap.
 - **One older fixture case changed sides.** `python-helper-answer-honest` had `totals` and its only test changing
   together, expected to be silent. That is what this fix warns about, so the honest case is now a test that stops using
   its helper, and `python-helper-answer-changed` has two new cases of an edited test. No expected line was removed.
