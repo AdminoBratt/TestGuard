@@ -364,7 +364,11 @@ fn check_follows_a_changed_answer_into_unchanged_test_files() {
                 "tests/conftest.py",
                 "import pytest\n\n\n@pytest.fixture\ndef cents():\n    return lambda x: x * 100\n",
             ),
+            // Its tests don't count, but those of the others do.
+            ("testguard.toml", "ignore = [\"tests/a_ignored/\"]\n"),
+            ("tests/a_ignored/test_z.py", test),
             ("tests/test_a.py", test),
+            ("tests/test_b.py", test),
             ("tests/test_broken.py", &format!("{test}def test_x(:\n")),
         ],
     );
@@ -373,8 +377,11 @@ fn check_follows_a_changed_answer_into_unchanged_test_files() {
         let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
         let text = String::from_utf8_lossy(&out.stdout);
         assert_eq!(out.status.code(), Some(0), "{text}");
-        let want = format!("tests/test_a.py: warning: `{name}`, a helper whose result test");
+        let want = format!(
+            "{file}: warning: `{name}`, a helper whose result test `test_a.py::test_a` and 1 more use"
+        );
         assert!(text.contains(&want), "{text}");
+        assert_eq!(text.matches("a helper whose").count(), 1, "{text}");
         git(&dir, &["checkout", "-q", "."]);
     };
     check(

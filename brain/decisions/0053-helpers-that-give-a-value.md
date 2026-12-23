@@ -34,9 +34,10 @@ it **did not change itself**.
   and the commas and brackets a formatter adds are left out.
 - A helper that is replaced by something testguard can't read (an import from a library,
   `close = partial(...)`) warns too.
-- Test files the change didn't touch are read when they name a changed helper's file and the helper. If one can't
+- Test files the change didn't touch are read when they name a changed helper's file and the helper, or call
+  one from a `conftest.py`: most tests only name a fixture, whose value isn't followed. If one can't
   be read it is left out, so a warning rule can't cause a block.
-- One warning per helper, not per test. Quiet when the test lost assertions or gained a skip.
+- One warning per helper, on the helper's file, however many test files use it. Quiet when the test lost assertions or gained a skip.
 - **It never blocks.**
 
 ## Why
@@ -57,6 +58,8 @@ it **did not change itself**.
 - All 7 fresh cheats of this kind that a fix may read warn; all were silent.
 - 24 of 1,930 honest commits newly warn (1.2%). The ranking estimated 0.9%, without helpers in
   other files, helpers behind helpers, or `yield`. No commit blocks that didn't before.
+- The review ran it on 2,087 commits of 54 other projects, not labelled by hand: 29 newly warn (1.4%), none
+  newly blocks.
 - Checks are about 2% slower.
 - What still gets through is on [[blind-spots]]. Go is unchanged.
 

@@ -164,7 +164,6 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::changed_expected_values(&survivors));
     findings.extend(rules::lost_calls(&survivors));
     findings.extend(rules::faked_code(&survivors));
-    findings.extend(rules::changed_answers(&survivors));
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
@@ -174,6 +173,10 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     // The rules above saw every file, so a helper in an ignored folder still counts for the
     // tests outside it. The config itself is never ignored.
     findings.retain(|f| f.path == config::PATH || !config::is_ignored(&f.path, &ignored));
+    // These name the helper's file, so what counts is whether the tests are in an ignored folder.
+    let mut kept = survivors;
+    kept.retain(|(_, new)| !config::is_ignored(&new.path, &ignored));
+    findings.extend(rules::changed_answers(&kept));
     findings
 }
 
@@ -749,8 +752,8 @@ struct HelperChecks {
     direct: usize,
     /// The functions it calls, as called, with how many each holds.
     helpers: Vec<(String, usize)>,
-    /// The text of each, by the last part of its name.
-    helper_code: Vec<(String, Arc<str>)>,
+    /// The last part of the name of each, with its file and text.
+    helper_code: Vec<(String, String, Arc<str>)>,
 }
 
 /// The functions Python tests call for their checks, in one version of the files.
@@ -826,7 +829,8 @@ impl<'a> Helpers<'a> {
             }
             out.helpers.push((call.callee.clone(), helper.checks.len()));
             let last = python::last(&call.callee).to_string();
-            out.helper_code.push((last, helper.text.clone()));
+            out.helper_code
+                .push((last, found.0.clone(), helper.text.clone()));
             // `def assert_ok(x): pass`, with no override that checks anything either.
             let hollow = helper.noop || module.hollow().any(|h| *h == name);
             let checks_nothing = checks.is_empty() && hollow;

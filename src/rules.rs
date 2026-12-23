@@ -26,8 +26,8 @@ pub struct Test {
     pub direct: usize,
     /// The functions a Python test calls, with the assertions in each; empty for Go.
     pub helpers: Vec<(String, usize)>,
-    /// The text of each, by the last part of its name; empty for Go.
-    pub helper_code: Vec<(String, Arc<str>)>,
+    /// The last part of the name of each, with its file and text; empty for Go.
+    pub helper_code: Vec<(String, String, Arc<str>)>,
     /// The text of a Python test, without its decorators; empty for Go.
     pub code: Arc<str>,
     /// The calls in it and in those functions whose crash fails a Python test; empty for Go.
@@ -448,8 +448,8 @@ pub fn faked_code(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 }
 
 /// A helper that returns a value decides what a test's checks see, so a change in it can loosen a
-/// check whose own text stays (ADR 0053). A warning, once per helper, and only for the tests that
-/// didn't change themselves.
+/// check whose own text stays (ADR 0053). A warning, once per helper however many files use it, and
+/// only for the tests that didn't change themselves.
 pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
     // Many tests share a helper, so each text is read once.
@@ -461,27 +461,27 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             continue;
         }
         let mut is_same = |a, b| a == b || *same.entry((a, b)).or_insert_with(|| same_code(a, b));
-        let mut changed: Vec<(&String, bool)> = Vec::new();
-        for (name, was) in &old.helper_code {
-            let mut now = new.helper_code.iter().filter(|(n, _)| n == name);
-            let gone = now.clone().next().is_none();
-            if !now.any(|(_, now)| is_same(was, now))
+        let mut changed = Vec::new();
+        for (name, path, was) in &old.helper_code {
+            let mut now = new.helper_code.iter().filter(|(n, ..)| n == name);
+            let first = now.clone().next();
+            if !now.any(|(.., now)| is_same(was, now))
                 && *gives.entry(was).or_insert_with(|| gives_value(was))
                 && is_same(&old.code, &new.code)
             {
-                changed.push((name, gone));
+                let path = first.map_or(path, |(_, path, _)| path);
+                changed.push((path, name, was, first.is_none()));
             }
         }
         // `same` no longer calls `close`: only `same` changed.
-        let all_gone = changed.iter().all(|(_, gone)| *gone);
-        for (name, gone) in changed.into_iter().filter(|(_, gone)| all_gone || !gone) {
-            let tests = found.entry((&new.path, name, gone)).or_default();
-            tests.push(&old.name);
+        let all_gone = changed.iter().all(|(.., gone)| *gone);
+        for change in changed.into_iter().filter(|c| all_gone || !c.3) {
+            found.entry(change).or_default().push(&old.name);
         }
     }
     found
         .into_iter()
-        .map(|((path, name, gone), tests)| Finding {
+        .map(|((path, name, _, gone), tests)| Finding {
             warn: true,
             path: path.clone(),
             message: format!(

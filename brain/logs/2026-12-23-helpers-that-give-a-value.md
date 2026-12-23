@@ -42,6 +42,17 @@ changed and the tests that rely on it stay the same. No new block, and cheap.
   `python-imported-helper-honest` each change what a helper returns (`{"balance": 10}` to `20`) under an
   unchanged test. That is what this rule warns about, so each has one more warning line. Nothing was removed.
 
+**The review of PR 127** wrote 34 more cheats (8 silent, on [[blind-spots]]) and found three problems, all fixed:
+
+- A deeply nested helper took 6 to 25 seconds, since tree-sitter finds a node's parent by walking down from the
+  root. The kinds of the parents are now kept along the way: about 0.2 s.
+- An edit to a `conftest.py` fixture read every test file that names it (0.55 s to 6.2 s in openai-python). Only files
+  that call it are read now: 0.8 s.
+- One helper gave a warning per test file. It is now one warning, on the helper's own file, so the hook after an
+  edit shows it too.
+
+The rerun with these fixes gives the same verdict on all 2,364 commits and the same cheat counts.
+
 ## Decisions (and why)
 
 - **1.2% is accepted**: the ways left to get lower all open an easy way around the rule, or lose the sphinx cases.

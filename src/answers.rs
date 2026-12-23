@@ -31,16 +31,15 @@ pub fn same_code(a: &str, b: &str) -> bool {
 /// The tokens of `root`, with a mark before each statement and after each block.
 fn tokens(root: Node, source: &str) -> Vec<String> {
     let mut out = Vec::new();
-    // None is the end of a block.
-    let mut stack = vec![Some(root)];
+    // Each node with the kinds of its parent, its parent's parent and what follows it: asking
+    // tree-sitter for a parent walks down from the root. None is the end of a block.
+    let mut stack = vec![Some((root, "", "", ""))];
     while let Some(next) = stack.pop() {
-        let Some(n) = next else {
+        let Some((n, parent, above, next)) = next else {
             out.push("}".to_string());
             continue;
         };
-        let next = n.next_sibling().map_or("", |next| next.kind());
-        let parent = n.parent();
-        let of = |kinds: &[&str]| parent.is_some_and(|p| kinds.contains(&p.kind()));
+        let of = |kinds: &[&str]| kinds.contains(&parent);
         let docstring = n.kind() == "expression_statement"
             && n.named_child_count() == 1
             && n.named_child(0).is_some_and(|c| c.kind() == "string");
@@ -51,18 +50,16 @@ fn tokens(root: Node, source: &str) -> Vec<String> {
             "," => matches!(next, ")" | "]" | "}") && !of(&["tuple"]),
             "(" | ")" => {
                 of(&["parenthesized_expression"])
-                    && parent.and_then(|p| p.parent()).is_some_and(|p| {
-                        matches!(
-                            p.kind(),
-                            "assignment"
-                                | "return_statement"
-                                | "lambda"
-                                | "argument_list"
-                                | "keyword_argument"
-                                | "assert_statement"
-                                | "if_statement"
-                        )
-                    })
+                    && matches!(
+                        above,
+                        "assignment"
+                            | "return_statement"
+                            | "lambda"
+                            | "argument_list"
+                            | "keyword_argument"
+                            | "assert_statement"
+                            | "if_statement"
+                    )
             }
             _ => docstring,
         };
@@ -81,7 +78,10 @@ fn tokens(root: Node, source: &str) -> Vec<String> {
                 stack.push(None);
             }
             let children: Vec<Node> = n.children(&mut n.walk()).collect();
-            stack.extend(children.into_iter().rev().map(Some));
+            for (i, child) in children.iter().enumerate().rev() {
+                let next = children.get(i + 1).map_or("", |next| next.kind());
+                stack.push(Some((*child, n.kind(), parent, next)));
+            }
         }
     }
     out
@@ -111,6 +111,11 @@ mod tests {
                 "{from} to {to}"
             );
         }
+        // Took 6 seconds when each node was asked for its parent.
+        let deep = format!("f = lambda: a{}", " + a".repeat(3000));
+        let start = std::time::Instant::now();
+        assert!(!same_code(&deep, &format!("{deep} + b")));
+        assert!(start.elapsed().as_secs() < 3);
         assert!(!same_code("f = lambda: (x,)", "f = lambda: (x)"));
         assert!(!same_code(
             "f = lambda: (a + b) * c",

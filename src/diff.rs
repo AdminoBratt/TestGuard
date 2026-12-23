@@ -750,11 +750,16 @@ pub fn changed_files(
         let word = module_word(&file.path);
         let users = naming(root, &tracked, &answers).into_iter();
         warned_tests.extend(users.filter(|path| {
-            // What is in a conftest.py needs no import.
-            if let Some(folder) = file.path.strip_suffix("conftest.py") {
-                return path.starts_with(folder);
-            }
             let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            // What is in a conftest.py needs no import, and most tests only name a fixture, whose
+            // value isn't followed.
+            if let Some(folder) = file.path.strip_suffix("conftest.py") {
+                let called = |name: &String| {
+                    let mut places = python::mentions(&text, name).into_iter();
+                    places.any(|at| text[at + name.len()..].trim_start().starts_with('('))
+                };
+                return path.starts_with(folder) && answers.iter().any(called);
+            }
             !word.is_empty() && !python::mentions(&text, word).is_empty()
         }));
     }
