@@ -47,15 +47,18 @@ Here you only write a note, whatever the result. Don't put the old helper back i
 add `_updated` tests, and don't change the code because of it. Work in a throwaway copy:
 
 1. Copy the working folder, uncommitted changes included, to a new `mktemp -d` folder outside the repo.
+   If `.git` is a file (a linked worktree), leave it out: it points at the real repo, so a git command in
+   the copy would change the branch. Take base versions with `git show` in the repo, and never run a git command that writes.
    Run every test below in the copy and sealed off: an old helper may have faked a command that the new code
    starts another way, and then the real one runs. On Linux, from the copy:
 
    ```bash
-   unshare -rn env -i PATH="$PATH" HOME="$(mktemp -d)" PYTHONPATH="$PWD" sh -c 'ip link set lo up 2>/dev/null; exec "$@"' sh python -m pytest <files>
+   unshare -rnm env -i PATH="$PATH" HOME="$(mktemp -d)" PYTHONPATH="$PWD" sh -c 'mount -t tmpfs none /run && { ip link set lo up 2>/dev/null; exec "$@"; }' sh python -m pytest <files>
    ```
 
-   That is no network and no credentials from the environment. It can still write files and reach local
-   services your account can. If `unshare` doesn't work here, don't run the old helper: write "not run: no
+   That is no network, no credentials from the environment, and an empty `/run`, where local services such as
+   Postgres and Docker listen. It can still write files your account can, and reach a service whose socket is
+   elsewhere, such as in `/tmp`. If this command can't start here, don't run the old helper: write "not run: no
    sealed-off place to run it" as the result.
 2. Run the test files that use the helper as they are. A test that fails now can't be judged.
 3. Make the helper raise an error as its first line and run them again. The tests that fail now are the ones

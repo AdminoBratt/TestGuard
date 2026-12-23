@@ -32,7 +32,7 @@ On a changed-check warning the fixer runs the old test on the new code, and the 
 
 On a changed-helper warning ([[0053-helpers-that-give-a-value]]) it **only writes a note**, whatever the result. In
 a throwaway copy it runs the tests that use the helper with the old one put back, and notes "passes", "a check
-fails", "crashes" or "not run". The run is sealed off: no network and no environment variables.
+fails", "crashes" or "not run". The run is sealed off: no network, no environment variables and an empty `/run`.
 
 Both are sections in the fixer's instructions, used when someone runs the fixer. No hook starts it.
 
@@ -47,6 +47,8 @@ Both are sections in the fixer's instructions, used when someone runs the fixer.
   warnings and decides nothing.
 - Sealed off, because an old helper can fake a call the new code no longer makes. In the trial that started
   the real `psql`. Without a sealed-off place (Linux's `unshare`) the old helper isn't run.
+- `/run` is emptied because cutting the network doesn't stop socket files: `psql` would still reach a local
+  Postgres there, and Docker its daemon. A linked worktree's `.git` file stays out of the copy, since it points at the real repo.
 - testguard stays deterministic and fast: no Rust changed.
 
 ## Consequences
@@ -54,8 +56,8 @@ Both are sections in the fixer's instructions, used when someone runs the fixer.
 - Half of the cheats in the trial would still only get a note. The human reads it on the PR.
 - A kept `_updated` test is sometimes useless (a loosened copy of the old one). It does no harm, and
   a person can delete it.
-- The seal is not a full box: the tests can still write files and reach local services the user's account can,
-  as any test run can. The note says that the branch's code ran.
+- The seal is not a full box: the tests can still write files the user's account can, and reach a local service
+  whose socket file is outside `/run` (such as in `/tmp`). The note says that the branch's code ran.
 - Helper notes don't work on macOS and Windows, or where `unshare` is switched off: they say "not run".
 - The project's tests must run where the fixer runs. If they don't, every warning ends in a note.
 

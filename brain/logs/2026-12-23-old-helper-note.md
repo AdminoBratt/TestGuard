@@ -37,12 +37,16 @@ helper, the fixer runs the tests with the old helper and writes a note. No CI jo
 - **Break the helper on purpose first.** The tests that then fail are the ones that use it, and it proves the run loads
   the copy's helper and not an installed one. The trial did the same.
 - **Sealed off with `unshare`**, which most Linux systems have. If it doesn't work, the old helper isn't run.
+- **Two holes found in review and closed:** in a linked worktree the copy's `.git` file pointed at the real repo, and
+  local services were reachable through socket files in `/run`.
 - **The note goes in the fixer's report**, under "For the pull request", like its other notes. The fixer doesn't post
   to GitHub itself.
 
 ## Open questions / next steps
 
-- Seen on the demo only, not on a real project's warning, and not where `unshare` is missing.
+- The review also ran it on two real commits from the trial: oauthlib `2bf499c5a` (a check fails) and babel `263665bd7`
+  (crashes). Both notes matched the trial and both branches were left untouched. Not seen where `unshare` is missing.
+- Without the `ip` command the sealed run has no localhost, so tests that start a local server end as "not run".
 - The main session shortens the fixer's report for the human. It kept each result, but not always the exact sentence
   that a failure is no proof.
 - Nothing left to build here. The loop's next work is on [[roadmap]].

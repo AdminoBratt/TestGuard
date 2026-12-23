@@ -182,7 +182,8 @@ When it warns about a changed test helper, the fixer only writes a note. It runs
 helper with the old one put back, and says whether they pass, fail on a check, or crash. That shows
 which warning to read first and proves nothing: in a trial 16 of 43 honest changes failed too. This
 runs the branch's code, in a throwaway copy with no network and none of your environment variables, so it needs Linux's
-`unshare`; without it the note says "not run". Files and local services your account can reach aren't sealed off.
+`unshare`; without it the note says "not run". Files your account can write aren't sealed off,
+and neither are local services that listen on a socket file outside `/run`.
 
 Copy it into your repo:
 
