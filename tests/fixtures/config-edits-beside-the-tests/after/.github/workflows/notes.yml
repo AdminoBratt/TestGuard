@@ -1,0 +1,6 @@
+on: workflow_dispatch
+jobs:
+  notes:
+    if: github.actor == 'a' || inputs.force
+    steps:
+      - run: gh release edit "$TAG" || true

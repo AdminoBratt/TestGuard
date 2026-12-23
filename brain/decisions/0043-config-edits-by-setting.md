@@ -12,7 +12,7 @@ status: seed
 # ADR 0043: config edits are judged setting by setting
 
 Extended by [[0046-read-makefile-nox-travis]], which reads Makefiles, `noxfile.py` and `.travis.yml`
-too.
+too, and by [[0054-config-edits-that-cannot-hide-a-test]], which moves more edits from block to warn.
 
 Status: accepted (Admino, 2026-12-22: safe edits pass, unclear ones warn, only edits that can
 switch tests off block). Narrows [[0013-protected-file-rule]] and [[0026-python-protected-parts]].

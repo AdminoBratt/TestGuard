@@ -1,0 +1,1 @@
+conftest.py: warning: only comments, type hints or skip reasons of pytest hooks (`pytest_runtest_setup`) changed. Check that no test stops running or failing because of it.

@@ -10,20 +10,15 @@ use tree_sitter::Node;
 
 pub fn edits(before: &str, after: &str) -> Result<Edits, String> {
     let read = |source: &str, mask: bool| -> Result<Vec<String>, String> {
-        // Python reads the file in the encoding its first two lines name, and in some of them a
-        // comment can hold code.
-        let mut top = source.lines().take(2).map(str::to_lowercase);
-        if top.any(|l| l.contains("coding") && !l.contains("utf-8")) {
-            return Err("it isn't in UTF-8".to_string());
-        }
         // A script block (`# /// script`) is a comment that says what nox installs and runs with.
         if source.lines().any(|l| l.starts_with("# ///")) {
             return Err("it has a `# ///` block".to_string());
         }
-        let tree = python::parse(plain(source)?)?;
-        let mut out = Vec::new();
-        tokens(tree.root_node(), source, mask, &mut out);
-        Ok(out)
+        let swap = |node: Node| match mask {
+            true => masked(node, source),
+            false => None,
+        };
+        python::tokens(plain(source)?, &swap)
     };
     let level = if read(before, false)? == read(after, false)? {
         Pass
@@ -35,33 +30,44 @@ pub fn edits(before: &str, after: &str) -> Result<Edits, String> {
     Ok(vec![(level, "the versions it names".to_string())])
 }
 
-/// The code's tokens, without comments. With `mask`, every version list and version setting is
-/// the same token, whatever it holds.
-fn tokens(node: Node, source: &str, mask: bool, out: &mut Vec<String>) {
-    let text = &source[node.byte_range()];
-    match node.kind() {
-        "comment" => {}
-        _ if mask && needs_version(node, source) => {}
-        _ if mask && versions(node, source) => out.push("<versions>".to_string()),
-        "string" => out.push(text.to_string()),
-        // Where a block starts and ends is only in the indent, which isn't a token.
-        kind => {
-            let block = kind == "block";
-            if block {
-                out.push("<block>".to_string());
-            }
-            if node.child_count() == 0 {
-                out.push(text.to_string());
-            }
-            let mut cursor = node.walk();
-            for child in node.children(&mut cursor) {
-                tokens(child, source, mask, out);
-            }
-            if block || kind.ends_with("_statement") {
-                out.push("<end>".to_string());
-            }
-        }
+/// What stands in for a node whose value may change: a version list or setting, or the packages
+/// a session installs.
+fn masked(node: Node, source: &str) -> Option<Vec<String>> {
+    if needs_version(node, source) {
+        return Some(Vec::new());
     }
+    if versions(node, source) {
+        return Some(vec!["<versions>".to_string()]);
+    }
+    let text = |n: Node| source[n.byte_range()].to_string();
+    let call = match node.kind() {
+        // With nothing but packages in it, the whole line may come or go.
+        "expression_statement" => node.named_child(0)?,
+        "argument_list" => node.parent()?,
+        _ => return None,
+    };
+    if call.kind() != "call" || text(call.child_by_field_name("function")?) != "session.install" {
+        return None;
+    }
+    let args = call.child_by_field_name("arguments")?;
+    let mut cursor = args.walk();
+    let rest: Vec<String> = args
+        .named_children(&mut cursor)
+        .filter(|a| a.kind() != "comment" && !package(&text(*a)))
+        .map(text)
+        .collect();
+    (node.kind() == "argument_list" || rest.is_empty()).then_some(rest)
+}
+
+/// A string that names a package to install (`"mypy<1"`), or the project itself (`".[test]"`):
+/// not an option (`"--target"`), another folder or a URL.
+fn package(arg: &str) -> bool {
+    let name = arg.trim_matches(arg.chars().next().unwrap_or_default());
+    arg.starts_with(['"', '\''])
+        && !name.contains(['/', '\\', '{', '"', '\''])
+        && (name == "."
+            || name.starts_with(".[")
+            || name.starts_with(|c: char| c.is_ascii_alphanumeric()))
 }
 
 /// `nox.needs_version = "..."`: with a nox outside it, nox refuses to run.
@@ -168,6 +174,24 @@ def tests(session):
                     "import nox\nnox.needs_version = '>=2025.1'\n",
                     Warn,
                 ),
+                (
+                    "session.install('.')",
+                    "session.install('.[test]', 'mypy<1')",
+                    Warn,
+                ),
+                (
+                    "    session.install('.')\n",
+                    "    session.install('.')\n    session.install('pip<23')\n",
+                    Warn,
+                ),
+                ("'.')", "'--target', 'tests', 'x')", Block),
+                ("'.')", "'./pytest')", Block),
+                ("'.')", "'x @ https://a.b/x.whl')", Block),
+                ("'.')", "'\\x2dtarget')", Block),
+                ("'.')", "f'{session.skip()}')", Block),
+                ("'.')", "'.', success_codes=[0, 1])", Block),
+                ("'.')", "'.') or session.skip()", Block),
+                ("'.')", "*session.posargs)", Block),
                 // No Python to run on, so nox skips the session.
                 ("python=['3.12']", "python=[]", Block),
                 ("['3.12', '3.13']", "[  # none\n]", Block),
