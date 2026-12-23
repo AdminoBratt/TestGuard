@@ -50,6 +50,9 @@ a test that fails on that version:
   fixture of an outer `conftest.py` that uses one an inner `conftest.py` overrides.
 - `import *` and a named import that change places, which changes which of the two wins.
 
+The recheck found a third, smaller one, closed the same way: a name with a middle dot or a combining accent (`M·id`) was never found as a
+word, so now everything is compared when such a name differs.
+
 The commits and made-up edits above had not shown them, since real edits rarely have these shapes. So `fuzz.py` now builds random small
 repos out of them (class hierarchies, chains of re-exports, nested conftests). It finds about 1 miss in 840 repos on the first version
 and **0 in 4,320** on the fixed one. The tables above are from the fixed version.

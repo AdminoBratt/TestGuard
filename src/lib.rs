@@ -869,6 +869,11 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
             break;
         }
     }
+    // A name `names_one` cuts in two: Python allows a middle dot or a combining accent in one.
+    let cut = |c: char| !c.is_ascii() && !c.is_alphanumeric();
+    if names.iter().any(|name| name.contains(cut)) {
+        return None;
+    }
     // pytest and unittest run these for a test that doesn't name them.
     (!implicit.iter().any(|name| names.contains(*name))).then_some(names)
 }
@@ -1898,7 +1903,10 @@ mod tests {
             [order(&format!("{a}{b}")), order(&format!("{b}{a}"))],
         )];
         assert_eq!(different(&Versions::from(files)), None);
-        // It can't be read.
+        // It can't be read, or its name can't be found as a word: a middle dot, a combining accent.
         assert_eq!(names("return 1", "return ("), None);
+        assert_eq!(names("def make", "def m\u{b7}x(): pass\ndef make"), None);
+        assert_eq!(names("def make", "def e\u{301}x(): pass\ndef make"), None);
+        is("def make", "def \u{e9}x(): pass\ndef make", "\u{e9}x");
     }
 }
