@@ -237,17 +237,27 @@ fn whole(node: Node) -> Bound {
 /// Every node in `node`, in source order, but not in the functions and classes inside it.
 pub(crate) fn own_code(node: Node) -> Vec<Node> {
     let mut out = Vec::new();
-    let mut stack = vec![node];
-    while let Some(n) = stack.pop() {
-        out.push(n);
-        if !matches!(
+    // One cursor instead of a list of children per node: every test function is read like this.
+    let mut cursor = node.walk();
+    loop {
+        let n = cursor.node();
+        let read = n.is_named() && n.kind() != "comment";
+        if read {
+            out.push(n);
+        }
+        let inner = matches!(
             n.kind(),
             "function_definition" | "class_definition" | "lambda"
-        ) {
-            stack.extend(children(n).into_iter().rev());
+        );
+        if read && !inner && cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return out;
+            }
         }
     }
-    out
 }
 
 /// What the assignments and `for` loops in `node` bind: `x = 5`, `x, y = 5, 6`, `x += 1`,

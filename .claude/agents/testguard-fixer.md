@@ -22,7 +22,8 @@ to put back, and the code is what you change. Warnings are different: see "Chang
    can add them to its description.
 
 Changed checks (a warning that a check in a test or a value it compares with was changed, or that a
-test without an assertion lost a call, not a blocking finding):
+test without an assertion lost a call, or that code a test called is now a fake, not a blocking
+finding):
 
 The old test decides, not you. For each test named in such a warning:
 

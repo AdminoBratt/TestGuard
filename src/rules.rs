@@ -26,6 +26,10 @@ pub struct Test {
     pub helpers: Vec<(String, usize)>,
     /// The calls in it and in those functions whose crash fails a Python test; empty for Go.
     pub calls: Vec<String>,
+    /// The names in the calls it and those functions make (`Helpers::fakes`); empty for Go.
+    pub called: HashSet<String>,
+    /// Those that lead to a fake, in the same form, each with how it's written; empty for Go.
+    pub fakes: BTreeMap<String, String>,
     pub skips: usize,
     /// The skips every test of a Python file counts; 0 for Go.
     pub module_skips: usize,
@@ -398,6 +402,41 @@ pub fn lost_calls(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                     },
                 ),
             }
+        })
+        .collect()
+}
+
+/// A test that called the real code and now calls a fake in its place (a mock, a patch, a stand-in
+/// written in the tests) checks the fake (ADR 0052). A warning, once per fake, since many tests
+/// can share a fixture. Mocking what the test never called itself, like a network call, is fine.
+pub fn faked_code(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+    let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    for (old, new) in survivors {
+        // Already a blocking finding.
+        if new.assertions < old.assertions || gained_skips(old, new) {
+            continue;
+        }
+        for (name, fake) in &new.fakes {
+            if old.called.contains(name) && !old.fakes.contains_key(name) {
+                found.entry((&new.path, fake)).or_default().push(&old.name);
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, fake), tests)| Finding {
+            warn: true,
+            path: path.clone(),
+            message: format!(
+                "`{}`, which test `{}`{} called for real, is now a fake (a mock, a patch or a \
+                 stand-in in the tests). Check that the test still runs the code it is about.",
+                short(fake),
+                tests[0],
+                match tests.len() {
+                    1 => String::new(),
+                    n => format!(" and {} more", n - 1),
+                },
+            ),
         })
         .collect()
 }

@@ -1,0 +1,13 @@
+test_pay.py: warning: test `test_pay.py::test_stand_in_class` changed what 1 of its assertions checks (`Receipt().lines() == 4` before, now `FourLines().lines() == 4`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: `Cart.count`, which test `test_pay.py::test_patched_class` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `Receipt`, which test `test_pay.py::test_stand_in_class` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `basket`, which test `test_pay.py::test_object_is_a_mock` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `cart.weight`, which test `test_pay.py::test_method_replaced` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `order`, which test `test_pay.py::test_fixture_gives_a_mock` and 1 more called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `pay.bill`, which test `test_pay.py::TestSetUp::test_bill` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `pay.fee`, which test `test_pay.py::test_patched_by_path` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `pay.rate`, which test `test_pay.py::TestAutouse::test_rate` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `pay.total`, which test `test_pay.py::test_setattr` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `refund`, which test `test_pay.py::test_local_function` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `tax`, which test `test_pay.py::test_function_of_the_tests` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
+test_pay.py: warning: `test_pay.total`, which test `test_pay.py::test_module_imported_here` called for real, is now a fake (a mock, a patch or a stand-in in the tests). Check that the test still runs the code it is about.
