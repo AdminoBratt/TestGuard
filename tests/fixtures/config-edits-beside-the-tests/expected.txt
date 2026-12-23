@@ -1,0 +1,5 @@
+.github/workflows/ci.yml: warning: settings that may affect the tests changed (`jobs.logs`, `jobs.logs.steps.run`, `jobs.tests.steps.run`, `jobs.tests.strategy.matrix`). Check that no test stops running or failing because of it.
+.github/workflows/notes.yml: warning: settings that may affect the tests changed (`jobs.notes`, `jobs.notes.if`, `jobs.notes.steps.run`). Check that no test stops running or failing because of it.
+noxfile.py: warning: settings that may affect the tests changed (`the versions it names`). Check that no test stops running or failing because of it.
+pytest.ini: warning: settings that may affect the tests changed (`[pytest] filterwarnings`). Check that no test stops running or failing because of it.
+tox.ini: warning: settings that may affect the tests changed (`[testenv:{py313-,py314-}mypy]`, `[testenv:{py314-,py315-}mypy]`). Check that no test stops running or failing because of it.

@@ -11,7 +11,8 @@ status: seed
 
 # ADR 0046: a reader each for Makefile, noxfile and Travis edits
 
-Status: accepted. Extends [[0043-config-edits-by-setting]] to the three formats it left out.
+Status: accepted. Extends [[0043-config-edits-by-setting]] to the three formats it left out. Extended by
+[[0054-config-edits-that-cannot-hide-a-test]]: package names in a noxfile may change too.
 
 ## Context
 

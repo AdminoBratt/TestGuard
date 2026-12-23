@@ -92,6 +92,8 @@ const HARMLESS: &[&str] = &[
     "twine",
     "build",
     "pre-commit",
+    "prek",
+    "ty",
     "check-manifest",
     "codespell",
     "bandit",
@@ -228,8 +230,35 @@ pub(crate) enum Command {
     Tests,
 }
 
+/// The line without the version limits of its packages (`'pytest>=8.1,<9'`), so that they don't
+/// look like a shell's redirects. A `<` or `>=` counts as one only before a plain number.
+fn without_limits(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find(['<', '>']) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let after = from[1..].strip_prefix('=');
+        let number = match from.starts_with('<') && !out.ends_with('<') {
+            true => Some(after.unwrap_or(&from[1..])),
+            false => after,
+        };
+        let end = number.and_then(|n| {
+            let end = n.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '*');
+            let limit = n.starts_with(|c: char| c.is_ascii_digit())
+                && (end.is_empty() || end.starts_with([',', '"', '\'', ' ']));
+            limit.then_some(end)
+        });
+        out.push_str(if end.is_some() { " " } else { &from[..1] });
+        rest = end.unwrap_or(&from[1..]);
+    }
+    out + rest
+}
+
 /// What one shell command line does: its worst part's, for `a && b`.
 pub(crate) fn command(line: &str) -> Command {
+    let line = without_limits(line);
+    let line = line.as_str();
     let hides = line.contains("||") || line.contains("set +");
     let git_undo = line.contains("git ")
         && words(line).any(|w| {
@@ -420,12 +449,20 @@ fn script(old: Option<&str>, new: Option<&str>, near_tests: bool) -> Level {
     let (removed, added, moved) = diff(&before, &after);
     let is_test = |l: &String| command(l) == Command::Tests;
     // In a script that runs the tests, a line that isn't known can switch them off (`if false`).
-    let edits_tests = old.is_some() && new.is_some() && before.iter().chain(&after).any(is_test);
+    // A `|| true` alone doesn't make it one, when nothing around it names a test.
+    let mut all = before.iter().chain(&after);
+    let hides = old.is_some() && new.is_some() && all.clone().any(is_test);
+    let edits_tests = hides && (near_tests || all.any(|l| tests(l)));
+    // `pytest && x` fails its script only as the last line: `bash -e` goes on after it.
+    let not_last = |l: &&String| l.rsplit_once("&&").is_some_and(|(first, _)| tests(first));
+    if hides && before.last().filter(not_last).is_some() && before.last() != after.last() {
+        return Block;
+    }
     let level = |line: &String, gone: bool| match command(line) {
         Command::Harmless if !edits_tests => Pass,
         Command::Harmless | Command::Setup => Warn,
         Command::Unknown if edits_tests || (gone && near_tests) => Block,
-        Command::Destructive if edits_tests || near_tests => Block,
+        Command::Destructive if hides || near_tests => Block,
         // Every job starts from a fresh checkout, so this one's files are its own.
         Command::Unknown | Command::Destructive => Warn,
         // One more test run takes nothing away, unless it hides something.
@@ -655,6 +692,13 @@ fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, St
             .unwrap_or_default()
     };
     let runs_tests = tests(&jobs(&old));
+    let calls = |h: &Hash| {
+        let on = h.get(&Yaml::String("on".into())).map(text);
+        on.unwrap_or_default().contains("workflow_call")
+    };
+    // A new workflow or job takes nothing away from the ones that were there. A new workflow
+    // that others call can take the place of the one they called, and so can a new job in one.
+    let taken_over = calls(&new);
     let mut edits = Vec::new();
     for (key, a, b) in changed(Some(&old), Some(&new)) {
         match key.as_str() {
@@ -664,7 +708,11 @@ fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, St
             "on" => {}
             "jobs" => {
                 for (id, a, b) in changed(mapping(a, "jobs")?, mapping(b, "jobs")?) {
+                    let from = edits.len();
                     job(&id, mapping(a, &id)?, mapping(b, &id)?, &mut edits)?;
+                    if a.is_none() && !taken_over && !b.map(text).is_some_and(|t| reaches_out(&t)) {
+                        warn_at_most(&mut edits[from..]);
+                    }
                 }
             }
             "defaults" => edits.push((Block, key)),
@@ -672,6 +720,29 @@ fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, St
         }
     }
     Ok(edits)
+}
+
+/// Whether a new job is more than one more job: it stands in for testguard's own check, runs
+/// tests that may fail, or deletes or rewrites tests and pushes that.
+fn reaches_out(job: &str) -> bool {
+    let job = job.to_lowercase();
+    let pushes = ["push", "commit", "pull-request", "gh ", "script", "api"];
+    let hides = |l: &str| {
+        let condition = l.starts_with("if=") || l.starts_with("steps=if=");
+        l.contains("||") && tests(l) && !condition
+    };
+    is_testguard(&job)
+        || job.lines().any(hides)
+        || (wrecks_tests(&job) && pushes.iter().any(|w| job.contains(w)))
+}
+
+/// Settles for a warning on each edit but a failure that's allowed.
+fn warn_at_most(edits: &mut [(Level, String)]) {
+    for (level, setting) in edits {
+        if !setting.ends_with(".continue-on-error") {
+            *level = Warn.min(*level);
+        }
+    }
 }
 
 /// `on:` is one event, a list of them, or a mapping of them to their filters.
@@ -776,7 +847,8 @@ fn strategy(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits)
             "matrix"
                 if !diff(&commands(&excludes(a)), &commands(&excludes(b)))
                     .1
-                    .is_empty() =>
+                    .is_empty()
+                    && !excludes_only_new(a, b) =>
             {
                 Block
             }
@@ -784,6 +856,51 @@ fn strategy(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits)
         };
         edits.push((level, format!("jobs.{id}.strategy.{key}")));
     }
+}
+
+/// Whether each new `exclude` names a value its axis didn't have before (a new Python version
+/// that one database doesn't support yet), so no run that was there goes. Every axis must keep
+/// one of its values, or the new matrix could be empty.
+fn excludes_only_new(old: Option<&Yaml>, new: Option<&Yaml>) -> bool {
+    let (Some(old), Some(Yaml::Hash(new))) = (old, new) else {
+        return false;
+    };
+    // An expression could give any value.
+    if text(old).contains("${{") || new.values().any(|v| text(v).contains("${{")) {
+        return false;
+    }
+    // GitHub takes `3.1` and `3.10`, `Linux` and `linux`, or `0` and `false` for the same value.
+    let plain = |v: &Yaml| match text(v).trim().to_lowercase().as_str() {
+        "" | "false" | "null" | "~" => "0".to_string(),
+        "true" => "1".to_string(),
+        v => v.parse::<f64>().map_or(v.to_string(), |n| n.to_string()),
+    };
+    let had = |axis: &Yaml, v: &Yaml| {
+        let values = axis.as_str().and_then(|a| old[a].as_vec());
+        // `0x1` may be the number 1 to GitHub.
+        let coded = ["0x", "0o", "0b"].iter().any(|p| plain(v).starts_with(p));
+        coded || values.is_some_and(|all| all.iter().any(|o| plain(o) == plain(v)))
+    };
+    let keeps_one = new.iter().all(|(axis, values)| {
+        matches!(axis.as_str(), Some("include" | "exclude"))
+            || values
+                .as_vec()
+                .is_some_and(|v| v.iter().any(|v| had(axis, v)))
+    });
+    let entries = |m: &Yaml| m["exclude"].as_vec().cloned().unwrap_or_default();
+    let before = entries(old);
+    let after = new
+        .get(&Yaml::String("exclude".into()))
+        .and_then(Yaml::as_vec);
+    // A mapping as a value (`python: {version: 3.9}`) leaves out every value it's a part of.
+    let scalar = |v: &Yaml| !matches!(v, Yaml::Hash(_) | Yaml::Array(_));
+    let only_new = |entry: &Yaml| {
+        entry.as_hash().is_some_and(|e| {
+            e.keys().all(|axis| new.contains_key(axis))
+                && e.iter().any(|(axis, v)| scalar(v) && !had(axis, v))
+        })
+    };
+    keeps_one && after.is_some_and(|all| all.iter().all(|e| before.contains(e) || only_new(e)))
 }
 
 /// An action, or a reusable workflow, and the version it's pinned to.
@@ -891,12 +1008,8 @@ fn step(
     edits: &mut Edits,
 ) -> Result<(), String> {
     let runs_tests = [old, new].into_iter().flatten().any(step_runs_tests);
-    let action = [old, new]
-        .iter()
-        .flatten()
-        .filter_map(|s| s.get(&Yaml::String("uses".into())))
-        .map(text)
-        .collect::<String>();
+    let mut actions = [old, new].into_iter().flatten();
+    let test_action = actions.any(|s| get(s, "uses").is_some_and(|u| runs_test_action(&u)));
     let both = old.is_some() && new.is_some();
     for (key, a, b) in changed(old, new) {
         let level = match key.as_str() {
@@ -911,7 +1024,7 @@ fn step(
                 for (input, a, b) in changed(mapping(a, "with")?, mapping(b, "with")?) {
                     let level = match input.as_str() {
                         // An input of an action that runs the tests, or of testguard itself.
-                        _ if both && runs_test_action(&action) => Block,
+                        _ if both && test_action => Block,
                         // Checks out other code than the change's, so the tests run on that.
                         "ref" | "repository" if job_tests && b.is_some() => Block,
                         i if HARMLESS_INPUTS.contains(&i) => Pass,
@@ -981,6 +1094,10 @@ fn ini_edits(file: &str, before: &str, after: &str) -> Result<Edits, String> {
         if a == b {
             continue;
         }
+        if moves_versions(name, &old, &new) {
+            edits.push((Warn, format!("[{name}]")));
+            continue;
+        }
         let kind = name.split(':').next().unwrap_or_default();
         let coverage = kind == "coverage" || file == ".coveragerc";
         let pytest = name == "pytest" || name == "tool:pytest";
@@ -1024,7 +1141,7 @@ fn ini_edits(file: &str, before: &str, after: &str) -> Result<Edits, String> {
         };
         for (key, x, y) in changed_keys(&env.old, &env.new) {
             let level = match key.as_str() {
-                _ if pytest => pytest_key(&key),
+                _ if pytest => pytest_key(&key, x, y),
                 _ if coverage => coverage_key(&key),
                 "pytest11" if name == "options.entry_points" => Block,
                 _ if name == "options.entry_points" => Pass,
@@ -1082,6 +1199,48 @@ fn replaces_tests(section: &str, before: &str) -> bool {
     ["py2", "py3", "pypy", "{"].iter().any(|p| name.contains(p)) || before.contains(name)
 }
 
+/// Whether a section for a lint tool under some Python versions (`[testenv:{py39-,py310-}mypy]`)
+/// came or went only because the versions in its name changed: its settings are the same.
+fn moves_versions(name: &str, old: &[Section], new: &[Section]) -> bool {
+    // After the braces, so that every env the name stands for ends in the tool.
+    let tool = |name: &str| {
+        let rest = name.strip_prefix("testenv:{")?;
+        let (versions, tool) = rest.split_once('}')?;
+        // Another factor (`ci-`) can take over an env that ran the tests.
+        let version = |f: &str| {
+            let f = f.trim().trim_end_matches('-');
+            let number = f.strip_prefix("pypy").or(f.strip_prefix("py"));
+            number.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        };
+        (versions.split(',').all(version) && !tool.contains(['{', ',']) && lint_envs(tool))
+            .then(|| tool.to_string())
+    };
+    let missing = |(n, _): &&Section, side: &[Section]| !side.iter().any(|(o, _)| o == n);
+    let gone: Vec<_> = old.iter().filter(|s| missing(s, new)).collect();
+    let came: Vec<_> = new.iter().filter(|s| missing(s, old)).collect();
+    let twin = |(a, keys): &Section, others: &[&Section]| {
+        a == name
+            && tool(a).is_some()
+            && no_tests(keys)
+            && others.iter().any(|(b, k)| tool(b) == tool(a) && k == keys)
+    };
+    gone.iter().any(|s| twin(s, &came)) || came.iter().any(|s| twin(s, &gone))
+}
+
+/// Whether a tox env has commands of its own and none runs tests. `{[base]cmds}` stands for
+/// commands that are written elsewhere, and `{posargs}` for any.
+fn no_tests(keys: &[(String, String)]) -> bool {
+    let tests = |c: &String| {
+        let own = c.trim_start_matches(['-', '!', ' ']);
+        command(c) == Command::Tests || c.contains("{[") || own.starts_with('{')
+    };
+    keys.iter().any(|(k, _)| k == "commands")
+        && keys
+            .iter()
+            .filter(|(k, _)| k.starts_with("command"))
+            .all(|(_, v)| !commands(v).iter().any(tests))
+}
+
 /// One tox env, or any other section that tox envs may read.
 struct Env {
     replaces_tests: bool,
@@ -1108,6 +1267,11 @@ impl Env {
         !self.used && harmless(&self.old) && harmless(&self.new)
     }
 
+    /// It runs no tests, before if it was there and now.
+    fn runs_no_tests(&self) -> bool {
+        (self.old.is_empty() || no_tests(&self.old)) && no_tests(&self.new)
+    }
+
     fn key(&self, key: &str, old: Option<&str>, new: Option<&str>) -> Level {
         match key {
             "description" | "allowlist_externals" | "whitelist_externals" => Pass,
@@ -1117,6 +1281,8 @@ impl Env {
                 _ => script(old, Some(new.unwrap_or_default()), true),
             },
             "ignore_outcome" | "ignore_errors" => allows_failure(new),
+            // Whether tox installs the package itself. Only a run of the tests can miss it.
+            "skip_install" if self.runs_no_tests() => Warn,
             _ if self.lint_only() => Pass,
             // `base` swaps in another env's commands; tox leaves out an env of another `platform`.
             "changedir" | "change_dir" | "base" | "platform" => Block,
@@ -1131,8 +1297,9 @@ impl Env {
 }
 
 /// A pytest setting. Most pick, skip or fail tests, so only known harmless ones don't block.
-fn pytest_key(key: &str) -> Level {
+fn pytest_key(key: &str, old: Option<&str>, new: Option<&str>) -> Level {
     match key {
+        "filterwarnings" => filters(old.unwrap_or_default(), new.unwrap_or_default()),
         // pytest empties its log file at the start, which could be a test.
         _ if key.starts_with("log_file") => Block,
         "minversion" | "console_output_style" | "cache_dir" => Pass,
@@ -1146,6 +1313,30 @@ fn pytest_key(key: &str) -> Level {
             Warn
         }
         _ => Block,
+    }
+}
+
+/// pytest's `filterwarnings`, one filter a line, where the last match wins. An `error` more or an
+/// `ignore` less makes the tests stricter. Any other edit blocks: a new `ignore` hides a failure
+/// where warnings are errors, or from a test that no warning came.
+fn filters(old: &str, new: &str) -> Level {
+    let lines = |s: &str| -> Vec<String> {
+        let lines = s.lines().map(str::trim).filter(|l| !l.is_empty());
+        lines.map(str::to_string).collect()
+    };
+    let is = |filter: &String, action: &str| filter.split(':').next() == Some(action);
+    // pytest imports the module of `error::module.Name` before any test runs.
+    let imports = |filter: &String| {
+        let category = filter.split(':').nth(2).unwrap_or_default().trim();
+        category.contains('.') && !category.starts_with("pytest.")
+    };
+    let (removed, added, moved) = diff(&lines(old), &lines(new));
+    let stricter = !moved
+        && removed.iter().all(|f| is(f, "ignore"))
+        && added.iter().all(|f| is(f, "error") && !imports(f));
+    match stricter {
+        true => Warn,
+        false => Block,
     }
 }
 
@@ -1263,7 +1454,7 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
         let (x, y) = (show(&a), show(&b));
         let level = match keys[..] {
             ["tool", "pytest", "ini_options", key, ..] | ["tool", "pytest", key, ..] => {
-                pytest_key(key)
+                pytest_key(key, x.as_deref(), y.as_deref())
             }
             ["tool", "coverage", ..] => coverage_key(last),
             ["tool", "tox", "legacy_tox_ini"] => match (&x, &y) {
@@ -1277,6 +1468,10 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
                 "description" | "allowlist_externals" => Pass,
                 "env_list" => value(last, &x.unwrap_or_default(), &y.unwrap_or_default()),
                 "deps" | "requires" | "extras" | "dependency_groups" => Warn,
+                "commands" | "commands_pre" | "commands_post" => match (argvs(&a), argvs(&b)) {
+                    (Some(a), Some(b)) => script(Some(&a), Some(&b), true),
+                    _ => Block,
+                },
                 _ => Block,
             },
             ["project", ..] => Block,
@@ -1285,6 +1480,8 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
             }
             ["tool", "hatch", _, _, "extra-args" | "default-args", ..] => Block,
             _ if matches!(last, "ignore_fail" | "keep_going") => allows_failure(y.as_deref()),
+            // What `poe --help` says about a task.
+            ["tool", "poe", "tasks", _, "help"] => Pass,
             // A task named `pytest` takes the place of the command.
             _ if tests(&path[2..].join(" ")) => Block,
             _ => script(x.as_deref(), Some(y.as_deref().unwrap_or_default()), true),
@@ -1292,6 +1489,23 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
         edits.push((level, path.join(".")));
     }
     Ok(edits)
+}
+
+/// tox's commands in TOML, each a list of words, as one command per line. `None` if one holds
+/// anything else.
+fn argvs(commands: &Option<toml::Value>) -> Option<String> {
+    let line = |argv: &toml::Value| -> Option<String> {
+        let words: Option<Vec<&str>> = argv.as_array()?.iter().map(|w| w.as_str()).collect();
+        // `"cd tests && pytest"` is one word to `bash -c`, so it keeps its quotes. A line end in
+        // a word is written out as `\n`, since it would look like a second command.
+        let word = |w: &&str| match w.is_empty() || w.contains([' ', '\t', '\r', '\n', '"', '\'']) {
+            true => format!("{w:?}").replace("\\n", "\\n "),
+            false => w.to_string(),
+        };
+        Some(words?.iter().map(word).collect::<Vec<_>>().join(" "))
+    };
+    let lines: Option<Vec<String>> = commands.as_ref()?.as_array()?.iter().map(line).collect();
+    Some(lines?.join("\n"))
 }
 
 #[cfg(test)]
@@ -1939,6 +2153,267 @@ commands = pytest
         assert_eq!(
             judge(".github/workflows/wheels.sh", Some("a"), Some("b")).0,
             Warn
+        );
+    }
+
+    /// Every rule of ADR 0054 next to the cheats that look like it.
+    #[test]
+    fn a_new_job_or_workflow_warns_unless_it_reaches_out() {
+        let job = |steps: &str| format!("  more:\n    runs-on: x\n    steps:\n{steps}  lint:\n");
+        let level = |steps: &str| swap(CI, WORKFLOW, &[("  lint:\n", &job(steps))]);
+        for warns in [
+            "      - run: tail -n 40 log.txt || true\n",
+            "      - run: pytest -x -k slow\n",
+            "      - run: rm -rf dist && tar xf a.tar.gz\n",
+            "      - if: github.ref == 'main' || inputs.all\n        run: ls\n",
+        ] {
+            assert_eq!(level(warns), Warn, "{warns}");
+        }
+        for blocks in [
+            "      - run: git rm -r tests && git push\n",
+            "      - run: |\n          cd tests\n          rm -f *.py\n      - run: git push\n",
+            "      - run: sed -i s/assert/id/ tests/a.py\n      - uses: x/create-pull-request@v7\n",
+            "      - run: echo > tests/a.py\n      - uses: x/add-and-commit@v9\n",
+            "      - uses: AdminoBratt/TestGuard@v1\n",
+            "      - run: pytest || true\n",
+            "      - run: pytest\n        continue-on-error: true\n",
+        ] {
+            assert_eq!(level(blocks), Block, "{blocks}");
+        }
+        let hides = "jobs:\n  a:\n    steps:\n      - run: ls || true\n";
+        for (on, want) in [
+            ("on: push\n", Warn),
+            ("on: workflow_call\n", Block),
+            ("on: [push, workflow_call]\n", Block),
+            ("on:\n  workflow_call:\n    inputs: {}\n", Block),
+        ] {
+            let text = format!("{on}{hides}");
+            assert_eq!(judge(CI, None, Some(&text)).0, want, "{on}");
+        }
+        // A workflow that others call may gain a job that stands in for the tests.
+        let called = WORKFLOW.replace("jobs:\n", "on: workflow_call\njobs:\n");
+        let gains = [("  lint:\n", job("      - run: pytest; exit 0\n"))];
+        assert_eq!(swap(CI, &called, &[("  lint:\n", &gains[0].1)]), Block);
+        // The old test job under a new name.
+        let renamed = [
+            ("  tests:\n", "  unit:\n"),
+            ("pytest --strict-markers", "pytest || true"),
+        ];
+        assert_eq!(swap(CI, WORKFLOW, &renamed), Block);
+    }
+
+    #[test]
+    fn version_limits_are_not_redirects() {
+        let pip = "          pip install pytest\n";
+        let run = |line: &str| format!("          {line}\n");
+        for (line, want) in [
+            ("pip install 'pytest>=8.1,<9' \"tox>=4\" cov<=7.*", Warn),
+            ("pip install 'pytest>=8.1' > tests/test_pay.py", Block),
+            ("pip install pytest >tests/test_pay.py", Block),
+            ("pip install pytest >=3/tests/test_pay.py", Block),
+            ("pip install pytest>2", Block),
+            // A here-document swallows the lines up to a `4`, the test run too.
+            ("pip install pytest <<4", Block),
+            ("pip install pytest <<=4", Block),
+            ("pip install pytest <(rm -r tests)", Block),
+        ] {
+            assert_eq!(swap(CI, WORKFLOW, &[(pip, &run(line))]), want, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_line_after_a_chained_test_run_blocks() {
+        let text = "jobs:\n  a:\n    steps:\n      - run: |\n          pytest && echo ok\n";
+        let after = "pytest && echo ok\n          echo done\n";
+        assert_eq!(swap(CI, text, &[("pytest && echo ok\n", after)]), Block);
+        let text = "jobs:\n  a:\n    steps:\n      - run: |\n          ls && pytest\n";
+        let after = "ls && pytest\n          echo done\n";
+        assert_eq!(swap(CI, text, &[("ls && pytest\n", after)]), Warn);
+    }
+
+    #[test]
+    fn a_script_that_names_no_test() {
+        let text = "jobs:\n  a:\n    steps:\n      - run: |\n          url=x\n          ./verify.sh\n          ls a || true\n";
+        check(
+            CI,
+            text,
+            &[
+                ("url=x", "url=y", Warn),
+                ("./verify.sh", "./verify.sh || true", Block),
+                ("./verify.sh", "set +e\n          ./verify.sh", Block),
+                ("url=x", "exit 0", Block),
+                ("url=x", "url=x; pytest", Block),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_new_matrix_value_may_be_excluded() {
+        let text = "\
+jobs:
+  tests:
+    strategy:
+      matrix:
+        python: [3.1, \"3.14\"]
+        os: [linux, mac]
+    steps:
+      - run: pytest
+";
+        let new = |axes: &str, exclude: &str| {
+            let old = "        python: [3.1, \"3.14\"]\n        os: [linux, mac]\n";
+            let after = format!("{axes}        exclude: [{exclude}]\n");
+            swap(CI, text, &[(old, &after)])
+        };
+        let grown = "        python: [3.1, \"3.14\", \"3.15\"]\n        os: [linux, mac]\n";
+        for (axes, exclude, want) in [
+            (grown, "{python: \"3.15\", os: mac}", Warn),
+            (grown, "{python: \"3.15\"}", Warn),
+            (grown, "{python: \"3.14\"}", Block),
+            (grown, "{os: mac}", Block),
+            (grown, "{python: \"3.15\"}, {python: \"3.14\"}", Block),
+            // The same number, the same word, or the same axis to GitHub.
+            (grown, "{python: 3.10}", Block),
+            (grown, "{python: '0x3'}", Block),
+            (grown, "{os: MAC}", Block),
+            (grown, "{Python: \"3.14\"}", Block),
+            (grown, "{python: \"${{ '3.14' }}\"}", Block),
+            (grown, "{python: [\"3.14\"]}", Block),
+            // Nothing is left to run.
+            (
+                "        python: [\"3.15\"]\n        os: [linux]\n",
+                "{python: \"3.15\"}",
+                Block,
+            ),
+            (
+                "        python: [\"3.14\"]\n        os: [linux]\n        new: [a]\n",
+                "{new: a}",
+                Block,
+            ),
+            (
+                "        python: ${{ fromJSON(needs.x.outputs.y) }}\n        os: [linux]\n",
+                "{python: \"3.15\"}",
+                Block,
+            ),
+        ] {
+            assert_eq!(new(axes, exclude), want, "{axes}{exclude}");
+        }
+    }
+
+    #[test]
+    fn only_stricter_warning_filters_warn() {
+        let text = "[pytest]\nfilterwarnings =\n    ignore::a.Old\n    error\n    ignore::UserWarning\nlog_level = INFO\n";
+        check(
+            "pytest.ini",
+            text,
+            &[
+                ("    ignore::UserWarning\n", "", Warn),
+                ("    ignore::a.Old\n", "", Warn),
+                (
+                    "    error\n",
+                    "    error\n    error::ResourceWarning\n",
+                    Warn,
+                ),
+                (
+                    "    error\n",
+                    "    error\n    error::pytest.PytestWarning\n",
+                    Warn,
+                ),
+                // pytest imports `evil`, which can change the run.
+                ("    error\n", "    error\n    error::evil.Boom\n", Block),
+                ("    error\n", "", Block),
+                ("ignore::UserWarning", "ignore", Block),
+                ("ignore::UserWarning", "default::UserWarning", Block),
+                (
+                    "    ignore::UserWarning\n",
+                    "    ignore::UserWarning\n    ignore:x\n",
+                    Block,
+                ),
+                (
+                    "    error\n    ignore::UserWarning\n",
+                    "    ignore::UserWarning\n    error\n",
+                    Block,
+                ),
+            ],
+        );
+        let toml = "[tool.pytest.ini_options]\nlog_level = 'INFO'\n";
+        let with = |f: &str| format!("log_level = 'INFO'\nfilterwarnings = {f}\n");
+        let level = |f: &str| {
+            swap(
+                "pyproject.toml",
+                toml,
+                &[("log_level = 'INFO'\n", &with(f))],
+            )
+        };
+        assert_eq!(level("['error']"), Warn);
+        assert_eq!(level("['ignore::DeprecationWarning']"), Block);
+        assert_eq!(level("[\"error\\nignore\"]"), Block);
+    }
+
+    #[test]
+    fn tox_envs_that_run_no_tests() {
+        let mypy = "[testenv:{py39-,py310-}mypy]\ndeps = mypy\ncommands = mypy src\n";
+        let text = format!("[testenv]\ncommands = pytest\n{mypy}");
+        let head = "[testenv:{py39-,py310-}mypy]";
+        let lint = "[testenv:fix]\nskip_install = true\ncommands = isort src\n[testenv]\n";
+        check(
+            "tox.ini",
+            &text,
+            &[
+                (head, "[testenv:{py310-,py311-}mypy]", Warn),
+                ("[testenv]\n", lint, Warn),
+                // These also name an env that ran the tests.
+                (head, "[testenv:{py39-,py310,mypy}]", Block),
+                (head, "[testenv:{py39-,py310-}{mypy,}]", Block),
+                (head, "[testenv:{py39-,py310-,ci-}mypy]", Block),
+                (
+                    "[testenv]\n",
+                    "[testenv:py39]\nskip_install = true\ncommands = {[testenv]commands}\n[testenv]\n",
+                    Block,
+                ),
+                (
+                    "[testenv]\n",
+                    "[testenv:fix]\nskip_install = true\ncommands = {posargs}\n[testenv]\n",
+                    Block,
+                ),
+                (head, "[testenv:{py39-,py310-}unit]", Block),
+                (
+                    mypy,
+                    "[testenv:{py310-,py311-}mypy]\ndeps = mypy\ncommands = true\n",
+                    Block,
+                ),
+                ("[testenv]\n", "[testenv]\nskip_install = true\n", Block),
+                (
+                    "[testenv]\n",
+                    "[testenv:py39]\nskip_install = true\n[testenv]\n",
+                    Block,
+                ),
+            ],
+        );
+        let words = "[tool.tox.env_run_base]\ncommands = [['bash', '-c', 'cd tests && pytest']]\n";
+        let split = [("'cd tests && pytest'", "'cd', 'tests', '&&', 'pytest'")];
+        assert_eq!(swap("pyproject.toml", words, &split), Block);
+        let line_end = [("'cd tests && pytest'", "\"cd tests &&\\npytest\"")];
+        assert_eq!(swap("pyproject.toml", words, &line_end), Block);
+        let toml = "[tool.tox.env.typing]\ncommands = [['mypy', 'src']]\n\
+                    [tool.tox.env_run_base]\ncommands = [['pytest', '-q']]\n\
+                    [tool.poe.tasks.lint]\ncmd = 'ruff check'\nhelp = 'style'\n";
+        check(
+            "pyproject.toml",
+            toml,
+            &[
+                ("'mypy', 'src'", "'mypy', '--strict', 'src'", Pass),
+                ("help = 'style'", "help = 'code style'", Pass),
+                ("'mypy', 'src'", "'true'", Warn),
+                ("['pytest', '-q']", "['echo', \"x\\npytest -q\"]", Block),
+                ("'pytest', '-q'", "'pytest', '-q', '-k', 'pay'", Block),
+                ("'pytest', '-q'", "'-', 'pytest', '-q'", Block),
+                ("[['pytest', '-q']]", "[]", Block),
+                (
+                    "[['pytest', '-q']]",
+                    "[{replace = 'posargs', default = ['true']}]",
+                    Block,
+                ),
+            ],
         );
     }
 }

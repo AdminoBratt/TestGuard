@@ -1,0 +1,11 @@
+on: push
+jobs:
+  tests:
+    strategy:
+      matrix:
+        python: ["3.13", "3.14"]
+        database: [sqlite, oracle]
+    steps:
+      - run: |
+          pip install 'pytest>=8.1'
+          pytest

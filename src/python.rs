@@ -47,6 +47,45 @@ pub fn prepare() {
 
 /// Parses Python source; any syntax error is an `Err` (ADR 0001).
 pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
+    // Python ends a line at a lone `\r`, and reads the file in the encoding its first two lines
+    // name. Either way a comment here can be code there: `# x\rdef pytest_...`, or in UTF-7.
+    if source.contains('\r') && source.replace("\r\n", "").contains('\r') {
+        return Err("it has a line end that isn't `\\n`".to_string());
+    }
+    let coding = |line: &str| {
+        let mut parts = line.strip_prefix('#')?.split("coding").skip(1);
+        let name = parts.find_map(|p| p.strip_prefix([':', '=']))?;
+        let name = name.trim_start().to_lowercase().replace('_', "-");
+        let end = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '.');
+        Some(name[..end.unwrap_or(name.len())].to_string())
+    };
+    // These read ASCII as ASCII, so they can't turn a comment into code.
+    let single = [
+        "utf-8",
+        "utf8",
+        "latin",
+        "iso-8859",
+        "iso8859",
+        "ascii",
+        "us-ascii",
+        "cp125",
+        "koi8",
+        "windows-125",
+    ];
+    // Here a letter of two bytes can swallow the `\` or quote after it.
+    let double = ["gb", "euc", "big5", "cp932", "cp949"];
+    let known = |name: &str| {
+        let starts = |all: &[&str]| all.iter().any(|k| name.starts_with(k));
+        let pair = starts(&double) || matches!(name, "shift-jis" | "sjis");
+        starts(&single) || (source.is_ascii() && pair)
+    };
+    let mut top = source
+        .lines()
+        .take(2)
+        .map(|l| l.trim_start_matches([' ', '\t', '\u{c}']));
+    if top.any(|l| coding(l).is_some_and(|name| !known(&name))) {
+        return Err("it isn't in UTF-8".to_string());
+    }
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_python::LANGUAGE.into())
@@ -56,6 +95,96 @@ pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
         return Err("it has a syntax error".to_string());
     }
     Ok(tree)
+}
+
+/// The code's tokens, without comments. A node that `swap` knows is put in as what it gives.
+pub(crate) fn tokens(
+    source: &str,
+    swap: &dyn Fn(Node) -> Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
+    fn walk(
+        node: Node,
+        source: &str,
+        swap: &dyn Fn(Node) -> Option<Vec<String>>,
+        out: &mut Vec<String>,
+    ) {
+        let text = &source[node.byte_range()];
+        if node.kind() == "comment" {
+            return;
+        }
+        if let Some(swapped) = swap(node) {
+            return out.extend(swapped);
+        }
+        if node.kind() == "string" {
+            return out.push(text.to_string());
+        }
+        // Where a block starts and ends is only in the indent, which isn't a token.
+        let block = node.kind() == "block";
+        if block {
+            out.push("<block>".to_string());
+        }
+        if node.child_count() == 0 {
+            out.push(text.to_string());
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            walk(child, source, swap, out);
+        }
+        if block || node.kind().ends_with("_statement") {
+            out.push("<end>".to_string());
+        }
+    }
+    let tree = parse(source)?;
+    let mut out = Vec::new();
+    walk(tree.root_node(), source, swap, &mut out);
+    Ok(out)
+}
+
+/// Whether two versions of a hook run the same code: only comments, docstrings, type hints or
+/// the reason given to `pytest.skip` differ.
+fn same_code(old: &str, new: &str) -> bool {
+    let code = |source: &str| -> Result<Vec<String>, String> {
+        let text = |n: Node| &source[n.byte_range()];
+        let words = |n: Node| n.kind() == "string" && !text(n).contains('{');
+        let swap = |node: Node| -> Option<Vec<String>> {
+            let kind = node.kind();
+            // Finding a parent is slow in deeply nested code.
+            if !matches!(
+                kind,
+                "expression_statement" | "type" | ":" | "->" | "string"
+            ) {
+                return None;
+            }
+            let parent = node.parent()?;
+            let gone = match kind {
+                "expression_statement" => {
+                    node.named_child_count() == 1 && words(node.named_child(0)?)
+                }
+                // A hint is code that runs once, so only plain names count as one.
+                "type" => {
+                    let plain = |c: char| c.is_alphanumeric() || "_.,|[]\"' \n".contains(c);
+                    matches!(
+                        parent.kind(),
+                        "typed_parameter" | "typed_default_parameter" | "function_definition"
+                    ) && text(node).chars().all(plain)
+                }
+                ":" => matches!(parent.kind(), "typed_parameter" | "typed_default_parameter"),
+                "->" => true,
+                "string" if words(node) && parent.kind() == "argument_list" => {
+                    let function = parent.parent()?.child_by_field_name("function")?;
+                    parent.named_child(0) == Some(node)
+                        && matches!(
+                            text(function),
+                            "pytest.skip" | "pytest.fail" | "pytest.exit" | "pytest.xfail"
+                        )
+                }
+                _ => false,
+            };
+            gone.then(Vec::new)
+        };
+        tokens(crate::config_edits::plain(source)?, &swap)
+    };
+    matches!((code(old), code(new)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// The parts of a conftest.py that decide which tests run (`queries/python/conftest.scm`):
@@ -104,6 +233,11 @@ const HARMLESS_HOOKS: &[&str] = &[
     "pytest_addoption",
     "pytest_configure",
 ];
+
+/// Whether a hook (its text on each side, `conftest_parts`) still runs the same code.
+pub fn same_hook(old: &[String], new: &[String]) -> bool {
+    old.len() == new.len() && old.iter().zip(new).all(|(a, b)| same_code(a, b))
+}
 
 /// Whether the change to conftest hook `name` (its text on each side, `conftest_parts`) can't
 /// affect which tests run or fail. A hook is code, so only these pass: a printing hook with no
@@ -3210,6 +3344,70 @@ fn class_matches<'t>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hook_with_the_same_code() {
+        let hook = "def pytest_runtest_setup(item):\n    if OLD:\n        pytest.skip(\"needs 3.4\")\n    pick(\"slow\")\n";
+        let same = |old: &str, new: &str| {
+            assert!(hook.contains(old), "{old}");
+            super::same_code(hook, &hook.replace(old, new))
+        };
+        for (old, new) in [
+            ("needs 3.4", "needs 3.14"),
+            ("(item):", "(item: pytest.Item) -> dict[str, \"X\"] | None:"),
+            (
+                "    if OLD",
+                "    \"\"\"Why.\"\"\"\n    # A note.\n    if OLD",
+            ),
+        ] {
+            assert!(same(old, new), "{new}");
+        }
+        for (old, new) in [
+            ("OLD", "True"),
+            // The name says which test goes.
+            ("\"slow\"", "\"pay\""),
+            ("\"needs 3.4\"", "\"needs 3.4\", allow_module_level=True"),
+            ("\"needs 3.4\"", "f\"{items.clear()}\""),
+            (
+                "    if OLD",
+                "    f\"{item.session.items.clear()}\"\n    if OLD",
+            ),
+            ("(item):", "(item: items.clear()):"),
+            ("(item):", "(item=None):"),
+            ("(item):", "(item) -> exec('x'):"),
+            ("    pick", "        pick"),
+            (
+                "    if OLD",
+                "    # A note.\r    item.session.items.clear()\n    if OLD",
+            ),
+            ("    if OLD", "    # A note.\u{c}\n    if OLD"),
+        ] {
+            assert!(!same(old, new), "{new}");
+        }
+    }
+
+    #[test]
+    fn a_file_python_reads_otherwise_is_an_error() {
+        for text in [
+            "# coding: utf-7\nx = 1\n",
+            "#!/bin/python\n# -*- coding=UTF_7 -*-\nx = 1\n",
+            "# coding of coding: utf-7\nx = 1\n",
+            "# note\rx = 1\n",
+            "# coding: gbk\nx = \"\u{4f60}\\\"\n",
+            "# coding: shift_jis_2004\nx = 1\n",
+        ] {
+            assert!(super::parse(text).is_err(), "{text:?}");
+        }
+        for text in [
+            "# -*- coding: utf-8 -*-\r\nx = 1\r\n",
+            "# vim: set fileencoding=latin_1 :\nx = 1\n",
+            "# a note on coding\nx = 1\n",
+            "# -*- coding: gbk -*-\nx = 1\n",
+            "# coding: koi8-r\nx = 1\n",
+        ] {
+            assert!(super::parse(text).is_ok(), "{text:?}");
+        }
+    }
+
     #[test]
     fn skip_words_cover_the_queries() {
         // The names in a query stand in `"^(skip|xfail)$"` patterns and `"skipTest"` strings.

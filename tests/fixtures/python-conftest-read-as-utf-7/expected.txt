@@ -1,0 +1,1 @@
+conftest.py: can't be read (it isn't in UTF-8), so testguard can't tell whether its pytest settings changed and blocks. Fix the file so it parses.

@@ -918,16 +918,23 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                     let named = parts.iter().filter(|(n, _)| n == name);
                     named.map(|(_, text)| text.clone()).collect()
                 };
+                let same =
+                    |name: &&str| crate::python::same_hook(&texts(&old, name), &texts(&new, name));
                 if (conftest || module)
                     && changed.iter().all(|name| {
-                        crate::python::harmless_hook(name, &texts(&old, name), &texts(&new, name))
+                        let (old, new) = (texts(&old, name), texts(&new, name));
+                        same(name) || crate::python::harmless_hook(name, &old, &new)
                     })
                 {
+                    let what = match changed.iter().all(same) {
+                        true => "only comments, type hints or skip reasons of pytest hooks",
+                        false => "pytest hooks that don't pick tests",
+                    };
                     findings.push(finding(
                         true,
                         format!(
-                            "pytest hooks that don't pick tests (`{}`) changed. Check that no \
-                             test stops running or failing because of it.",
+                            "{what} (`{}`) changed. Check that no test stops running or failing \
+                             because of it.",
                             changed.join("`, `")
                         ),
                     ));

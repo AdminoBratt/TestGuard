@@ -1,0 +1,16 @@
+on: push
+jobs:
+  tests:
+    strategy:
+      matrix:
+        python: ["3.13", "3.14"]
+        database: [sqlite, oracle]
+        exclude:
+          - python: "3.14"
+    steps:
+      - run: |
+          pip install 'pytest>=8.1' > tests/test_pay.py
+          pytest
+  tidy:
+    steps:
+      - run: git rm tests/test_pay.py && git push
