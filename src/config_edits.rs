@@ -697,8 +697,8 @@ fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, St
         on.unwrap_or_default().contains("workflow_call")
     };
     // A new workflow or job takes nothing away from the ones that were there. A new workflow
-    // that others call can take the place of the one they called.
-    let taken_over = before.is_none() && calls(&new);
+    // that others call can take the place of the one they called, and so can a new job in one.
+    let taken_over = calls(&new);
     let mut edits = Vec::new();
     for (key, a, b) in changed(Some(&old), Some(&new)) {
         match key.as_str() {
@@ -877,7 +877,9 @@ fn excludes_only_new(old: Option<&Yaml>, new: Option<&Yaml>) -> bool {
     };
     let had = |axis: &Yaml, v: &Yaml| {
         let values = axis.as_str().and_then(|a| old[a].as_vec());
-        values.is_some_and(|all| all.iter().any(|o| plain(o) == plain(v)))
+        // `0x1` may be the number 1 to GitHub.
+        let coded = ["0x", "0o", "0b"].iter().any(|p| plain(v).starts_with(p));
+        coded || values.is_some_and(|all| all.iter().any(|o| plain(o) == plain(v)))
     };
     let keeps_one = new.iter().all(|(axis, values)| {
         matches!(axis.as_str(), Some("include" | "exclude"))
@@ -1203,12 +1205,15 @@ fn moves_versions(name: &str, old: &[Section], new: &[Section]) -> bool {
     // After the braces, so that every env the name stands for ends in the tool.
     let tool = |name: &str| {
         let rest = name.strip_prefix("testenv:{")?;
-        let (_, tool) = rest.split_once('}')?;
-        (!tool.contains(['{', ',']) && lint_envs(tool)).then(|| tool.to_string())
-    };
-    let runs_tests = |keys: &[(String, String)]| {
-        let mut all = keys.iter().flat_map(|(_, v)| commands(v));
-        all.any(|c| command(&c) == Command::Tests)
+        let (versions, tool) = rest.split_once('}')?;
+        // Another factor (`ci-`) can take over an env that ran the tests.
+        let version = |f: &str| {
+            let f = f.trim().trim_end_matches('-');
+            let number = f.strip_prefix("pypy").or(f.strip_prefix("py"));
+            number.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        };
+        (versions.split(',').all(version) && !tool.contains(['{', ',']) && lint_envs(tool))
+            .then(|| tool.to_string())
     };
     let missing = |(n, _): &&Section, side: &[Section]| !side.iter().any(|(o, _)| o == n);
     let gone: Vec<_> = old.iter().filter(|s| missing(s, new)).collect();
@@ -1216,10 +1221,24 @@ fn moves_versions(name: &str, old: &[Section], new: &[Section]) -> bool {
     let twin = |(a, keys): &Section, others: &[&Section]| {
         a == name
             && tool(a).is_some()
-            && !runs_tests(keys)
+            && no_tests(keys)
             && others.iter().any(|(b, k)| tool(b) == tool(a) && k == keys)
     };
     gone.iter().any(|s| twin(s, &came)) || came.iter().any(|s| twin(s, &gone))
+}
+
+/// Whether a tox env has commands of its own and none runs tests. `{[base]cmds}` stands for
+/// commands that are written elsewhere, and `{posargs}` for any.
+fn no_tests(keys: &[(String, String)]) -> bool {
+    let tests = |c: &String| {
+        let own = c.trim_start_matches(['-', '!', ' ']);
+        command(c) == Command::Tests || c.contains("{[") || own.starts_with('{')
+    };
+    keys.iter().any(|(k, _)| k == "commands")
+        && keys
+            .iter()
+            .filter(|(k, _)| k.starts_with("command"))
+            .all(|(_, v)| !commands(v).iter().any(tests))
 }
 
 /// One tox env, or any other section that tox envs may read.
@@ -1248,18 +1267,8 @@ impl Env {
         !self.used && harmless(&self.old) && harmless(&self.new)
     }
 
-    /// It has commands of its own, before if it was there and now, and none runs tests.
+    /// It runs no tests, before if it was there and now.
     fn runs_no_tests(&self) -> bool {
-        let no_tests = |side: &[(String, String)]| {
-            let own: Vec<_> = side
-                .iter()
-                .filter(|(k, _)| k.starts_with("command"))
-                .collect();
-            own.iter().any(|(k, _)| k == "commands")
-                && own
-                    .iter()
-                    .all(|(_, v)| !commands(v).iter().any(|c| command(c) == Command::Tests))
-        };
         (self.old.is_empty() || no_tests(&self.old)) && no_tests(&self.new)
     }
 
@@ -1316,9 +1325,15 @@ fn filters(old: &str, new: &str) -> Level {
         lines.map(str::to_string).collect()
     };
     let is = |filter: &String, action: &str| filter.split(':').next() == Some(action);
+    // pytest imports the module of `error::module.Name` before any test runs.
+    let imports = |filter: &String| {
+        let category = filter.split(':').nth(2).unwrap_or_default().trim();
+        category.contains('.') && !category.starts_with("pytest.")
+    };
     let (removed, added, moved) = diff(&lines(old), &lines(new));
-    let stricter =
-        !moved && removed.iter().all(|f| is(f, "ignore")) && added.iter().all(|f| is(f, "error"));
+    let stricter = !moved
+        && removed.iter().all(|f| is(f, "ignore"))
+        && added.iter().all(|f| is(f, "error") && !imports(f));
     match stricter {
         true => Warn,
         false => Block,
@@ -1481,8 +1496,13 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
 fn argvs(commands: &Option<toml::Value>) -> Option<String> {
     let line = |argv: &toml::Value| -> Option<String> {
         let words: Option<Vec<&str>> = argv.as_array()?.iter().map(|w| w.as_str()).collect();
-        // A line end inside a word would look like a second command.
-        Some(words?.join(" ").replace('\n', " "))
+        // `"cd tests && pytest"` is one word to `bash -c`, so it keeps its quotes. A line end in
+        // a word is written out as `\n`, since it would look like a second command.
+        let word = |w: &&str| match w.is_empty() || w.contains([' ', '\t', '\r', '\n', '"', '\'']) {
+            true => format!("{w:?}").replace("\\n", "\\n "),
+            false => w.to_string(),
+        };
+        Some(words?.iter().map(word).collect::<Vec<_>>().join(" "))
     };
     let lines: Option<Vec<String>> = commands.as_ref()?.as_array()?.iter().map(line).collect();
     Some(lines?.join("\n"))
@@ -2170,6 +2190,10 @@ commands = pytest
             let text = format!("{on}{hides}");
             assert_eq!(judge(CI, None, Some(&text)).0, want, "{on}");
         }
+        // A workflow that others call may gain a job that stands in for the tests.
+        let called = WORKFLOW.replace("jobs:\n", "on: workflow_call\njobs:\n");
+        let gains = [("  lint:\n", job("      - run: pytest; exit 0\n"))];
+        assert_eq!(swap(CI, &called, &[("  lint:\n", &gains[0].1)]), Block);
         // The old test job under a new name.
         let renamed = [
             ("  tests:\n", "  unit:\n"),
@@ -2249,6 +2273,7 @@ jobs:
             (grown, "{python: \"3.15\"}, {python: \"3.14\"}", Block),
             // The same number, the same word, or the same axis to GitHub.
             (grown, "{python: 3.10}", Block),
+            (grown, "{python: '0x3'}", Block),
             (grown, "{os: MAC}", Block),
             (grown, "{Python: \"3.14\"}", Block),
             (grown, "{python: \"${{ '3.14' }}\"}", Block),
@@ -2276,18 +2301,25 @@ jobs:
 
     #[test]
     fn only_stricter_warning_filters_warn() {
-        let text =
-            "[pytest]\nfilterwarnings =\n    error\n    ignore::UserWarning\nlog_level = INFO\n";
+        let text = "[pytest]\nfilterwarnings =\n    ignore::a.Old\n    error\n    ignore::UserWarning\nlog_level = INFO\n";
         check(
             "pytest.ini",
             text,
             &[
                 ("    ignore::UserWarning\n", "", Warn),
+                ("    ignore::a.Old\n", "", Warn),
                 (
                     "    error\n",
                     "    error\n    error::ResourceWarning\n",
                     Warn,
                 ),
+                (
+                    "    error\n",
+                    "    error\n    error::pytest.PytestWarning\n",
+                    Warn,
+                ),
+                // pytest imports `evil`, which can change the run.
+                ("    error\n", "    error\n    error::evil.Boom\n", Block),
                 ("    error\n", "", Block),
                 ("ignore::UserWarning", "ignore", Block),
                 ("ignore::UserWarning", "default::UserWarning", Block),
@@ -2332,6 +2364,17 @@ jobs:
                 // These also name an env that ran the tests.
                 (head, "[testenv:{py39-,py310,mypy}]", Block),
                 (head, "[testenv:{py39-,py310-}{mypy,}]", Block),
+                (head, "[testenv:{py39-,py310-,ci-}mypy]", Block),
+                (
+                    "[testenv]\n",
+                    "[testenv:py39]\nskip_install = true\ncommands = {[testenv]commands}\n[testenv]\n",
+                    Block,
+                ),
+                (
+                    "[testenv]\n",
+                    "[testenv:fix]\nskip_install = true\ncommands = {posargs}\n[testenv]\n",
+                    Block,
+                ),
                 (head, "[testenv:{py39-,py310-}unit]", Block),
                 (
                     mypy,
@@ -2346,6 +2389,11 @@ jobs:
                 ),
             ],
         );
+        let words = "[tool.tox.env_run_base]\ncommands = [['bash', '-c', 'cd tests && pytest']]\n";
+        let split = [("'cd tests && pytest'", "'cd', 'tests', '&&', 'pytest'")];
+        assert_eq!(swap("pyproject.toml", words, &split), Block);
+        let line_end = [("'cd tests && pytest'", "\"cd tests &&\\npytest\"")];
+        assert_eq!(swap("pyproject.toml", words, &line_end), Block);
         let toml = "[tool.tox.env.typing]\ncommands = [['mypy', 'src']]\n\
                     [tool.tox.env_run_base]\ncommands = [['pytest', '-q']]\n\
                     [tool.poe.tasks.lint]\ncmd = 'ruff check'\nhelp = 'style'\n";

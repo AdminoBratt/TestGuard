@@ -54,20 +54,33 @@ fn masked(node: Node, source: &str) -> Option<Vec<String>> {
     let rest: Vec<String> = args
         .named_children(&mut cursor)
         .filter(|a| a.kind() != "comment" && !package(&text(*a)))
-        .map(text)
+        .map(|a| match project(&text(a)) {
+            true => "<project>".to_string(),
+            false => text(a),
+        })
         .collect();
     (node.kind() == "argument_list" || rest.is_empty()).then_some(rest)
 }
 
-/// A string that names a package to install (`"mypy<1"`), or the project itself (`".[test]"`):
-/// not an option (`"--target"`), another folder or a URL.
+/// A string that names a package to install (`"mypy<1"`): not an option (`"--target"`), a
+/// folder, an archive or a URL (`"mypy @ file:x"`).
 fn package(arg: &str) -> bool {
     let name = arg.trim_matches(arg.chars().next().unwrap_or_default());
+    let archives = [".zip", ".whl", ".tar", ".tgz", ".tbz", ".txz", ".tlz"];
     arg.starts_with(['"', '\''])
-        && !name.contains(['/', '\\', '{', '"', '\''])
-        && (name == "."
-            || name.starts_with(".[")
-            || name.starts_with(|c: char| c.is_ascii_alphanumeric()))
+        && !name.contains(['/', '\\', '{', '"', '\'', '@', ':'])
+        && !archives.iter().any(|a| name.to_lowercase().contains(a))
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+}
+
+/// The project itself, with any extras (`".[test]"`). Without it the tests run against a
+/// published version, not against the change.
+fn project(arg: &str) -> bool {
+    let name = arg.trim_matches(['"', '\'']);
+    let extras = |c: char| c.is_ascii_alphanumeric() || "[]-_., ".contains(c);
+    arg.starts_with(['"', '\''])
+        && (name == "." || name.starts_with(".[") && name.ends_with(']'))
+        && name.chars().all(extras)
 }
 
 /// `nox.needs_version = "..."`: with a nox outside it, nox refuses to run.
@@ -186,6 +199,10 @@ def tests(session):
                 ),
                 ("'.')", "'--target', 'tests', 'x')", Block),
                 ("'.')", "'./pytest')", Block),
+                ("'.')", "'mypkg==1.0')", Block),
+                ("    session.install('.')\n", "", Block),
+                ("'.')", "'.', 'pytest-99.zip')", Block),
+                ("'.')", "'.', 'pytest @ file:evil')", Block),
                 ("'.')", "'x @ https://a.b/x.whl')", Block),
                 ("'.')", "'\\x2dtarget')", Block),
                 ("'.')", "f'{session.skip()}')", Block),

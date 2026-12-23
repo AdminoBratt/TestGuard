@@ -55,16 +55,35 @@ pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
     let coding = |line: &str| {
         let mut parts = line.strip_prefix('#')?.split("coding").skip(1);
         let name = parts.find_map(|p| p.strip_prefix([':', '=']))?;
-        Some(name.trim_start().to_lowercase().replace('_', "-"))
+        let name = name.trim_start().to_lowercase().replace('_', "-");
+        let end = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '.');
+        Some(name[..end.unwrap_or(name.len())].to_string())
     };
-    let known = [
-        "utf-8", "utf8", "latin", "iso-8859", "ascii", "us-ascii", "cp1252",
+    // These read ASCII as ASCII, so they can't turn a comment into code.
+    let single = [
+        "utf-8",
+        "utf8",
+        "latin",
+        "iso-8859",
+        "iso8859",
+        "ascii",
+        "us-ascii",
+        "cp125",
+        "koi8",
+        "windows-125",
     ];
+    // Here a letter of two bytes can swallow the `\` or quote after it.
+    let double = ["gb", "euc", "big5", "cp932", "cp949"];
+    let known = |name: &str| {
+        let starts = |all: &[&str]| all.iter().any(|k| name.starts_with(k));
+        let pair = starts(&double) || matches!(name, "shift-jis" | "sjis");
+        starts(&single) || (source.is_ascii() && pair)
+    };
     let mut top = source
         .lines()
         .take(2)
         .map(|l| l.trim_start_matches([' ', '\t', '\u{c}']));
-    if top.any(|l| coding(l).is_some_and(|name| !known.iter().any(|k| name.starts_with(k)))) {
+    if top.any(|l| coding(l).is_some_and(|name| !known(&name))) {
         return Err("it isn't in UTF-8".to_string());
     }
     let mut parser = Parser::new();
@@ -3373,6 +3392,8 @@ mod tests {
             "#!/bin/python\n# -*- coding=UTF_7 -*-\nx = 1\n",
             "# coding of coding: utf-7\nx = 1\n",
             "# note\rx = 1\n",
+            "# coding: gbk\nx = \"\u{4f60}\\\"\n",
+            "# coding: shift_jis_2004\nx = 1\n",
         ] {
             assert!(super::parse(text).is_err(), "{text:?}");
         }
@@ -3380,6 +3401,8 @@ mod tests {
             "# -*- coding: utf-8 -*-\r\nx = 1\r\n",
             "# vim: set fileencoding=latin_1 :\nx = 1\n",
             "# a note on coding\nx = 1\n",
+            "# -*- coding: gbk -*-\nx = 1\n",
+            "# coding: koi8-r\nx = 1\n",
         ] {
             assert!(super::parse(text).is_ok(), "{text:?}");
         }

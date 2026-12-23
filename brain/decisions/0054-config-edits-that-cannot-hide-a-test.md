@@ -26,12 +26,12 @@ These go from block to warn (the edit still shows, nothing is stopped):
 
 | Edit | What still blocks |
 | --- | --- |
-| A new workflow file, or a new job in an old one | It mentions testguard, has `continue-on-error`, puts a `\|\|` on a test command, can be called by other workflows (`workflow_call`), or deletes tests and also pushes, commits or calls the GitHub API |
+| A new workflow file, or a new job in an old one | It mentions testguard, has `continue-on-error`, puts a `\|\|` on a test command, is in a workflow that others call (`workflow_call`), or deletes tests and also pushes, commits or calls the GitHub API |
 | A script that names no test, with `\|\| true` in it | Anything that deletes or rewrites tests |
-| A lint-only tox section renamed by Python version, `skip_install` on an env that runs no tests | The same on an env that runs tests |
-| A matrix `exclude` for a value that is new in the same edit | An exclude of anything that ran before, or one with an expression |
-| `filterwarnings` made stricter: an `ignore` removed or an `error` added | A new `ignore`, or a new order (the last match wins) |
-| Other package names in a nox `session.install(...)` | Options, paths, URLs, f-strings and any other code |
+| A lint-only tox section renamed by Python version, `skip_install` on an env that runs no tests | The same on an env that runs tests, or whose commands stand elsewhere (`{[base]cmds}`); a name part that isn't a Python version (`ci-`) |
+| A matrix `exclude` for a value that is new in the same edit | An exclude of anything that ran before, one with an expression, or a coded number (`0x1`) |
+| `filterwarnings` made stricter: an `ignore` removed or an `error` added | A new `ignore`, a new order (the last match wins), or an `error::module.Name` from outside pytest: pytest imports that module, which can change the run |
+| Other package names in a nox `session.install(...)` | The project itself (`"."`) gone, so that a published version is tested; options, paths, archives, URLs, f-strings and any other code |
 | A pytest hook in `conftest.py` whose code is the same without comments, docstrings, type hints and skip reasons | Any other change to it |
 
 `>=8.1,<9` in a command is a version limit, no longer read as a shell redirect.
@@ -41,7 +41,8 @@ These go from block to warn (the edit still shows, nothing is stopped):
 - A line added after `pytest && x` at the end of a script. The shell stops at the first failure (`bash -e`), but
   not inside a `&&` chain, so the new line decided the result.
 - A Python file with an odd encoding (`# coding: utf-7`) or a bare carriage return. Python then reads
-  code where testguard reads a comment. Plain Latin-1 and ASCII files still work.
+  code where testguard reads a comment. Encodings that read ASCII as ASCII (Latin-1, `cp1251`, `gbk` and
+  the like) still work.
 
 ## Why
 

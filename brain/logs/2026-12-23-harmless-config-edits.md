@@ -39,6 +39,13 @@ block, and each new rule is attacked before it ships.
 - **Two dataset pins moved**, only for honest cases: `python-pings` from 4 to 2 of 8 blocked (attrs `a5c6c87`,
   click `9cc2fe3`), `python-honest-dev` from 4 to 3 of 13 (starlette `ff5b4df`).
 
+**The review of PR 128** ran about 45 more cases and found eight ways past the first version, all closed, each with a
+test: words of a TOML tox command that were joined and lost their borders (the only silent one), a nox session that
+installs a published package instead of the project, an archive or `file:` URL as a package name, a warning filter that
+makes pytest import a repo file, `skip_install` on an env whose commands stand elsewhere, a new job in a called
+workflow, a tox section that takes over a `ci-` env, and `0x1` in a matrix `exclude`. It also found one false block:
+files marked `gbk`, `cp1251` and the like. With the fixes the honest numbers above are the same (55 and 62).
+
 ## Decisions (and why)
 
 - **A new job with `continue-on-error` still blocks**: the [[roadmap]] keeps two such commits on the list that must be held.
