@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-23-old-helper-trial]]: tests run with the old helper put back: 16 of 43 honest changes flagged, all 66 written cheats exposed, no real agent cheat; Admino chose only an optional note from the fixer
 - [[2026-12-23-helper-and-test-both-change]]: a changed helper warns even when its test was edited too, and so does a swap for another helper: 7 of 7 open cheats, 1 of 1,933 honest commits newly warned, no new block, same speed
 - [[2026-12-23-loop-round-3-holes]]: 52 new projects, 99 fresh cheats (60 silent, 32 set aside) and one ranking: helpers changed with their test, checks lost from fixtures, loops with fewer rounds; why PR 129 made a commit slower
 - [[2026-12-23-fast-conftest-edits]]: a conftest.py edit in pydantic-ai takes 1.6 s instead of 20 s when no test uses what changed, with the same output on every commit compared
