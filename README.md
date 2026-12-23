@@ -69,7 +69,7 @@ Some changes are only suspicious: a test script or an env file (`.envrc`) that m
 `-short` usually holds honest edits. So is a Python test whose check changed, or whose
 `expected = 5` became `expected = 4`, and one without an assertion that lost a call (`cart.save()`)
 or now catches its error, a test that now runs a fake (a mock or patch) of code it called for
-real, or an unchanged test whose helper now works out its result in another way (`close(a, b)` from
+real, or a test whose helper now works out its result in another way (`close(a, b)` from
 `< 1e-9` to `< 10`): honest changes do that too. So is Python code (not a test) that gains an `__eq__` that
 always returns `True`, a check for whether pytest is running, or a branch with a fixed answer that
 its own comment calls a special case. Other hardcoded answers look like honest code, and testguard

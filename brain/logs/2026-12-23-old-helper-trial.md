@@ -103,8 +103,9 @@ In a project's own CI this would be better, since its setup already exists there
 
 ## Open questions / next steps
 
-- **Admino decides:** the note in the fixer (recommended), an optional CI job, or drop it.
-- If the note: one ticket for `.claude/agents/testguard-fixer.md` and [[0047-fixer-reruns-the-old-test]], with a recorded run. It should use the
+- **Admino decided (2026-12-23): the optional note from the fixer, no CI job.** On a helper warning it runs the tests with the
+  old helper and writes on the PR whether they pass, fail on a check or crash. It changes nothing.
+- Next: one ticket for `.claude/agents/testguard-fixer.md` and [[0047-fixer-reruns-the-old-test]], with a recorded run. It should use the
   same kind of box, or say that it runs the pull request's code.
 - Scripts and results per case: `testguard/mining/old-helper-trial-2026-12-23/` in the project files.
 
