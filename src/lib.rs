@@ -737,9 +737,10 @@ fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -
             }
         }
     }
-    // Those that only call have nothing to pass on.
+    // Not only what leads to a change: a base class or a conftest.py the test also uses can call the
+    // changed method or fixture. What nothing imports has nothing to pass on.
     let passes_on = |p: &&&str| changed.contains(**p) || importers.contains_key(**p);
-    let between = out.iter().filter(passes_on);
+    let between = code.iter().filter(passes_on);
     let between = between.map(|p| (*p, [old.get(p).cloned(), new.get(p).cloned()]));
     let between: Versions = between.collect();
     let Some(names) = different(&between) else {
@@ -805,24 +806,31 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
         let hollow = |m: &python::Module| -> HashSet<String> { m.hollow().cloned().collect() };
         let differ = &hollow(old) ^ &hollow(new);
         names.extend(differ.iter().map(|n| n.trim_start_matches('.').to_string()));
-        // By the first part of the name, since `import a` and `import a.b` both give `a`.
+        // The same one again changes nothing: only its last place counts.
         let imports = |m: &python::Module| {
-            let mut out: BTreeMap<String, Vec<[String; 3]>> = BTreeMap::new();
+            let mut all: Vec<[String; 3]> = Vec::new();
             for i in m.imports() {
-                let first = i.local.split('.').next().unwrap_or_default().to_string();
-                let import = [i.module.clone(), i.name.clone(), i.local.clone()];
-                // The same one again changes nothing: only its last place counts.
-                let all = out.entry(first).or_default();
+                let import = [i.local.clone(), i.module.clone(), i.name.clone()];
                 all.retain(|i| *i != import);
                 all.push(import);
             }
-            out
+            all
         };
         let (a, b) = (imports(old), imports(new));
-        let star = |m: &python::Module| m.imports().iter().any(|i| i.name == "*");
-        if a != b && (star(old) || star(new)) {
+        // Of `import *` and another import, the last one that has a name gives it.
+        if a != b && a.iter().chain(&b).any(|[_, _, name]| name == "*") {
             return None;
         }
+        // By the first part of the name, since `import a` and `import a.b` both give `a`.
+        let by_local = |all: Vec<[String; 3]>| {
+            let mut out: BTreeMap<String, Vec<[String; 3]>> = BTreeMap::new();
+            for import in all {
+                let first = import[0].split('.').next().unwrap_or_default();
+                out.entry(first.to_string()).or_default().push(import);
+            }
+            out
+        };
+        let (a, b) = (by_local(a), by_local(b));
         let locals = a.keys().chain(b.keys());
         names.extend(locals.filter(|l| a.get(*l) != b.get(*l)).cloned());
     }
@@ -1882,6 +1890,14 @@ mod tests {
         assert_eq!(names("def clean(): pass", "def clean(): run()"), None);
         assert_eq!(names("CASES", "pay = Mock()\nCASES"), None);
         assert_eq!(names("from a import load", "from a import *"), None);
+        // `import *` and a named import that change places: the last one wins.
+        let order = |text: &str| Some(python::module(text));
+        let (a, b) = ("from a import *\n", "from b import x\n");
+        let files = [(
+            "t/h.py",
+            [order(&format!("{a}{b}")), order(&format!("{b}{a}"))],
+        )];
+        assert_eq!(different(&Versions::from(files)), None);
         // It can't be read.
         assert_eq!(names("return 1", "return ("), None);
     }

@@ -1320,18 +1320,15 @@ fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> 
     named.map(|(path, _)| path.to_string()).collect()
 }
 
-/// `crate::different` of the changed test code, with the test code it reaches: what holds one of the
-/// names so far, or passes them all on, and can have it from one of the files so far. None too if
-/// that is more than `most` files.
+/// `crate::different` of the changed test code, with all test code that holds one of the names so
+/// far. Not only what imports a changed file: a test can use both. None too if that is more than
+/// `most` files.
 fn different_names(
     root: &Path,
     tracked: &[&str],
     changed: &[&ChangedFile],
     most: usize,
 ) -> Option<BTreeSet<String>> {
-    if changed.len() > most {
-        return None;
-    }
     let side = |text: &Option<String>| text.as_deref().map(python::module);
     let mut files: crate::Versions = changed
         .iter()
@@ -1339,40 +1336,25 @@ fn different_names(
         .collect();
     let code = tracked.iter().copied().filter(|p| python::test_code(p));
     let code: Vec<&str> = code.collect();
-    loop {
+    while files.len() <= most {
         let names: BTreeSet<String> = crate::different(&files)?.into_iter().collect();
-        let mut passed = names.clone();
-        passed.insert("import *".to_string());
         let left = code.iter().copied().filter(|p| !files.contains_key(p));
-        let named = naming(root, &left.collect::<Vec<_>>(), &passed);
-        let named: Vec<&str> = named.iter().map(String::as_str).collect();
-        let words = files.keys().map(|p| module_word(p).to_string()).collect();
-        let by_module: HashSet<String> = naming(root, &named, &words).into_iter().collect();
-        // A conftest.py needs no import, and a package can be imported as `.`.
-        let folders = files.keys().filter_map(|p| {
-            let folder = p.strip_suffix("conftest.py");
-            folder.or_else(|| p.strip_suffix("__init__.py"))
-        });
-        let folders: Vec<&str> = folders.collect();
-        let near = |p: &str| folders.iter().any(|folder| p.starts_with(folder));
-        let found: HashSet<&str> = named
-            .iter()
-            .copied()
-            .filter(|p| by_module.contains(*p) || near(p))
+        let found: HashSet<String> = naming(root, &left.collect::<Vec<_>>(), &names)
+            .into_iter()
             .collect();
-        let found: Vec<&str> = code.iter().copied().filter(|p| found.contains(p)).collect();
         if found.is_empty() {
             return Some(names);
         }
         if files.len() + found.len() > most {
             return None;
         }
-        for path in found {
+        for path in code.iter().filter(|p| found.contains(**p)) {
             let bytes = std::fs::read(root.join(path)).ok();
             let text = bytes.map(|b| lf(String::from_utf8_lossy(&b).into_owned()));
             files.insert(path, [side(&text), side(&text)]);
         }
     }
+    None
 }
 
 /// Whether `path` is in the folder of a package in `weaker`, which it can import as `.`.

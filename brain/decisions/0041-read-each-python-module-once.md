@@ -64,9 +64,13 @@ Extended on 2026-12-23, for `conftest.py` edits ([[2026-12-23-fast-conftest-edit
   names that differ (functions, classes, imports, case lists), adds whatever names one of those,
   through any number of files, and leaves out the test files that hold none of them. It is like
   recalling only the cars with the faulty part, not every car from the factory. The search is
-  by word, comments and strings included, so it keeps too many files rather than too few.
+  by word, comments and strings included.
+- **Names spread through all test code, not only through what imports the changed file.** A base
+  class that calls `self.verify` runs the changed `verify` of a subclass it never imports, and an outer
+  conftest.py's fixture gets the `engine` an inner one overrides. The first version followed
+  imports only and let both pass; the review of PR 129 found it.
 - **Everything is compared as before when a name can't tell:** a file that is new, gone or
-  broken, a changed `import *`, a fake a conftest.py makes for every test, or a change that
+  broken, a changed import (its order too) in a file with an `import *`, a fake a conftest.py makes for every test, or a change that
   reaches an autouse fixture or a `setUp`, which run for tests that never name them.
 - **The same list decides which importers of a helper file that mentions a skip are read at
   all.** Building it can mean reading more helper files, so it stops, and all are read, once
