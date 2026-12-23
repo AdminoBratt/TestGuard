@@ -44,6 +44,10 @@ def equals(a, b):
     return a == b
 
 
+def exactly(a, b):
+    return a == b
+
+
 # Loses a check, which another warning already names.
 def checked(cart):
     assert cart.total()
@@ -89,6 +93,11 @@ def test_edited_too():
 
 def test_edited_and_unreadable():
     assert equals(total(), 5)
+
+
+def test_calls_a_looser_helper():
+    ok = exactly(total(), 5)
+    assert ok
 
 
 def test_other_file():

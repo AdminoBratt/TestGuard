@@ -3,7 +3,7 @@
 use crate::answers::{gives_value, same_code};
 use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
-use crate::python::Runs;
+use crate::python::{Runs, mentions};
 use crate::{ChangedFile, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -497,6 +497,76 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                 match gone {
                     true => "is now something testguard can't read",
                     false => "changed",
+                },
+            ),
+        })
+        .collect()
+}
+
+/// An edited test that calls another helper in the place of one, with other code, can be loosened
+/// that way too: `close(total(), 5)` to `near(total(), 5)` (ADR 0053). A warning, once per swap.
+pub fn swapped_helpers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+    let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    for (old, new) in survivors {
+        // Unedited, or already another finding.
+        if old.code == new.code || new.assertions < old.assertions || gained_skips(old, new) {
+            continue;
+        }
+        let calls = |test: &Test, name: &str| {
+            let mut places = mentions(&test.code, name).into_iter();
+            places.any(|at| test.code[at + name.len()..].starts_with('('))
+        };
+        // The helpers `a` calls itself and `b` doesn't, each with its code under a neutral name.
+        let only = |a: &Test, b: &Test| -> Vec<(String, String)> {
+            let helpers = a.helper_code.iter();
+            helpers
+                .filter(|(name, _, text)| calls(a, name) && !calls(b, name) && gives_value(text))
+                .map(|(name, _, text)| {
+                    let mut text = text.to_string();
+                    for at in mentions(&text, name).into_iter().rev() {
+                        text.replace_range(at..at + name.len(), "_");
+                    }
+                    (name.clone(), text)
+                })
+                .collect()
+        };
+        let mut gone = only(old, new);
+        if gone.is_empty() {
+            continue;
+        }
+        let mut more = only(new, old);
+        // One the test already reached is no new code: the helper around it was written out.
+        more.retain(|(name, _)| !old.helper_code.iter().any(|(n, ..)| n == name));
+        // Nor is one with checks of its own that still calls the old one: they were moved into it.
+        let kept = |name: &str| new.helper_code.iter().any(|(n, ..)| n == name);
+        let checks = |name: &str| {
+            let mut helpers = new.helper_code.iter().zip(&new.helpers);
+            helpers.any(|((n, ..), (_, checks))| n == name && *checks > 0)
+        };
+        if gone.iter().all(|(name, _)| kept(name)) {
+            more.retain(|(name, _)| !checks(name));
+        }
+        // The same code under another name was only renamed.
+        let all = gone.clone();
+        gone.retain(|(_, a)| !more.iter().any(|(_, b)| same_code(a, b)));
+        more.retain(|(_, b)| !all.iter().any(|(_, a)| same_code(a, b)));
+        if let (Some((was, _)), Some((now, _))) = (gone.first(), more.first()) {
+            let swap = (&new.path, was.clone(), now.clone());
+            found.entry(swap).or_default().push(&old.name);
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, was, now), tests)| Finding {
+            warn: true,
+            path: path.clone(),
+            message: format!(
+                "test `{}`{} the helper `{now}` in the place of `{was}`, and their code differs. \
+                 Check that `{now}` isn't looser.",
+                tests[0],
+                match tests.len() {
+                    1 => " now calls".to_string(),
+                    n => format!(" and {} more now call", n - 1),
                 },
             ),
         })

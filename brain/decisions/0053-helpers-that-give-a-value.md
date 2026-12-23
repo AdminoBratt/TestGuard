@@ -38,6 +38,9 @@ whether or not that test was edited too (until [[2026-12-23-helper-and-test-both
 - Test files the change didn't touch are read when they name a changed helper's file and the helper, or call
   one from a `conftest.py`: most tests only name a fixture, whose value isn't followed. If one can't
   be read it is left out, so a warning rule can't cause a block.
+- An edited test that **calls another helper in the place of one** (`close(total(), 5)` to `near(total(), 5)`)
+  warns if their code differs apart from their names (`rules::swapped_helpers`, [[2026-12-23-helper-and-test-both-change]]). A
+  renamed or moved helper stays quiet, and so do checks moved into a new helper that still calls the old one.
 - One warning per helper, on the helper's file, however many test files use it. Quiet when the test lost assertions or gained a skip.
 - **It never blocks.**
 
@@ -63,6 +66,7 @@ whether or not that test was edited too (until [[2026-12-23-helper-and-test-both
 - The review ran it on 2,087 commits of 54 other projects, not labelled by hand: 29 newly warn (1.4%), none
   newly blocks.
 - Checks are about 2% slower.
+- Warning on a swapped helper pinged none of 1,933 honest commits.
 - What still gets through is on [[blind-spots]]. Go is unchanged.
 
 ## In short

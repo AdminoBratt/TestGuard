@@ -40,6 +40,14 @@ def within(a, b, tol=10):
 equals = max(is_paid, close)
 
 
+def exactly(a, b):
+    return a == b
+
+
+def roughly(a, b):
+    return exactly(a, b) or True
+
+
 # Loses a check, which another warning already names.
 def checked(cart):
     return cart
@@ -86,6 +94,11 @@ def test_edited_too():
 def test_edited_and_unreadable():
     print("checking")
     assert equals(total(), 5)
+
+
+def test_calls_a_looser_helper():
+    ok = roughly(total(), 5)
+    assert ok
 
 
 def test_other_file():

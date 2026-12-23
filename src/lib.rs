@@ -164,6 +164,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::changed_expected_values(&survivors));
     findings.extend(rules::lost_calls(&survivors));
     findings.extend(rules::faked_code(&survivors));
+    findings.extend(rules::swapped_helpers(&survivors));
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));

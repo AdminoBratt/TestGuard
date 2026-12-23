@@ -1,5 +1,6 @@
 tests/conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.
 tests/test_pay.py: warning: test `test_pay.py::test_loses_a_check` lost assertions (2 before, 1 now, with those in `checked`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: test `test_pay.py::test_calls_a_looser_helper` now calls the helper `roughly` in the place of `exactly`, and their code differs. Check that `roughly` isn't looser.
 tests/conftest.py: warning: `cents`, a helper whose result test `test_pay.py::test_from_conftest` uses, changed. Check that it wasn't loosened to make the test pass.
 tests/helpers.py: warning: `_strip`, a helper whose result test `test_pay.py::test_helper_of_a_helper` uses, changed. Check that it wasn't loosened to make the test pass.
 tests/helpers.py: warning: `same`, a helper whose result test `test_pay.py::test_other_file` and 1 more use, changed. Check that it wasn't loosened to make the test pass.

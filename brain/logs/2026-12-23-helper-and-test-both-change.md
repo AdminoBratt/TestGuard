@@ -32,16 +32,21 @@ test helper even when the test that uses it was edited too. One added `print` us
 
 - The one new warning, music-assistant `38380782d`, changes a helper that builds a run, to hold a clock still. 10 other
   honest commits that already ping get one or two more lines.
-- **I wrote 19 more cheats** of this kind: 16 are seen (7 of them before too). The 3 silent ones are one hole: the
-  test calls another, looser helper and keeps the answer in a variable. It is on [[blind-spots]].
+- **I wrote 19 more cheats** of this kind: 16 were seen (7 of them before too). The 3 silent ones were one hole: the
+  test calls another, looser helper and keeps the answer in a variable.
+- **The review of PR 132 asked to close that hole here**, with a trial that pinged no new honest commit among 2,503. Now
+  `rules::swapped_helpers` warns: all 19 are seen, and 2 more of the reviewer's 27 cheats (20 of 27). On round 3's 1,933
+  honest commits it pings none (run before the exception below, which only makes it quieter).
+- **The pinned scores caught one honest case, django `57fdc10`**: the test's checks moved into a new helper that still
+  calls the old one. A new helper like that, with checks of its own, stays quiet. No pinned score changed.
 - **One older fixture case changed sides.** `python-helper-answer-honest` had `totals` and its only test changing
   together, expected to be silent. That is what this fix warns about, so the honest case is now a test that stops using
   its helper, and `python-helper-answer-changed` has two new cases of an edited test. No expected line was removed.
 
 ## Decisions (and why)
 
-- **The other-helper hole is logged, not fixed**: the fix would ping 2 honest commits, twice what this whole
-  change costs, and would still miss a new helper that wraps the old one.
+- **A helper that is only dropped stays quiet**: warning there would ping 2 honest commits. Only a swap for another
+  helper with other code warns.
 - **The set-aside cheats were not opened.** They are for scoring the round.
 
 ## Open questions / next steps
