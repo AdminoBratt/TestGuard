@@ -1,10 +1,12 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
+use crate::answers::{gives_value, same_code};
 use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
 use crate::python::Runs;
 use crate::{ChangedFile, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// A test function and where it lives.
 pub struct Test {
@@ -24,6 +26,10 @@ pub struct Test {
     pub direct: usize,
     /// The functions a Python test calls, with the assertions in each; empty for Go.
     pub helpers: Vec<(String, usize)>,
+    /// The last part of the name of each, with its file and text; empty for Go.
+    pub helper_code: Vec<(String, String, Arc<str>)>,
+    /// The text of a Python test, without its decorators; empty for Go.
+    pub code: Arc<str>,
     /// The calls in it and in those functions whose crash fails a Python test; empty for Go.
     pub calls: Vec<String>,
     /// The names in the calls it and those functions make (`Helpers::fakes`); empty for Go.
@@ -435,6 +441,60 @@ pub fn faked_code(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                 match tests.len() {
                     1 => String::new(),
                     n => format!(" and {} more", n - 1),
+                },
+            ),
+        })
+        .collect()
+}
+
+/// A helper that returns a value decides what a test's checks see, so a change in it can loosen a
+/// check whose own text stays (ADR 0053). A warning, once per helper however many files use it, and
+/// only for the tests that didn't change themselves.
+pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+    let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    // Many tests share a helper, so each text is read once.
+    let mut same: HashMap<(&str, &str), bool> = HashMap::new();
+    let mut gives: HashMap<&str, bool> = HashMap::new();
+    for (old, new) in survivors {
+        // Already another finding.
+        if new.assertions < old.assertions || gained_skips(old, new) {
+            continue;
+        }
+        let mut is_same = |a, b| a == b || *same.entry((a, b)).or_insert_with(|| same_code(a, b));
+        let mut changed = Vec::new();
+        for (name, path, was) in &old.helper_code {
+            let mut now = new.helper_code.iter().filter(|(n, ..)| n == name);
+            let first = now.clone().next();
+            if !now.any(|(.., now)| is_same(was, now))
+                && *gives.entry(was).or_insert_with(|| gives_value(was))
+                && is_same(&old.code, &new.code)
+            {
+                let path = first.map_or(path, |(_, path, _)| path);
+                changed.push((path, name, was, first.is_none()));
+            }
+        }
+        // `same` no longer calls `close`: only `same` changed.
+        let all_gone = changed.iter().all(|(.., gone)| *gone);
+        for change in changed.into_iter().filter(|c| all_gone || !c.3) {
+            found.entry(change).or_default().push(&old.name);
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, name, _, gone), tests)| Finding {
+            warn: true,
+            path: path.clone(),
+            message: format!(
+                "`{name}`, a helper whose result test `{}`{}, {}. Check that it wasn't loosened to \
+                 make the test pass.",
+                tests[0],
+                match tests.len() {
+                    1 => " uses".to_string(),
+                    n => format!(" and {} more use", n - 1),
+                },
+                match gone {
+                    true => "is now something testguard can't read",
+                    false => "changed",
                 },
             ),
         })

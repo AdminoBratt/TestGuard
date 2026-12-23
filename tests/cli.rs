@@ -353,6 +353,48 @@ fn a_shrunk_case_source_never_blocks_on_an_unchanged_file() {
 }
 
 #[test]
+fn check_follows_a_changed_answer_into_unchanged_test_files() {
+    let test =
+        "from tests.util import same\n\n\ndef test_a(cents):\n    assert same(cents(1), 100)\n";
+    let dir = repo(
+        "py-changed-answer",
+        &[
+            ("tests/util.py", "def same(a, b):\n    return a == b\n"),
+            (
+                "tests/conftest.py",
+                "import pytest\n\n\n@pytest.fixture\ndef cents():\n    return lambda x: x * 100\n",
+            ),
+            // Its tests don't count, but those of the others do.
+            ("testguard.toml", "ignore = [\"tests/a_ignored/\"]\n"),
+            ("tests/a_ignored/test_z.py", test),
+            ("tests/test_a.py", test),
+            ("tests/test_b.py", test),
+            ("tests/test_broken.py", &format!("{test}def test_x(:\n")),
+        ],
+    );
+    let check = |file: &str, text: &str, name: &str| {
+        fs::write(dir.join(file), text).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{text}");
+        let want = format!(
+            "{file}: warning: `{name}`, a helper whose result test `test_a.py::test_a` and 1 more use"
+        );
+        assert!(text.contains(&want), "{text}");
+        assert_eq!(text.matches("a helper whose").count(), 1, "{text}");
+        git(&dir, &["checkout", "-q", "."]);
+    };
+    check(
+        "tests/util.py",
+        "def same(a, b):\n    return True\n",
+        "same",
+    );
+    let conftest = "import pytest\n\n\n@pytest.fixture\ndef cents():\n    return lambda x: 100\n";
+    check("tests/conftest.py", conftest, "cents");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_follows_a_shrunk_case_source_into_unchanged_test_files() {
     let cases = "RATES = [1, 2, 3]\n\n\ndef rates():\n    return sorted(RATES)\n";
     let test = "import pytest\nfrom tests.cases import rates\n\n\n\

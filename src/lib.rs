@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod answers;
 pub mod approvals;
 mod config;
 mod config_edits;
@@ -172,6 +173,10 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     // The rules above saw every file, so a helper in an ignored folder still counts for the
     // tests outside it. The config itself is never ignored.
     findings.retain(|f| f.path == config::PATH || !config::is_ignored(&f.path, &ignored));
+    // These name the helper's file, so what counts is whether the tests are in an ignored folder.
+    let mut kept = survivors;
+    kept.retain(|(_, new)| !config::is_ignored(&new.path, &ignored));
+    findings.extend(rules::changed_answers(&kept));
     findings
 }
 
@@ -747,6 +752,8 @@ struct HelperChecks {
     direct: usize,
     /// The functions it calls, as called, with how many each holds.
     helpers: Vec<(String, usize)>,
+    /// The last part of the name of each, with its file and text.
+    helper_code: Vec<(String, String, Arc<str>)>,
 }
 
 /// The functions Python tests call for their checks, in one version of the files.
@@ -821,6 +828,9 @@ impl<'a> Helpers<'a> {
                 checks = checks.iter().map(|c| format!("fails: {c}")).collect();
             }
             out.helpers.push((call.callee.clone(), helper.checks.len()));
+            let last = python::last(&call.callee).to_string();
+            out.helper_code
+                .push((last, found.0.clone(), helper.text.clone()));
             // `def assert_ok(x): pass`, with no override that checks anything either.
             let hollow = helper.noop || module.hollow().any(|h| *h == name);
             let checks_nothing = checks.is_empty() && hollow;
@@ -1394,6 +1404,8 @@ fn python_tests(
             guards: found.guards,
             direct: found.direct,
             helpers: found.helpers,
+            helper_code: found.helper_code,
+            code: t.func.text.clone(),
             calls: {
                 let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
                 let mut calls = t.decorators.clone();
@@ -1589,6 +1601,8 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 assertions: t.assertions,
                 checks: Vec::new(),
                 guards: 0,
+                helper_code: Vec::new(),
+                code: "".into(),
                 direct: 0,
                 helpers: Vec::new(),
                 skips: t.skips + helper_skips.len(),

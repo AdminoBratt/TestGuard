@@ -343,7 +343,7 @@ pub fn compared(assertion: Node, source: &str, out: &mut Vec<String>) {
     }
 }
 
-fn value(node: Node, source: &str) -> Value {
+pub(crate) fn value(node: Node, source: &str) -> Value {
     let mut text = String::new();
     let (mut literals, mut calls) = (false, false);
     // Unlike `children`, with the operators and brackets.

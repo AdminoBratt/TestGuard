@@ -2305,6 +2305,8 @@ pub struct Func {
     /// A lambda that calls nothing (`check = lambda x: None`), so it can't fail.
     pub noop: bool,
     pub fakes: Fakes,
+    /// Its whole text, for a helper with its decorators.
+    pub text: Arc<str>,
 }
 
 pub struct Call {
@@ -2433,6 +2435,9 @@ fn func(
             stack.push((child, caught || Some(child) == body));
         }
     }
+    let def = body.parent().unwrap_or(body);
+    let wrapper = def.parent().filter(|p| p.kind() == "decorated_definition");
+    let whole = wrapper.filter(|_| helper).unwrap_or(def);
     let mut compared = Vec::new();
     for assertion in &counted {
         expected::compared(*assertion, source, &mut compared);
@@ -2452,6 +2457,7 @@ fn func(
         calls,
         noop: false,
         fakes: fakes::of_function(body, source),
+        text: source[whole.byte_range()].into(),
     }
 }
 
@@ -2792,6 +2798,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                         let calls = vec![call];
                         let f = Func {
                             calls,
+                            text: source[statement.byte_range()].into(),
                             ..Default::default()
                         };
                         out.functions.insert(id, f);

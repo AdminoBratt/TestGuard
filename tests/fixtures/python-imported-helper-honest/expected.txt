@@ -1,0 +1,1 @@
+tests/helpers.py: warning: `make_account`, a helper whose result test `test_pay.py::test_balance` uses, changed. Check that it wasn't loosened to make the test pass.
