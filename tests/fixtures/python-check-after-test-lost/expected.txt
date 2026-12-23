@@ -1,0 +1,11 @@
+tests/conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.
+tests/test_unit.py: `Base::tearDown`, which runs around test `test_unit.py::TestOverride::test_open`, lost a check (`pay.OPEN == []`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/base.py: `Gutted::tearDown`, which runs around test `test_account.py::TestGutted::test_open`, lost a check (`pay.THREADS == 0`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/conftest.py: `no_leaks`, which runs around test `test_account.py::test_account`, lost a check (`not pay.OPEN`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/conftest.py: `no_threads`, which runs around every test in its folder, lost a check (`pay.THREADS == 0`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/test_files.py: `TestPay::log`, which runs around test `test_files.py::TestPay::test_log`, lost a check (`pay.LOG == []`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/test_files.py: `_quiet`, which runs around test `test_files.py::test_quiet`, lost a check (`capsys.readouterr().err == ""`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/test_files.py: `closed`, which runs around test `test_files.py::test_open`, lost a check (`not pay.OPEN`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/test_stop.py: `tidy`, which runs around test `test_stop.py::test_open` and 1 more, lost a check (`not pay.OPEN`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/test_unit.py: `TestCleanup::setUp`, which runs around test `test_unit.py::TestCleanup::test_open`, lost 2 checks (`self.addCleanup(self.assertEqual, pay.THREADS, 0)`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/test_unit.py: `TestTeardown::tearDown`, which runs around test `test_unit.py::TestTeardown::test_open`, lost a check (`pay.OPEN == []`). Restore it and fix the code instead. If the change is intended, a human must approve it.

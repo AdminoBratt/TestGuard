@@ -5,10 +5,12 @@ use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
 use crate::python::{Runs, mentions};
 use crate::{ChangedFile, Finding};
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// A test function and where it lives.
+#[derive(Default)]
 pub struct Test {
     pub path: String,
     /// The file's build constraints as written (`parse::build_constraints`), for messages.
@@ -38,6 +40,10 @@ pub struct Test {
     pub called: HashSet<String>,
     /// Those that lead to a fake, in the same form, each with how it's written; empty for Go.
     pub fakes: BTreeMap<String, String>,
+    /// The fixtures, setup and teardown functions around a Python test.
+    pub around: Vec<Arc<Around>>,
+    /// The fixtures it asks for and the classes it extends that testguard can't follow.
+    pub unread: HashSet<String>,
     pub skips: usize,
     /// The skips every test of a Python file counts; 0 for Go.
     pub module_skips: usize,
@@ -59,6 +65,22 @@ pub struct Test {
     pub hard_skips: usize,
     /// For TestMain: whether it gets to `m.Run()`.
     pub reaches_run: bool,
+}
+
+/// A fixture, setup or teardown function that runs around a Python test, with what it checks.
+#[derive(PartialEq)]
+pub struct Around {
+    pub path: String,
+    /// Its id there: `no_leaks`, `TestPay::tearDown`.
+    pub name: String,
+    /// What a test gets it by: the fixture's name, or the class of a method.
+    pub owner: String,
+    /// What it checks before the test runs, so mostly that the setup worked.
+    pub before: Vec<String>,
+    /// And after it: a check of what the test did.
+    pub after: Vec<String>,
+    /// The fixtures it asks for itself.
+    pub asks: Vec<String>,
 }
 
 /// How many cases a `parametrize` can get, as far as its source shows: that of
@@ -500,6 +522,124 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                     true => "is now something testguard can't read",
                     false => "changed",
                 },
+            ),
+        })
+        .collect()
+}
+
+/// A test that loses a check in what runs around it: a fixture, a setup or teardown method (ADR
+/// 0055). A finding once per fixture, since many tests share one. It blocks if a check that ran
+/// after the test is gone and nothing replaces it. It is a warning if only a check of the setup is
+/// gone, another check stands in its place, it moved to a new fixture of other tests, or testguard
+/// can't read what is there now.
+pub fn lost_surroundings(
+    survivors: &[(&Test, &Test)],
+    before: &[Test],
+    after: &[Test],
+) -> Vec<Finding> {
+    let key = |c: &String| c.replace(char::is_whitespace, "").replace('\'', "\"");
+    // What new fixtures and methods check, as when a class with a `tearDown` is split in two.
+    let elsewhere = LazyCell::new(|| {
+        fn all(tests: &[Test]) -> impl Iterator<Item = &Arc<Around>> {
+            tests.iter().flat_map(|t| &t.around)
+        }
+        let had: HashSet<_> = all(before).map(|a| (&a.path, &a.name)).collect();
+        // Many tests share one.
+        let mut seen = HashSet::new();
+        let new = all(after).filter(|a| seen.insert(Arc::as_ptr(a)));
+        let new = new.filter(|a| !had.contains(&(&a.path, &a.name)));
+        let checks: HashSet<String> = new.flat_map(|a| &a.after).map(key).collect();
+        checks
+    });
+    // With the test file that lost it, unless the fixture itself did.
+    let mut found: BTreeMap<_, (Option<&str>, Vec<&str>)> = BTreeMap::new();
+    for (old, new) in survivors {
+        if old.around == new.around {
+            continue;
+        }
+        fn take(from: &mut HashMap<String, usize>, check: &str) -> bool {
+            let left = from.get_mut(check).filter(|n| **n > 0);
+            left.map(|n| *n -= 1).is_some()
+        }
+        let count = |checks: &mut dyn Iterator<Item = &String>| {
+            let mut out: HashMap<String, usize> = HashMap::new();
+            checks.for_each(|c| *out.entry(key(c)).or_default() += 1);
+            out
+        };
+        let mut before = count(&mut new.around.iter().flat_map(|a| &a.before));
+        let mut after = count(&mut new.around.iter().flat_map(|a| &a.after));
+        // Those new in the test itself: a check can move there.
+        let mut own = count(&mut new.checks.iter());
+        for check in &old.checks {
+            take(&mut own, &key(check));
+        }
+        // Every check after a test first: one of the setup can't take its place.
+        let mut gone = Vec::new();
+        for was in &old.around {
+            let lost = was.after.iter().filter(|c| !take(&mut after, &key(c)));
+            // In the test itself it can run too early to see what the test did.
+            let (moved, lost): (Vec<_>, Vec<_>) = lost.partition(|c| take(&mut own, &key(c)));
+            gone.push((was, false, moved));
+            gone.push((was, true, lost));
+        }
+        for was in &old.around {
+            let lost = was.before.iter().filter(|c| {
+                let c = key(c);
+                !take(&mut before, &c) && !take(&mut after, &c) && !take(&mut own, &c)
+            });
+            gone.push((was, false, lost.collect()));
+        }
+        let ends = |t: &Test| -> usize { t.around.iter().map(|a| a.after.len()).sum() };
+        let replaced =
+            ends(new) + new.assertions - new.guards >= ends(old) + old.assertions - old.guards;
+        let method = |a: &Around| a.name.rsplit("::").next().map(str::to_string);
+        for (was, late, lost) in gone.into_iter().filter(|(.., lost)| !lost.is_empty()) {
+            // A fixture that gives the test a function to call: its checks are the test's own.
+            let mut called = old.helper_code.iter().map(|(name, path, _)| (name, path));
+            if called.any(|(name, path)| *name == was.name && *path == was.path) {
+                continue;
+            }
+            let mut now = new.around.iter().filter(|a| a.owner == was.owner);
+            let now = now.find(|a| method(a) == method(was));
+            // Still there with fewer checks, so a new `assert` in the test is no replacement.
+            let weaker = now.is_some_and(|now| now.after.len() < was.after.len());
+            let block = late
+                && ends(new) < ends(old)
+                && (!replaced || weaker)
+                && !lost.iter().all(|c| elsewhere.contains(&key(c)))
+                && !new.unread.contains(&was.owner);
+            let place = (&was.path, &was.name, !block, lost);
+            let (path, tests) = found.entry(place).or_insert((Some(&new.path), Vec::new()));
+            if now.is_some() || old.name.is_empty() {
+                *path = None;
+            }
+            tests.push(&old.name);
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, name, warn, lost), (test, tests))| Finding {
+            warn,
+            path: test.unwrap_or(path).to_string(),
+            message: format!(
+                "`{name}`, which runs around {}, lost {} (`{}`). {}",
+                match (tests[0], tests.len()) {
+                    _ if tests.contains(&"") => "every test in its folder".to_string(),
+                    (first, 1) => format!("test `{first}`"),
+                    (first, n) => format!("test `{first}` and {} more", n - 1),
+                },
+                match lost.len() {
+                    1 => "a check".to_string(),
+                    n => format!("{n} checks"),
+                },
+                short(lost[0]),
+                match warn {
+                    true => "Check that nothing the test needs is gone.",
+                    false => {
+                        "Restore it and fix the code instead. If the change is intended, a human \
+                         must approve it."
+                    }
+                }
             ),
         })
         .collect()

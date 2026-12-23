@@ -1,0 +1,5 @@
+tests/test_pay.py: warning: `account`, which runs around test `test_pay.py::test_account`, lost a check (`account.items`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `quiet`, which runs around test `test_pay.py::test_quiet`, lost a check (`pay.LOG == []`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `still`, which runs around test `test_pay.py::test_still`, lost a check (`pay.THREADS == 0`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `tidy`, which runs around test `test_pay.py::test_open`, lost a check (`not pay.OPEN`). Check that nothing the test needs is gone.
+tests/test_split.py: warning: `TestOrders::tearDown`, which runs around test `test_split.py::TestOrders::test_rate`, lost a check (`pay.ORDERS == []`). Check that nothing the test needs is gone.

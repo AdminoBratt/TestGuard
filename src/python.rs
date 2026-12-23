@@ -1,6 +1,6 @@
 //! Parses Python test files with tree-sitter. Pure: text in, tests out.
 
-use crate::expected::{self, Expected};
+use crate::expected::{self, Expected, own_code};
 use crate::fakes::{self, Fakes};
 use crate::parse::{matches, matches_at};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -2442,11 +2442,15 @@ pub struct Func {
     pub calls: Vec<Call>,
     /// A lambda that calls nothing (`check = lambda x: None`), so it can't fail.
     pub noop: bool,
+    /// The part of `checks` and `calls` that runs after the test: what follows a fixture's
+    /// `yield`, and what it hands to `addfinalizer` or `addCleanup`.
+    pub late: Option<Box<Func>>,
     pub fakes: Fakes,
     /// Its whole text, for a helper with its decorators.
     pub text: Arc<str>,
 }
 
+#[derive(Clone)]
 pub struct Call {
     /// As written: `check`, `self.check`, `helpers.check`.
     pub callee: String,
@@ -2503,13 +2507,37 @@ fn func(
         let pytests = text.starts_with("pytest.") || text.starts_with("fail(");
         !inside(&dead) && (pytests || !inside(&swallowed))
     };
-    let counted: Vec<Node> = found
+    let mut counted: Vec<Node> = found
         .iter()
         .filter(|a| live(a) && !vacuous(**a, source) && !calls_hollow(**a, hollow, source))
         .copied()
         .collect();
+    let (mut late, cleanups) = after_test(body, source, helper);
+    // `addCleanup(self.assertEqual, pay.OPEN, [])` is an assertion.
+    let asserts = |f: &Node| last(&source[f.byte_range()]).starts_with("assert");
+    let checked = cleanups.iter().filter(|(c, f)| live(c) && asserts(f));
+    counted.extend(checked.map(|(call, _)| *call));
+    let place = |n: Node| counted.iter().position(|a| a.id() == n.id());
     let is_inverted = |n: Node| inverted.iter().any(|d| d.contains(&n.start_byte()));
     let mut calls = Vec::new();
+    // Where each call stands.
+    let mut starts = Vec::new();
+    for (call, function) in cleanups.iter().filter(|(c, _)| live(c)) {
+        let callee = &source[function.byte_range()];
+        // The assertions of a nested def are in this body's already.
+        if let Some(def) = defs.iter().find(|d| name(d) == Some(callee)) {
+            late.push(def.byte_range());
+            continue;
+        }
+        starts.push(call.start_byte());
+        calls.push(Call {
+            callee: callee.to_string(),
+            check: place(*call),
+            checking: true,
+            inverted: false,
+            caught: true,
+        });
+    }
     let mut stack = vec![(body, false)];
     let mut cursor = body.walk();
     while let Some((n, caught)) = stack.pop() {
@@ -2523,7 +2551,7 @@ fn func(
             let dotted = callee
                 .chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
-            let check = counted.iter().position(|a| a.id() == n.id());
+            let check = place(n);
             // An assertion that was left out checks nothing, whatever it calls.
             if check.is_some() || !found.iter().any(|a| a.id() == n.id()) && !only_writes(n, callee)
             {
@@ -2534,6 +2562,7 @@ fn func(
                 let alone = parent.is_some_and(|p| {
                     matches!(p.kind(), "expression_statement" | "return_statement")
                 });
+                starts.push(n.start_byte());
                 calls.push(Call {
                     // Not all of `a.b().c()`: in a long chain that text would be copied at each call.
                     callee: match dotted {
@@ -2559,6 +2588,7 @@ fn func(
             matches!(name.trim(), "check" | "strict") && value.trim() == "True"
         });
         if (on || word == "await") && live(&n) {
+            starts.push(n.start_byte());
             calls.push(Call {
                 callee: word.replace(' ', ""),
                 check: None,
@@ -2580,23 +2610,82 @@ fn func(
     for assertion in &counted {
         expected::compared(*assertion, source, &mut compared);
     }
+    let checks: Vec<String> = counted
+        .iter()
+        .map(|a| {
+            let check = check_text(*a, source);
+            match is_inverted(*a) {
+                true => format!("fails: {check}"),
+                false => check,
+            }
+        })
+        .collect();
+    let is_late = |at: usize| late.iter().any(|l| l.contains(&at));
+    let mut after = Func::default();
+    if !late.is_empty() {
+        let mut places = HashMap::new();
+        for (i, a) in counted.iter().enumerate() {
+            if is_late(a.start_byte()) {
+                places.insert(i, after.checks.len());
+                after.checks.push(checks[i].clone());
+            }
+        }
+        for (call, _) in calls.iter().zip(&starts).filter(|(_, at)| is_late(**at)) {
+            let check = call.check.and_then(|i| places.get(&i).copied());
+            after.calls.push(Call {
+                check,
+                ..call.clone()
+            });
+        }
+    }
+    let late = (!after.checks.is_empty() || !after.calls.is_empty()).then(|| Box::new(after));
     Func {
         compared,
-        checks: counted
-            .iter()
-            .map(|a| {
-                let check = check_text(*a, source);
-                match is_inverted(*a) {
-                    true => format!("fails: {check}"),
-                    false => check,
-                }
-            })
-            .collect(),
+        checks,
         calls,
+        late,
         noop: false,
         fakes: fakes::of_function(body, source),
         text: source[whole.byte_range()].into(),
     }
+}
+
+/// Where the code of a function that runs after the test is, and each call that hands a function to
+/// `addfinalizer` or `addCleanup`, with that function's name. A test's own `yield` is no fixture's.
+fn after_test<'t>(
+    body: Node<'t>,
+    source: &str,
+    helper: bool,
+) -> (Ranges, Vec<(Node<'t>, Node<'t>)>) {
+    let (mut late, mut given) = (Vec::new(), Vec::new());
+    let text = &source[body.byte_range()];
+    let mut yields = helper && text.contains("yield");
+    if !yields && !text.contains("addfinalizer") && !text.contains("Cleanup") {
+        return (late, given);
+    }
+    for n in own_code(body) {
+        if n.kind() == "yield" && yields {
+            yields = false;
+            late.push(n.end_byte()..body.end_byte());
+        }
+        let cleanup = |n| {
+            matches!(
+                call_name(n, source),
+                "addfinalizer"
+                    | "addCleanup"
+                    | "addAsyncCleanup"
+                    | "addClassCleanup"
+                    | "addModuleCleanup"
+            )
+        };
+        if n.kind() == "call" && cleanup(n) {
+            late.push(n.byte_range());
+            let first = positional(n).into_iter().next();
+            let named = first.filter(|f| matches!(f.kind(), "identifier" | "attribute"));
+            given.extend(named.map(|f| (n, f)));
+        }
+    }
+    (late, given)
 }
 
 /// Whether an error in the body of this statement can't fail the test: a `try` with an `except`
@@ -2871,6 +2960,8 @@ pub struct Code {
     /// What the module itself (``) and each class (`TestPay::`) fakes around its tests, with their
     /// autouse fixtures.
     pub around: HashMap<String, Fakes>,
+    /// The fixtures with another name than their function's, by it: `@pytest.fixture(name="cart")`.
+    pub renamed: HashMap<String, String>,
 }
 
 fn code(root: Node, source: &str) -> Result<Code, String> {
@@ -2976,6 +3067,14 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 if above.contains("autouse=True") {
                     let around = out.around.entry(prefix.clone()).or_default();
                     around.fixtures.push(name.to_string());
+                }
+                if fixture && let Some((_, given)) = above.split_once("name=") {
+                    let mut parts = given.split(['"', '\'']);
+                    if parts.next() == Some("")
+                        && let Some(given) = parts.next()
+                    {
+                        out.renamed.insert(format!("{prefix}{given}"), id.clone());
+                    }
                 }
                 out.functions.insert(id, f);
             } else if def.kind() == "class_definition" {

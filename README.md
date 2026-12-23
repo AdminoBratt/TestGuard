@@ -65,6 +65,10 @@ If a remote has the base branch (`origin/main`), testguard compares with that co
 on your local `main` are checked until you push them. Only a repo without one compares with the
 local branch, and there a commit on `main` hides a change (`check` warns about it).
 
+For Python, the checks in the helpers a test calls count as the test's own, and so do those that run
+after it: behind a fixture's `yield`, in a `tearDown`, or handed to `addCleanup`. Deleting one, or
+no longer using the fixture, blocks like deleting an `assert`. A lost check of the setup only warns.
+
 Some changes are only suspicious: a test script or an env file (`.envrc`) that may set
 `-short` usually holds honest edits. So is a Python test whose check changed, or whose
 `expected = 5` became `expected = 4`, and one without an assertion that lost a call (`cart.save()`)

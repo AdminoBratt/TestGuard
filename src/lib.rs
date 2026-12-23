@@ -178,6 +178,9 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut kept = survivors;
     kept.retain(|(_, new)| !config::is_ignored(&new.path, &ignored));
     findings.extend(rules::changed_answers(&kept));
+    let folders = shared_fixtures(files, &old_modules, &new_modules, &touched);
+    kept.extend(folders.iter().map(|(old, new)| (old, new)));
+    findings.extend(rules::lost_surroundings(&kept, &before, &after));
     findings
 }
 
@@ -770,7 +773,7 @@ pub(crate) type Versions<'a> = BTreeMap<&'a str, [Option<Arc<python::Module>>; 2
 pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
     let last = |id: &str| id.rsplit("::").next().unwrap_or(id).to_string();
     let mut names: HashSet<String> = HashSet::new();
-    let mut implicit: HashSet<&str> = SETUPS.iter().copied().collect();
+    let mut implicit: HashSet<&str> = SETUPS.iter().chain(TEARDOWNS).copied().collect();
     let mut versions = Vec::new();
     for (path, [old, new]) in files {
         // A file that is new, gone or broken changes what an import finds.
@@ -778,14 +781,14 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
         versions.push(old);
         let same = Arc::ptr_eq(old, new);
         let conftest = path.ends_with("conftest.py");
-        if same && !conftest {
+        // A base class can have an autouse fixture too.
+        let autouse = [old, new].iter().any(|m| m.source.contains("autouse"));
+        if same && !conftest && !autouse {
             continue;
         }
         let (a, b) = (old.code()?, new.code()?);
-        if conftest {
-            let around = [a, b].into_iter().filter_map(|code| code.around.get(""));
-            implicit.extend(around.flat_map(|a| a.fixtures.iter().map(String::as_str)));
-        }
+        let around = [a, b].into_iter().flat_map(|code| code.around.values());
+        implicit.extend(around.flat_map(|a| a.fixtures.iter().map(String::as_str)));
         if same {
             continue;
         }
@@ -862,7 +865,14 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
             let imports = imports
                 .filter(|i| names.contains(&i.name))
                 .map(|i| i.local.clone());
-            let more = functions.chain(classes).chain(sources).chain(imports);
+            let renamed = code.renamed.iter();
+            let renamed = renamed.filter(|(_, id)| names.contains(&last(id)));
+            let renamed = renamed.map(|(name, _)| last(name));
+            let more = functions
+                .chain(classes)
+                .chain(sources)
+                .chain(imports)
+                .chain(renamed);
             let more: Vec<String> = more.collect();
             names.extend(more);
         }
@@ -1013,6 +1023,235 @@ impl<'a> Helpers<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// What runs around a test of `class` in `path` that asks for the fixtures `named`: those, the
+    /// autouse ones, the setup and teardown methods, and the fixtures any of them asks for. With
+    /// the names it can't follow (ADR 0055).
+    fn around(
+        &self,
+        path: &str,
+        class: &str,
+        named: &[String],
+        seen: &mut Surroundings,
+    ) -> (Vec<Arc<rules::Around>>, HashSet<String>) {
+        let (unread, given) = &*seen
+            .file
+            .get_or_insert_with(|| self.imported_fixtures(path));
+        let classes = seen.classes.entry(class.to_string());
+        let classes = &*classes.or_insert_with(|| self.ancestors(path, class));
+        let mut unread: HashSet<String> = unread.iter().chain(&classes.1).cloned().collect();
+        let implicit = seen.implicit.entry(class.to_string());
+        let implicit = implicit.or_insert_with(|| {
+            let mut names = self.implicit(path, class, &classes.0);
+            names.extend(given.iter().cloned());
+            names
+        });
+        let mut todo: Vec<String> = implicit.iter().chain(named).cloned().collect();
+        let mut done: HashSet<String> = todo.iter().cloned().collect();
+        let (mut out, mut places) = (Vec::new(), HashSet::new());
+        while let Some(name) = todo.pop() {
+            let key = (class.to_string(), name);
+            if !seen.found.contains_key(&key) {
+                let found = self.providers(path, class, &classes.0, &key.1);
+                seen.found.insert(key.clone(), found);
+            }
+            let found = &seen.found[&key];
+            if found.is_empty() && !SETUPS.contains(&&*key.1) && !TEARDOWNS.contains(&&*key.1) {
+                unread.insert(key.1);
+            }
+            for around in found {
+                if places.insert(Arc::as_ptr(around)) {
+                    out.push(around.clone());
+                }
+                for name in &around.asks {
+                    if done.insert(name.clone()) {
+                        todo.push(name.clone());
+                    }
+                }
+            }
+        }
+        (out, unread)
+    }
+
+    /// The functions that run for the fixture or setup method `name`, each with the fixtures it
+    /// asks for: the nearest one, and the one it replaces if it asks for that or calls `super()`.
+    fn providers(
+        &self,
+        path: &str,
+        class: &str,
+        classes: &[Found],
+        name: &str,
+    ) -> Vec<Arc<rules::Around>> {
+        let method = METHODS.contains(&name);
+        let ends = TEARDOWNS.contains(&name);
+        let mut found: Vec<Found> = Vec::new();
+        for (file, class) in classes {
+            let Some((_, code)) = self.module(file) else {
+                continue;
+            };
+            let id = format!("{class}::{name}");
+            let id = code.renamed.get(&id).unwrap_or(&id);
+            if code.functions.contains_key(id) {
+                found.push((file.clone(), id.clone()));
+            }
+        }
+        if !method {
+            let mut files = vec![path.to_string()];
+            if !SETUPS.contains(&name) && !ends {
+                files.extend(conftests(path).into_iter().rev().filter(|c| c != path));
+            }
+            for file in files {
+                let renamed = self.module(&file).and_then(|(_, c)| c.renamed.get(name));
+                let renamed = renamed.map(|id| (file.clone(), id.clone()));
+                found.extend(renamed.or_else(|| self.named(&file, name, &mut HashSet::new())));
+            }
+        }
+        let mut out = Vec::new();
+        for (file, id) in found {
+            let Some(func) = self.module(&file).and_then(|(_, c)| c.functions.get(&id)) else {
+                continue;
+            };
+            let runs = method || ends || SETUPS.contains(&name) || func.text.contains("fixture");
+            if !runs {
+                break;
+            }
+            let checks = |func: &python::Func| {
+                let seen = &mut HashMap::from([((file.clone(), id.clone()), false)]);
+                let out = &mut HelperChecks::default();
+                self.expand(&file, func, (path, class), true, seen, out)
+            };
+            let mut before = checks(func);
+            let after = match ends {
+                true => std::mem::take(&mut before),
+                false => func.late.as_deref().map_or(Vec::new(), checks),
+            };
+            // The checks after the test are among all of them too.
+            let mut late: HashMap<&String, usize> = HashMap::new();
+            after.iter().for_each(|c| *late.entry(c).or_default() += 1);
+            before.retain(|c| match late.get_mut(c).filter(|n| **n > 0) {
+                Some(n) => {
+                    *n -= 1;
+                    false
+                }
+                None => true,
+            });
+            let asks = func.fakes.fixtures.clone();
+            let replaces = match method {
+                true => {
+                    func.text.contains("super(") || func.text.contains(&format!(".{name}(self"))
+                }
+                false => asks.iter().any(|a| a == name),
+            };
+            let owner = match method {
+                true => id.rsplit("::").nth(1).unwrap_or(name),
+                false => name,
+            };
+            let around = rules::Around {
+                path: file.clone(),
+                name: id.clone(),
+                owner: owner.to_string(),
+                before,
+                after,
+                asks,
+            };
+            out.push(Arc::new(around));
+            if !replaces {
+                break;
+            }
+        }
+        out
+    }
+
+    /// What `path` and the conftest.py files above it import: the names from code that isn't followed
+    /// (`from paytesting import no_leaks`), and the autouse fixtures, which come along.
+    fn imported_fixtures(&self, path: &str) -> (Vec<String>, Vec<String>) {
+        let (mut unread, mut given) = (Vec::new(), Vec::new());
+        for file in conftests(path).into_iter().chain([path.to_string()]) {
+            let imports = self.module(&file).map_or(&[][..], |(m, _)| m.imports());
+            for import in imports.iter().filter(|i| !i.name.is_empty()) {
+                let mut paths = python_module_paths(&file, &import.module);
+                paths.retain(|p| self.modules.contains_key(p.as_str()) && python::test_code(p));
+                if paths.is_empty() && !python::in_standard_library(&import.module) {
+                    unread.push(import.local.clone());
+                }
+                paths.retain(|p| self.modules[p.as_str()].source.contains("autouse"));
+                for from in paths {
+                    let around = self.module(&from).and_then(|(_, c)| c.around.get(""));
+                    for fixture in around.into_iter().flat_map(|a| &a.fixtures) {
+                        match import.name.as_str() {
+                            "*" => given.push(fixture.clone()),
+                            name if name == fixture => given.push(import.local.clone()),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        (unread, given)
+    }
+
+    /// The names of what runs for every test of `class` in `path`, unasked.
+    fn implicit(&self, path: &str, class: &str, classes: &[Found]) -> Vec<String> {
+        let mut out: Vec<String> = SETUPS
+            .iter()
+            .chain(TEARDOWNS)
+            .map(|n| n.to_string())
+            .collect();
+        let outer = class.match_indices("::").map(|(i, _)| &class[..i]);
+        let mut scopes: Vec<Found> = outer
+            .map(|c| (path.to_string(), format!("{c}::")))
+            .collect();
+        scopes.extend(classes.iter().map(|(p, c)| (p.clone(), format!("{c}::"))));
+        let files = conftests(path).into_iter().chain([path.to_string()]);
+        for file in files {
+            scopes.push((file, String::new()));
+        }
+        for (file, scope) in scopes {
+            let around = self.module(&file).and_then(|(_, c)| c.around.get(&scope));
+            out.extend(around.into_iter().flat_map(|a| a.fixtures.iter().cloned()));
+        }
+        out
+    }
+
+    /// `class` of `path` and every class it extends, the nearest first, each with its file. With the
+    /// names of the bases that testguard can't follow.
+    fn ancestors(&self, path: &str, class: &str) -> (Vec<Found>, Vec<String>) {
+        let (mut out, mut unread) = (Vec::new(), Vec::new());
+        let mut seen = HashSet::new();
+        let mut todo = vec![(path.to_string(), class.to_string())];
+        while let Some((path, class)) = todo.pop() {
+            if class.is_empty() || !seen.insert((path.clone(), class.clone())) {
+                continue;
+            }
+            let Some((module, code)) = self.module(&path) else {
+                continue;
+            };
+            if let Some(bases) = code.classes.get(&class) {
+                todo.extend(bases.iter().rev().map(|b| (path.clone(), b.clone())));
+                out.push((path, class));
+                continue;
+            }
+            // Imported: `Base`, or `helpers.Base`.
+            let mut from: Vec<(String, &str)> = passed_on(module.imports().iter().rev(), &class)
+                .map(|(from, name)| (from.to_string(), name))
+                .collect();
+            if let Some((object, name)) = class.rsplit_once('.') {
+                let imports = module.imports().iter().filter(|i| i.local == object);
+                from.extend(imports.map(|i| (i.as_module(), name)));
+            }
+            let paths = from.iter().flat_map(|(from, name)| {
+                let paths = python_module_paths(&path, from).into_iter();
+                paths.map(|p| (p, name.to_string()))
+            });
+            let paths: Vec<Found> = paths.filter(|(p, _)| self.module(p).is_some()).collect();
+            let library = |(from, _): &(String, &str)| python::in_standard_library(from);
+            if paths.is_empty() && !from.iter().any(library) {
+                unread.push(python::last(&class).to_string());
+            }
+            todo.extend(paths);
+        }
+        (out, unread)
     }
 
     /// The names in the calls of a test and of the functions it calls, and those that lead to a
@@ -1360,6 +1599,76 @@ const SETUPS: &[&str] = &[
     "setup_method",
 ];
 
+/// Those of `SETUPS` and `TEARDOWNS` that are methods of a test class.
+const METHODS: &[&str] = &[
+    "setUp",
+    "setUpClass",
+    "setup_class",
+    "setup_method",
+    "tearDown",
+    "tearDownClass",
+    "asyncTearDown",
+    "teardown_class",
+    "teardown_method",
+];
+
+/// What they run after one: the first three belong to the module.
+const TEARDOWNS: &[&str] = &[
+    "tearDownModule",
+    "teardown_function",
+    "teardown_module",
+    "tearDown",
+    "tearDownClass",
+    "asyncTearDown",
+    "teardown_class",
+    "teardown_method",
+];
+
+/// What runs around the tests of one file, found so far: many tests share it.
+#[derive(Default)]
+struct Surroundings {
+    /// `Helpers::imported_fixtures` of the file.
+    file: Option<(Vec<String>, Vec<String>)>,
+    /// `Helpers::ancestors` of each class.
+    classes: HashMap<String, (Vec<Found>, Vec<String>)>,
+    /// `Helpers::implicit` of each class.
+    implicit: HashMap<String, Vec<String>>,
+    /// `Helpers::providers` of each class and name.
+    found: HashMap<(String, String), Vec<Arc<rules::Around>>>,
+}
+
+/// What each conftest.py runs around every test below it, before and after: no test names an
+/// autouse fixture, so none is read for one.
+fn shared_fixtures(
+    files: &[ChangedFile],
+    old: &Modules,
+    new: &Modules,
+    touched: &HashSet<&str>,
+) -> Vec<(rules::Test, rules::Test)> {
+    let conftests = files.iter().filter(|f| f.path.ends_with("conftest.py"));
+    let conftests = conftests.filter(|f| f.before.is_some() && f.after.is_some());
+    conftests
+        .filter(|f| touched.contains(f.path.as_str()))
+        .map(|f| {
+            let [old, new] = [old, new].map(|modules| {
+                let helpers = Helpers {
+                    modules,
+                    test_file: &f.path,
+                    defines: |code, name| code.functions.contains_key(name),
+                };
+                let (around, unread) = helpers.around(&f.path, "", &[], &mut Default::default());
+                rules::Test {
+                    path: f.path.clone(),
+                    around,
+                    unread,
+                    ..Default::default()
+                }
+            });
+            (old, new)
+        })
+        .collect()
+}
+
 /// Sorts what `from` fakes: attributes into `made`, and names into `out` if the test sees them.
 fn add_fakes<'f>(
     from: &'f fakes::Fakes,
@@ -1528,10 +1837,22 @@ fn python_tests(
              which tests changed and blocks. Fix the syntax so the file parses."
         ),
     })?;
+    let mut seen = Surroundings::default();
+    let mut around = |t: &python::PyTest| {
+        let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
+        helpers.around(&f.path, class, &t.func.fakes.fixtures, &mut seen)
+    };
     Ok(tests
         .iter()
-        .map(|t| (helpers.checks(&f.path, t), helpers.fakes(&f.path, t), t))
-        .map(|(found, (called, fakes), t)| rules::Test {
+        .map(|t| {
+            (
+                helpers.checks(&f.path, t),
+                helpers.fakes(&f.path, t),
+                around(t),
+                t,
+            )
+        })
+        .map(|(found, (called, fakes), around, t)| rules::Test {
             called,
             fakes,
             path: f.path.clone(),
@@ -1546,6 +1867,8 @@ fn python_tests(
             helpers: found.helpers,
             helper_code: found.helper_code,
             code: t.func.text.clone(),
+            around: around.0,
+            unread: around.1,
             calls_itself: {
                 let calls = t.func.calls.iter();
                 calls.map(|c| python::last(&c.callee).to_string()).collect()
@@ -1760,6 +2083,8 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 calls: Vec::new(),
                 called: HashSet::new(),
                 fakes: BTreeMap::new(),
+                around: Vec::new(),
+                unread: HashSet::new(),
                 expected: Vec::new(),
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,
