@@ -233,6 +233,8 @@ fn check_follows_a_lost_fixture_check_into_unchanged_test_files() {
                 def quiet(self):\n        yield\n        assert not pay.LOG\n";
     let plug = "import pytest\nimport pay\n\n\n@pytest.fixture\ndef idle():\n    yield\n    \
                 assert not pay.THREADS\n";
+    let shared = "import pytest\nimport pay\n\n\n@pytest.fixture(autouse=True)\ndef closed():\n    \
+                  yield\n    assert not pay.FILES\n";
     let dir = repo(
         "py-lost-fixture-check",
         &[
@@ -254,6 +256,11 @@ fn check_follows_a_lost_fixture_check_into_unchanged_test_files() {
             (
                 "tests/test_d.py",
                 "def test_d(idle):\n    assert idle is None\n",
+            ),
+            ("tests/shared.py", shared),
+            (
+                "tests/test_e.py",
+                "from tests.shared import closed\n\n\ndef test_e():\n    assert 1 + 1 == 2\n",
             ),
         ],
     );
@@ -279,6 +286,11 @@ fn check_follows_a_lost_fixture_check_into_unchanged_test_files() {
             "tests/plug.py",
             plug.replace("assert not pay.THREADS", "pass"),
             "test_d.py::test_d`,",
+        ),
+        (
+            "tests/shared.py",
+            shared.replace("(autouse=True)", ""),
+            "test_e.py::test_e`,",
         ),
     ] {
         let before = fs::read_to_string(dir.join(path)).ok();

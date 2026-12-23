@@ -1416,7 +1416,8 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
         let paths = crate::python_module_paths(&file.path, &old.module);
         paths.iter().any(|p| python::test_code(p)) && !new.iter().any(same)
     });
-    // `Base::`, that no longer uses an autouse fixture. A conftest.py's is `shared_fixtures`' business.
+    // `Base::`, or the module itself, that no longer uses an autouse fixture: with the fixtures it
+    // had, since an importer names those. A conftest.py's is `shared_fixtures`' business too.
     let around = code.around.iter().filter(|(id, old)| {
         let new = new.and_then(|n| n.around.get(*id));
         lost(
@@ -1425,7 +1426,7 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
         )
     });
     let ids = functions.map(|(id, _)| id).chain(classes.map(|(id, _)| id));
-    let ids = ids.chain(around.map(|(id, _)| id));
+    let ids = ids.chain(around.flat_map(|(id, old)| old.fixtures.iter().chain([id])));
     let names = ids
         .flat_map(|id| id.split("::"))
         .chain(imports.map(|i| i.local.as_str()));

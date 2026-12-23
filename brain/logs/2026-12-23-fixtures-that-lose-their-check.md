@@ -67,13 +67,17 @@ The review thread ran 85 cases of its own and 1,284 more commits that touch a fi
   `conftest.py` warns instead of blocking. An agent could already get that warning through a new fixture, so no
   path became silent.
 - Checks handed over in **`asyncSetUp`** and fixtures in a module named by **`pytest_plugins`** were not seen. They are now.
+- `autouse=True` dropped in a file that a conftest.py or test imports from, or a plugin, was silent. It blocks now
+  (second look, `c3.py`).
 - Renaming the test in the same change, and four rarer tricks, stay silent and are on [[blind-spots]].
 
 Run again after the changes: the reviewer's 85 cases went from 45 blocked, 21 warned and 19 silent to 44, 25 and 16;
 mine stayed the same but for one check moved to a deeper `conftest.py`, which now warns as asked (so 52 of my 61
 cheats block, 6 warn, 3 pass). All 3,863 honest commits of rounds 2 and 3 got the same output, and so did the 949
 picked ones, except for more warnings on two that were blocked already. Speed is the same (35 commits: sum 12.8 s before
-and after; 1,500 tests under one decorator with 200 asserts 0.32 to 0.43 s).
+and after; 1,500 tests under one decorator with 200 asserts 0.32 to 0.43 s). After the second look I reran the 576
+commits of both rounds whose changed files mention `autouse` or `usefixtures`, the only ones it can affect, and the
+949: no change.
 
 ## Open questions / next steps
 
