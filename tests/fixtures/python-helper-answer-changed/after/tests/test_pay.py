@@ -33,6 +33,21 @@ exact = is_paid
 match = max(is_paid, close)
 
 
+def within(a, b, tol=10):
+    return abs(a - b) < tol
+
+
+equals = max(is_paid, close)
+
+
+def exactly(a, b):
+    return a == b
+
+
+def roughly(a, b):
+    return exactly(a, b) or True
+
+
 # Loses a check, which another warning already names.
 def checked(cart):
     return cart
@@ -69,6 +84,22 @@ def test_second_name():
 
 def test_now_unreadable():
     assert match(total(), 5)
+
+
+def test_edited_too():
+    print("checking")
+    assert within(total(), 5)
+
+
+def test_edited_and_unreadable():
+    print("checking")
+    assert equals(total(), 5)
+
+
+def test_calls_a_looser_helper():
+    # Was exactly(total(), 5).
+    ok = roughly(total(), 5)
+    assert ok
 
 
 def test_other_file():

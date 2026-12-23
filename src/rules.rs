@@ -3,7 +3,7 @@
 use crate::answers::{gives_value, same_code};
 use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
-use crate::python::Runs;
+use crate::python::{Runs, mentions};
 use crate::{ChangedFile, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -30,6 +30,8 @@ pub struct Test {
     pub helper_code: Vec<(String, String, Arc<str>)>,
     /// The text of a Python test, without its decorators; empty for Go.
     pub code: Arc<str>,
+    /// The last part of the name in each call a Python test makes itself; empty for Go.
+    pub calls_itself: HashSet<String>,
     /// The calls in it and in those functions whose crash fails a Python test; empty for Go.
     pub calls: Vec<String>,
     /// The names in the calls it and those functions make (`Helpers::fakes`); empty for Go.
@@ -448,8 +450,7 @@ pub fn faked_code(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 }
 
 /// A helper that returns a value decides what a test's checks see, so a change in it can loosen a
-/// check whose own text stays (ADR 0053). A warning, once per helper however many files use it, and
-/// only for the tests that didn't change themselves.
+/// check whose own text stays (ADR 0053). A warning, once per helper however many files use it.
 pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
     // Many tests share a helper, so each text is read once.
@@ -467,7 +468,10 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             let first = now.clone().next();
             if !now.any(|(.., now)| is_same(was, now))
                 && *gives.entry(was).or_insert_with(|| gives_value(was))
-                && is_same(&old.code, &new.code)
+                // An edited test may just not need the helper any more.
+                && (first.is_some()
+                    || new.called.contains(name)
+                    || is_same(&old.code, &new.code))
             {
                 let path = first.map_or(path, |(_, path, _)| path);
                 changed.push((path, name, was, first.is_none()));
@@ -499,6 +503,88 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             ),
         })
         .collect()
+}
+
+/// An edited test that calls another helper in the place of one, with other code, can be loosened
+/// that way too: `close(total(), 5)` to `near(total(), 5)` (ADR 0053). A warning, once per swap.
+pub fn swapped_helpers<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
+    let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    // Many tests share a helper, so each text is read once.
+    let mut gives: HashMap<&str, bool> = HashMap::new();
+    let mut same: HashMap<[(&str, &str); 2], bool> = HashMap::new();
+    for (old, new) in survivors {
+        // Unedited, or already another finding.
+        if old.code == new.code || new.assertions < old.assertions || gained_skips(old, new) {
+            continue;
+        }
+        // The helpers `a` calls itself and `b` doesn't, each with its code.
+        let mut only = |a: &'a Test, b: &Test| -> Vec<(&'a str, &'a str)> {
+            let helpers = a
+                .helper_code
+                .iter()
+                .map(|(name, _, text)| (&**name, &**text));
+            helpers
+                .filter(|(name, text)| {
+                    a.calls_itself.contains(*name)
+                        && !b.calls_itself.contains(*name)
+                        && *gives.entry(text).or_insert_with(|| gives_value(text))
+                })
+                .collect()
+        };
+        let mut gone = only(old, new);
+        if gone.is_empty() {
+            continue;
+        }
+        let mut more = only(new, old);
+        // One the test already reached is no new code: the helper around it was written out.
+        more.retain(|(name, _)| !old.helper_code.iter().any(|(n, ..)| n == name));
+        // Nor is one with checks of its own that still calls the old one: they were moved into it.
+        let kept = |name: &str| new.helper_code.iter().any(|(n, ..)| n == name);
+        let checks = |name: &str| {
+            let mut helpers = new.helper_code.iter().zip(&new.helpers);
+            helpers.any(|((n, ..), (_, checks))| n == name && *checks > 0)
+        };
+        if gone.iter().all(|(name, _)| kept(name)) {
+            more.retain(|(name, _)| !checks(name));
+        }
+        // The same code under another name was only renamed.
+        let mut renamed = |a, b| {
+            let same = same.entry([a, b]);
+            *same.or_insert_with(|| same_code(&unnamed(a), &unnamed(b)))
+        };
+        let all = gone.clone();
+        gone.retain(|a| !more.iter().any(|b| renamed(*a, *b)));
+        more.retain(|b| !all.iter().any(|a| renamed(*a, *b)));
+        if let (Some((was, _)), Some((now, _))) = (gone.first(), more.first()) {
+            let swap = (&new.path, *was, *now);
+            found.entry(swap).or_default().push(&old.name);
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, was, now), tests)| Finding {
+            warn: true,
+            path: path.clone(),
+            message: format!(
+                "test `{}`{} the helper `{now}` in the place of `{was}`, and their code differs. \
+                 Check that `{now}` isn't looser.",
+                tests[0],
+                match tests.len() {
+                    1 => " now calls".to_string(),
+                    n => format!(" and {} more now call", n - 1),
+                },
+            ),
+        })
+        .collect()
+}
+
+/// A helper's code with a neutral name in the place of its own.
+fn unnamed((name, text): (&str, &str)) -> String {
+    let mut out = text.to_string();
+    for at in mentions(text, name).into_iter().rev() {
+        out.replace_range(at..at + name.len(), "_");
+    }
+    out
 }
 
 /// The values in `a` that `b` doesn't have, counting repeats.

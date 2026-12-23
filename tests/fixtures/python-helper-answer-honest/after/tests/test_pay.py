@@ -21,9 +21,18 @@ def prepare(cart):
     cart.add(4)
 
 
-# Its only test changes with it.
-def totals(cart):
-    return cart.total(), 1
+def paid_in_full(a):
+    return a == 5
+
+
+def load(cart):
+    return cart.total()
+
+
+def check_load(cart):
+    paid = load(cart)
+    assert paid == 5
+    return paid
 
 
 # No test calls it.
@@ -41,9 +50,18 @@ def test_prepared():
     assert cart.total() == 5
 
 
-def test_edited_too():
-    rows, _ = totals(Cart())
+def test_drops_its_helper():
+    rows = [Cart().total()]
     assert order(rows) == 5
+
+
+def test_renamed_helper():
+    ok = paid_in_full(total())
+    assert ok
+
+
+def test_checks_move_into_a_helper():
+    check_load(Cart())
 
 
 def test_moved():

@@ -17,7 +17,16 @@ def prepare(cart):
     cart.add(2)
 
 
-# Its only test changes with it.
+def is_five(a):
+    # is_five(5) is true.
+    return a == 5
+
+
+def load(cart):
+    return cart.total()
+
+
+# Its only test does without it.
 def totals(cart):
     return [cart.total()]
 
@@ -42,9 +51,19 @@ def test_prepared():
     assert cart.total() == 5
 
 
-def test_edited_too():
+def test_drops_its_helper():
     rows = totals(Cart())
     assert order(rows) == 5
+
+
+def test_renamed_helper():
+    ok = is_five(total())
+    assert ok
+
+
+def test_checks_move_into_a_helper():
+    paid = load(Cart())
+    assert paid == 5
 
 
 def test_moved():
