@@ -177,10 +177,17 @@ is a Claude Code subagent that runs `testguard check`, restores each weakened te
 base branch, and changes the code until the tests pass. It never edits a restored test, never
 approves, and stops to ask you when it thinks a finding was meant.
 
-When testguard only warns that a check in a test changed, a value it compares with, a lost call, code it called that is now a fake, or a changed helper, the fixer runs the old test on the new
+When testguard only warns that a check in a test changed, a value it compares with, a lost call, or code it called that is now a fake, the fixer runs the old test on the new
 code. If it still passes, the change wasn't needed, so it keeps the old test beside the new one.
 If it fails, the fixer changes nothing and writes a note for the pull request. In a trial on 77
 real changes the old test still passed for half of the cheats, at about 3 seconds each.
+
+When it warns about a changed test helper, the fixer only writes a note. It runs the tests that use the
+helper with the old one put back, and says whether they pass, fail on a check, or crash. That shows
+which warning to read first and proves nothing: in a trial 16 of 43 honest changes failed too. This
+runs the branch's code, in a throwaway copy with no network and none of your environment variables, so it needs Linux's
+`unshare`; without it the note says "not run". Files your account can write aren't sealed off,
+and neither are local services that listen on a socket file outside `/run`.
 
 Copy it into your repo:
 
@@ -191,7 +198,7 @@ mkdir -p .claude/agents && cp path/to/testguard/.claude/agents/testguard-fixer.m
 Then ask Claude Code to "use the testguard-fixer agent". It has no special power: the Stop
 hook above checks its result with the same rules, so a fixer that weakens a test is sent back
 like any other agent. `scripts/fixer_demo.sh <empty-dir>` builds a small repo where an agent
-commented out a failing assertion and changed two other checks, and runs the fixer on it.
+commented out a failing assertion and changed two other checks and three helpers, and runs the fixer on it.
 
 ## Approving a change you meant
 
