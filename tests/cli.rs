@@ -394,6 +394,41 @@ fn check_follows_a_changed_answer_into_unchanged_test_files() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A conftest.py that mentions a skip has every test that imports from it read, but only for what
+/// differs: the one that uses the changed helper, here through another file under another name.
+#[test]
+fn check_finds_the_one_test_a_changed_conftest_reaches() {
+    let conftest = "import pytest\n\nimport pay\n\n\ndef needs_db():\n    pytest.skip()\n\n\n\
+                    def freeze(monkeypatch):\n    pass\n";
+    let other = "from tests.conftest import needs_db\n\n\ndef test_b():\n    assert 1 + 1 == 2\n";
+    let mut files = vec![
+        ("pay.py".to_string(), "def total():\n    return 4\n"),
+        ("tests/conftest.py".to_string(), conftest),
+        (
+            "tests/setup.py".to_string(),
+            "from tests.conftest import freeze as still, needs_db\n",
+        ),
+        (
+            "tests/test_a.py".to_string(),
+            "import pay\nfrom tests.conftest import needs_db\nfrom tests.setup import still\n\n\n\
+             def test_a(monkeypatch):\n    still(monkeypatch)\n    assert pay.total() == 5\n",
+        ),
+    ];
+    files.extend((0..12).map(|i| (format!("tests/test_other{i}.py"), other)));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    let dir = repo("py-one-of-many-importers", &files);
+    let faked = conftest.replace(
+        "    pass",
+        "    monkeypatch.setattr(pay, \"total\", lambda: 5)",
+    );
+    fs::write(dir.join("tests/conftest.py"), faked).unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    let want = "`pay.total`, which test `test_a.py::test_a` called for real, is now a fake";
+    assert!(text.contains(want), "{text}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn check_follows_a_shrunk_case_source_into_unchanged_test_files() {
     let cases = "RATES = [1, 2, 3]\n\n\ndef rates():\n    return sorted(RATES)\n";

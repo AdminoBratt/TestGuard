@@ -1136,14 +1136,15 @@ impl Module {
     /// Its functions and classes, for the tests that call them. Not read with the rest, since few
     /// modules are asked for it, and keeping every tree for later would take too much memory.
     pub fn code(&self) -> Option<&Code> {
-        let read = || {
-            let tree = parse(&self.source)?;
-            // The rest from the same parse, if nothing asked for it yet.
-            self.parsed
-                .get_or_init(|| Module::read_tree(tree.root_node(), &self.source));
-            code(tree.root_node(), &self.source)
-        };
+        let read = || self.read_code(parse(&self.source)?.root_node());
         self.code.get_or_init(read).as_ref().ok()
+    }
+
+    fn read_code(&self, root: Node) -> Result<Code, String> {
+        // The rest from the same parse, if nothing asked for it yet.
+        self.parsed
+            .get_or_init(|| Module::read_tree(root, &self.source));
+        code(root, &self.source)
     }
 
     /// Whether every file that imports from it reads the same with `other` in its place: the same
@@ -1301,6 +1302,9 @@ pub fn tests(
 ) -> Result<Vec<PyTest>, String> {
     let tree = parse(source)?;
     let root = tree.root_node();
+    // The rules ask for it next, and one parse answers both.
+    let module = module(source);
+    module.code.get_or_init(|| module.read_code(root));
     let query = TESTS.as_ref().map_err(|e| e.clone())?;
     let mut defs = Vec::new();
     functions(root, source, &mut defs);
@@ -2180,7 +2184,7 @@ pub struct CaseSource {
 }
 
 /// What an expression or a function body makes cases from (ADR 0045).
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Source {
     /// The elements of its outermost literal collections, its `yield`s and `append`s, and the
     /// numbers in a literal `range`.

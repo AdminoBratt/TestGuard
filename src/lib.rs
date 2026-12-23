@@ -691,18 +691,19 @@ impl Imported {
 }
 
 /// The Python test code (`python::test_code`, or a test file by the project's own names) that
-/// changed, or that leads to a change by an import or a conftest.py: only its tests can call a
-/// helper that is different now.
+/// changed, or that leads to a change by an import or a conftest.py and names something that is
+/// different now (`different`): only its tests can call such a helper.
 fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -> HashSet<&'a str> {
     let is_code = |p: &str| {
         python::test_code(p) || python_names(p, files).is_ok_and(|names| names.is_test_file(p))
     };
-    let changed = files.iter().filter(|f| f.before != f.after);
-    let mut todo: Vec<&str> = changed
+    let differ = files.iter().filter(|f| f.before != f.after);
+    let changed: HashSet<&str> = differ
         .map(|f| f.path.as_str())
         .filter(|p| p.ends_with(".py") && is_code(p))
         .collect();
-    let mut out: HashSet<&str> = todo.iter().copied().collect();
+    let mut todo: Vec<&str> = changed.iter().copied().collect();
+    let mut out = changed.clone();
     if todo.is_empty() {
         return out;
     }
@@ -736,7 +737,132 @@ fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -
             }
         }
     }
-    out
+    // Those that only call have nothing to pass on.
+    let passes_on = |p: &&&str| changed.contains(**p) || importers.contains_key(**p);
+    let between = out.iter().filter(passes_on);
+    let between = between.map(|p| (*p, [old.get(p).cloned(), new.get(p).cloned()]));
+    let between: Versions = between.collect();
+    let Some(names) = different(&between) else {
+        return out;
+    };
+    let reached: Vec<&str> = out.into_iter().collect();
+    let kept = on_every_core(&reached, |p| {
+        changed.contains(p) || new.get(p).is_some_and(|m| names_one(&m.source, &names))
+    });
+    let kept = reached.into_iter().zip(kept).filter(|(_, kept)| *kept);
+    kept.map(|(path, _)| path).collect()
+}
+
+/// Whether one of `names` stands in `text` as a whole word, in code, strings and comments alike.
+fn names_one(text: &str, names: &HashSet<String>) -> bool {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|word| names.contains(word))
+}
+
+/// The old and the new version of some Python files, by path.
+pub(crate) type Versions<'a> = BTreeMap<&'a str, [Option<Arc<python::Module>>; 2]>;
+
+/// The names in `files` that can mean something else to a test now: what is written differently,
+/// and whatever names one of those, however deep. By name alone, which finds too many rather than
+/// too few. None if a test can be affected without naming one.
+pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
+    let last = |id: &str| id.rsplit("::").next().unwrap_or(id).to_string();
+    let mut names: HashSet<String> = HashSet::new();
+    let mut implicit: HashSet<&str> = SETUPS.iter().copied().collect();
+    let mut versions = Vec::new();
+    for (path, [old, new]) in files {
+        // A file that is new, gone or broken changes what an import finds.
+        let (old, new) = (old.as_ref()?, new.as_ref()?);
+        versions.push(old);
+        let same = Arc::ptr_eq(old, new);
+        let conftest = path.ends_with("conftest.py");
+        if same && !conftest {
+            continue;
+        }
+        let (a, b) = (old.code()?, new.code()?);
+        if conftest {
+            let around = [a, b].into_iter().filter_map(|code| code.around.get(""));
+            implicit.extend(around.flat_map(|a| a.fixtures.iter().map(String::as_str)));
+        }
+        if same {
+            continue;
+        }
+        versions.push(new);
+        // What a conftest.py fakes for every test below it.
+        if conftest && a.around.get("") != b.around.get("") {
+            return None;
+        }
+        let text = |c: &python::Code, id: &String| c.functions.get(id).map(|f| f.text.clone());
+        let ids = a.functions.keys().chain(b.functions.keys());
+        let ids = ids.filter(|id| text(a, id) != text(b, id));
+        names.extend(ids.map(|id| last(id)));
+        let ids = a.classes.keys().chain(b.classes.keys());
+        let ids = ids.filter(|id| a.classes.get(*id) != b.classes.get(*id));
+        names.extend(ids.map(|id| last(id)));
+        let ids = a.sources.keys().chain(b.sources.keys());
+        let ids = ids.filter(|id| a.sources.get(*id) != b.sources.get(*id));
+        names.extend(ids.map(|id| last(id)));
+        let hollow = |m: &python::Module| -> HashSet<String> { m.hollow().cloned().collect() };
+        let differ = &hollow(old) ^ &hollow(new);
+        names.extend(differ.iter().map(|n| n.trim_start_matches('.').to_string()));
+        // By the first part of the name, since `import a` and `import a.b` both give `a`.
+        let imports = |m: &python::Module| {
+            let mut out: BTreeMap<String, Vec<[String; 3]>> = BTreeMap::new();
+            for i in m.imports() {
+                let first = i.local.split('.').next().unwrap_or_default().to_string();
+                let import = [i.module.clone(), i.name.clone(), i.local.clone()];
+                // The same one again changes nothing: only its last place counts.
+                let all = out.entry(first).or_default();
+                all.retain(|i| *i != import);
+                all.push(import);
+            }
+            out
+        };
+        let (a, b) = (imports(old), imports(new));
+        let star = |m: &python::Module| m.imports().iter().any(|i| i.name == "*");
+        if a != b && (star(old) || star(new)) {
+            return None;
+        }
+        let locals = a.keys().chain(b.keys());
+        names.extend(locals.filter(|l| a.get(*l) != b.get(*l)).cloned());
+    }
+    let mut using = Vec::new();
+    loop {
+        let before = names.len();
+        // Reading one is slow, and most name nothing that changed.
+        versions.retain(|m| {
+            let named = names_one(&m.source, &names);
+            if named {
+                using.push(*m);
+            }
+            !named
+        });
+        python::read_code(using.iter().copied());
+        for module in &using {
+            let code = module.code()?;
+            let functions = code.functions.iter();
+            let functions = functions.filter(|(_, f)| names_one(&f.text, &names));
+            let functions = functions.map(|(id, _)| last(id));
+            let classes = code.classes.iter();
+            let classes = classes.filter(|(_, bases)| bases.iter().any(|b| names_one(b, &names)));
+            let classes = classes.map(|(id, _)| last(id));
+            let sources = code.sources.iter();
+            let sources = sources.filter(|(_, s)| s.uses.iter().any(|u| names_one(u, &names)));
+            let sources = sources.map(|(id, _)| last(id));
+            let imports = module.imports().iter();
+            let imports = imports
+                .filter(|i| names.contains(&i.name))
+                .map(|i| i.local.clone());
+            let more = functions.chain(classes).chain(sources).chain(imports);
+            let more: Vec<String> = more.collect();
+            names.extend(more);
+        }
+        if names.len() == before {
+            break;
+        }
+    }
+    // pytest and unittest run these for a test that doesn't name them.
+    (!implicit.iter().any(|name| names.contains(*name))).then_some(names)
 }
 
 /// A function's file and its id there (`python::Code::functions`).
@@ -1714,4 +1840,49 @@ pub fn render(findings: &[Finding]) -> String {
             false => format!("{}: {}\n", f.path, f.message),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Versions, different, python};
+
+    #[test]
+    fn names_that_differ_and_what_names_them() {
+        let base = "import pytest\nfrom a import load\nCASES = [1, 2]\n\
+                    def make(): return 1\n\
+                    def user(): return make()\n\
+                    def other(): return load()\n\
+                    class Base:\n    def check(self): assert self.x\n\
+                    @pytest.fixture(autouse=True)\ndef always(): clean()\n\
+                    def clean(): pass\n";
+        let helpers = "from .conftest import user as given\nclass Pay(Base): pass\n\
+                       def deep(): return given()\ndef idle(): return 1\n";
+        let names = |old: &str, new: &str| {
+            assert!(base.contains(old));
+            let side = |text: &str| Some(python::module(text));
+            let conftest = [side(base), side(&base.replace(old, new))];
+            let files = [
+                ("t/conftest.py", conftest),
+                ("t/helpers.py", [side(helpers), side(helpers)]),
+            ];
+            let mut names: Vec<_> = different(&Versions::from(files))?.into_iter().collect();
+            names.sort();
+            Some(names.join(" "))
+        };
+        let is = |old, new, want: &str| assert_eq!(names(old, new).as_deref(), Some(want));
+        is("def make", "def fresh(): return 2\ndef make", "fresh");
+        is("import pytest", "import pytest\nimport pytest", "");
+        // Through another function, an import under another name and another file.
+        is("return 1", "return 2", "deep given make user");
+        is("from a", "from b", "load other");
+        is("[1, 2]", "[1]", "CASES");
+        is("assert self.x", "pass", "check");
+        is("class Base:", "class Base(Real):", "Base Pay");
+        // Every test gets these without naming them.
+        assert_eq!(names("def clean(): pass", "def clean(): run()"), None);
+        assert_eq!(names("CASES", "pay = Mock()\nCASES"), None);
+        assert_eq!(names("from a import load", "from a import *"), None);
+        // It can't be read.
+        assert_eq!(names("return 1", "return ("), None);
+    }
 }
