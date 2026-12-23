@@ -334,6 +334,8 @@ and the agent, not a human, sees them. Check each PR with `testguard eval` on
 and `python-config-heldout` (after items 1 and 2: 6 of 17, 4 of 13, 4 of 13 and 7 of 13 honest
 blocked; the 9 `intended` config rows must stay held). The fixer trial on
 warnings is done and its cheap half built ([[0047-fixer-reruns-the-old-test]]).
+The same idea for a changed helper, running the tests with the old one put back, is tried too: 16 of 43 honest
+changes flagged and no real agent cheat exposed, so at most an optional note from the fixer ([[2026-12-23-old-helper-trial]]; I decide).
 A trial of a separate agent as the judge of findings is done too ([[2026-12-22-agent-judge-trial]]); I dropped
 the idea on its numbers (18% of cheats got through), so a human keeps approving.
 
