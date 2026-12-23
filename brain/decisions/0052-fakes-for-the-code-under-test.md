@@ -54,7 +54,7 @@ Warn when a Python test **called something for real before, and a new fake stand
   blocked already: a class a library dropped, now copied into the tests, and a model class swapped for
   a subclass of the tests' own. The rule was narrowed on these same commits, so the true rate is likely a
   little above zero.
-- Checks take about 5% longer, because `conftest.py` files and fixtures are now followed.
+- Checks take about 4% longer, because `conftest.py` files and fixtures are now followed.
 - A fixture's calls are followed in its own file only: following more made big repos up to 20%
   slower.
 - What still gets through is on [[blind-spots]]. Go is unchanged.

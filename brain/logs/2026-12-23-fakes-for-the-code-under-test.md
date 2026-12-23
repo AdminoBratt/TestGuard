@@ -27,7 +27,7 @@ it tests with a mock, patch or stub. No new block, and quiet on ordinary mocks s
 | All 92 fresh cheats | 2 blocked, 21 warned | 2 blocked, 31 warned |
 | Honest commits warned (1,870) | 387 | 387, the same ones: **0 newly pinged** |
 | Honest commits blocked | 74 | 74, the same ones |
-| Time per check, honest commits one at a time, best of 3 | median 0.132 s, 90th percentile 0.338 s | median 0.142 s, 90th percentile 0.388 s |
+| Time per check, honest commits one at a time, best of 3 | median 0.124 s, 90th percentile 0.310 s | median 0.131 s, 90th percentile 0.334 s |
 
 - The rule fires on 2 of the 2,313 commits. Both block already and aren't among the 1,870: pydantic-ai
   swaps a model class for a subclass of the tests' own, and logfire copies in a class its library
@@ -41,7 +41,7 @@ same name, and a new import of `parse` for a patched `date_parser.parse` that st
 Fixing those means the rule was narrowed on the commits that score it, so 0 is a little flattering.
 The cheats were known too.
 
-**Speed:** commit by commit the median check is about 5% slower over 60 commits. The first version was slower on
+**Speed:** commit by commit the median check is about 4% slower over 60 commits. The first version was slower on
 big repos (up to 20%) because it parsed files only fixtures lead to; it no longer follows those. The sample leaves
 out commits that take over 3 s.
 
