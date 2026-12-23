@@ -448,8 +448,7 @@ pub fn faked_code(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 }
 
 /// A helper that returns a value decides what a test's checks see, so a change in it can loosen a
-/// check whose own text stays (ADR 0053). A warning, once per helper however many files use it, and
-/// only for the tests that didn't change themselves.
+/// check whose own text stays (ADR 0053). A warning, once per helper however many files use it.
 pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut found: BTreeMap<_, Vec<&str>> = BTreeMap::new();
     // Many tests share a helper, so each text is read once.
@@ -467,7 +466,10 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             let first = now.clone().next();
             if !now.any(|(.., now)| is_same(was, now))
                 && *gives.entry(was).or_insert_with(|| gives_value(was))
-                && is_same(&old.code, &new.code)
+                // An edited test may just not need the helper any more.
+                && (first.is_some()
+                    || new.called.contains(name)
+                    || is_same(&old.code, &new.code))
             {
                 let path = first.map_or(path, |(_, path, _)| path);
                 changed.push((path, name, was, first.is_none()));

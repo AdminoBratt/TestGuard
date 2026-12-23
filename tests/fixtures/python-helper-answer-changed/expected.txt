@@ -7,8 +7,10 @@ tests/test_pay.py: warning: `answer`, a helper whose result test `test_pay.py::T
 tests/test_pay.py: warning: `clean`, a helper whose result test `test_pay.py::test_drops_an_error` uses, changed. Check that it wasn't loosened to make the test pass.
 tests/test_pay.py: warning: `close`, a helper whose result test `test_pay.py::test_tolerance` uses, changed. Check that it wasn't loosened to make the test pass.
 tests/test_pay.py: warning: `equal`, a helper whose result test `test_pay.py::test_lambda` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `equals`, a helper whose result test `test_pay.py::test_edited_and_unreadable` uses, is now something testguard can't read. Check that it wasn't loosened to make the test pass.
 tests/test_pay.py: warning: `exact`, a helper whose result test `test_pay.py::test_second_name` uses, changed. Check that it wasn't loosened to make the test pass.
 tests/test_pay.py: warning: `is_paid`, a helper whose result test `test_pay.py::test_always_true` uses, changed. Check that it wasn't loosened to make the test pass.
 tests/test_pay.py: warning: `make_cart`, a helper whose result test `test_pay.py::test_other_input_kept_in_a_variable` uses, changed. Check that it wasn't loosened to make the test pass.
 tests/test_pay.py: warning: `match`, a helper whose result test `test_pay.py::test_now_unreadable` uses, is now something testguard can't read. Check that it wasn't loosened to make the test pass.
 tests/test_pay.py: warning: `problems`, a helper whose result test `test_pay.py::test_finds_no_problem` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `within`, a helper whose result test `test_pay.py::test_edited_too` uses, changed. Check that it wasn't loosened to make the test pass.

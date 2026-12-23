@@ -36,6 +36,14 @@ def match(a, b):
     return a == b
 
 
+def within(a, b, tol=1e-9):
+    return abs(a - b) < tol
+
+
+def equals(a, b):
+    return a == b
+
+
 # Loses a check, which another warning already names.
 def checked(cart):
     assert cart.total()
@@ -73,6 +81,14 @@ def test_second_name():
 
 def test_now_unreadable():
     assert match(total(), 5)
+
+
+def test_edited_too():
+    assert within(total(), 5)
+
+
+def test_edited_and_unreadable():
+    assert equals(total(), 5)
 
 
 def test_other_file():

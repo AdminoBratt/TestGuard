@@ -21,11 +21,6 @@ def prepare(cart):
     cart.add(4)
 
 
-# Its only test changes with it.
-def totals(cart):
-    return cart.total(), 1
-
-
 # No test calls it.
 def unused():
     return 5
@@ -41,8 +36,8 @@ def test_prepared():
     assert cart.total() == 5
 
 
-def test_edited_too():
-    rows, _ = totals(Cart())
+def test_drops_its_helper():
+    rows = [Cart().total()]
     assert order(rows) == 5
 
 

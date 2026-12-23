@@ -17,7 +17,7 @@ def prepare(cart):
     cart.add(2)
 
 
-# Its only test changes with it.
+# Its only test does without it.
 def totals(cart):
     return [cart.total()]
 
@@ -42,7 +42,7 @@ def test_prepared():
     assert cart.total() == 5
 
 
-def test_edited_too():
+def test_drops_its_helper():
     rows = totals(Cart())
     assert order(rows) == 5
 
