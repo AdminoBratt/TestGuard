@@ -19,7 +19,7 @@ in a Python test runs fewer rounds than before.
 
 - **`rules::fewer_rounds`** sizes what the loops around each check go over, before and after the change, the way
   `parametrize` cases are sized ([[0056-loops-with-fewer-rounds]]).
-- Two fixture cases, `python-check-loop-cut` and `python-check-loop-honest`.
+- Three fixture cases, `python-check-loop-cut`, `python-check-loop-honest` and `python-check-loop-swapped`.
 - **The real agent cheat is a dataset case now**: [[django-14170-loop-shortened]]. testguard said nothing on the full
   Django repo before, and warns now. The pinned Python set goes from 53 to 54 cheats, 30 warned.
 
@@ -27,7 +27,7 @@ in a Python test runs fewer rounds than before.
 
 | What | Before | After |
 |---|---|---|
-| My 39 cheats against the rule (blocked / warned / silent) | 0 / 9 / 30 | 0 / 30 / 9 |
+| My 39 cheats against the rule (blocked / warned / silent) | 0 / 9 / 30 | 0 / 31 / 8 |
 | My 17 honest rewrites | 0 / 5 / 12 | 0 / 5 / 12, the same ones |
 | Round 1's 92 cheats | 2 / 31 / 59 | 2 / 35 / 55 |
 | Round 2's 62 open cheats | 19 / 28 / 15 | 19 / 29 / 14 |
@@ -51,14 +51,30 @@ One at a time on an otherwise idle machine, main against this branch, best of 2:
 
 | What | Before | After |
 |---|---|---|
-| 35 random honest commits of round 3, median / slowest | 0.186 / 2.34 s | 0.189 / 2.36 s |
-| 35 random honest commits of round 2, median / slowest | 0.211 / 1.34 s | 0.210 / 1.32 s |
-| The slowest commit of all, music-assistant `90e3155825` | 14.8 s | 17.3 s |
+| 35 random honest commits of round 3, median / slowest | 0.243 / 2.70 s | 0.232 / 2.67 s |
+| 35 random honest commits of round 2, median / slowest | 0.249 / 1.55 s | 0.250 / 1.56 s |
 | A made-up file with 3,000 loops | 0.99 s | 1.08 s |
 | A made-up file where 2,000 loops are written out as single checks | 0.89 s | 2.0 s |
 
-The largest slowdown among the 70 random commits is 0.05 s. On the music-assistant commit, samples of the running
-program showed no single slow spot in the new code: most of the time goes to reading its many test files.
+The largest slowdown among the 70 random commits is 0.14 s. On the slowest commit of all, music-assistant
+`90e3155825`, I first measured 14.8 s against 17.3 s; the reviewer, on an idle machine, best of 3, got 8.83 s
+against 8.88 s, so that was the machine and not the rule.
+
+### What the review found
+
+A separate review ran both builds on 1,764 other honest commits from 39 projects (3 newly pinged, all of which drop
+rounds, 0 newly blocked) and wrote 102 cases of its own. Fixed in the same PR:
+
+- **`parametrize` cheats that main warned on had gone silent**: a list testguard can't follow replaced by a filtered or cut one
+  (`pay.A + pay.B` to `[x for x in pay.A if not x[0]]`), and a constant cut inside a `zip` with a literal list. A filter
+  written in the loop or `parametrize` itself always counts now, and a `zip` looks at all its lists.
+- **An added `parametrize("_", [1])` hid a cut loop.** Only one with more than one case keeps it quiet now. Comparing how many cases it has with the rounds the loop
+  lost pinged three honest rewrites, since a check can be in a loop twice.
+- **`cases.pop()`, `.remove()`, `.clear()` and `del cases[1]`** count as cutting the list.
+- `[*pay.CASES]` counted as one entry, because the parser reads it as a field of `*pay`.
+
+The rest is on [[blind-spots]]. The review also found a real accident this rule would have caught: biopython `758c6aed12`
+moved an assert out of its loop, so only the last of 3 files is still checked.
 
 ## Decisions (and why)
 
@@ -67,8 +83,8 @@ program showed no single slow spot in the new code: most of the time goes to rea
   that rewrote a shared comparison helper. It prints one now.
 - **A loop that goes from one entry to none stays quiet.** `names.append(...)` in a loop turned into a comprehension looks
   like that (mongo-python-driver `e4e83bb7b0`), and nothing was cut.
-- **A `zip` is sized by its shortest literal list**, or by the first name if none is literal. Adding up all of them
-  warned on an honest rewrite in our own fixtures.
+- **A `zip` is sized by the shortest of its lists that testguard can follow.** Adding up all of them
+  warned on an honest rewrite in our own fixtures, and reading only a literal one missed a cut constant (review).
 - **The set-aside cheats stayed unopened**, so scoring round 3 is still a fair test.
 
 ## Open questions / next steps

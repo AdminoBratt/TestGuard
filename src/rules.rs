@@ -95,6 +95,8 @@ pub struct Around {
 pub struct CaseSize {
     pub entries: usize,
     pub gates: usize,
+    /// Those of its gates that are written in the loop or `parametrize` itself.
+    pub here: usize,
     /// The names in it that testguard can't follow, which may make cases too.
     pub unknown: HashSet<String>,
 }
@@ -109,6 +111,7 @@ impl CaseSize {
     pub fn add(&mut self, other: &CaseSize) {
         self.entries = self.entries.saturating_add(other.entries);
         self.gates = self.gates.saturating_add(other.gates);
+        self.here = self.here.saturating_add(other.here);
         self.unknown.extend(other.unknown.iter().cloned());
     }
 }
@@ -978,13 +981,16 @@ pub fn fewer_rounds<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
     let key = |c: &str| c.replace(char::is_whitespace, "").replace('\'', "\"");
     let mut found: BTreeMap<_, Vec<(&str, &str, String)>> = BTreeMap::new();
     for (old, new) in survivors {
-        // Already a blocking finding, or the loop became a `parametrize`.
-        if old.rounds.is_empty()
-            || new.assertions < old.assertions
-            || gained_skips(old, new)
-            || new.cases > old.cases
-            || new.sources.len() > old.sources.len()
-        {
+        // Already a blocking finding.
+        if old.rounds.is_empty() || new.assertions < old.assertions || gained_skips(old, new) {
+            continue;
+        }
+        // The loop may have become a `parametrize`, but not one with a single case.
+        let given = |t: &Test| CaseSize::sum(t.sources.iter().map(|(_, _, size)| size));
+        let (had, has) = (given(old), given(new));
+        let more = has.entries.saturating_sub(had.entries);
+        let more = more.max(new.cases.saturating_sub(old.cases));
+        if more > 1 || !has.unknown.is_subset(&had.unknown) {
             continue;
         }
         let by_check = |t: &'a Test| {
@@ -1064,7 +1070,7 @@ fn smaller(was: &CaseSize, now: &CaseSize) -> Option<String> {
     } else if now.gates > was.gates
         && now.entries <= was.entries
         // The conditions of a function testguard couldn't follow before aren't new.
-        && was.unknown.is_subset(&now.unknown)
+        && (now.here > was.here || was.unknown.is_subset(&now.unknown))
     {
         Some("it gained a filter, slice, condition or early exit".to_string())
     } else {

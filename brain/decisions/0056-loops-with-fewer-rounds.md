@@ -27,12 +27,13 @@ clearly shrinks:
 - **Which loops**: a `for` around an assertion, or around a call to a helper that checks, in the test
   or in a helper it calls; and what an `all(...)` or `any(...)` in a check goes over.
 - **What shrinks one**: fewer entries, or a new filter, slice, `break`, or `continue` before the check, or
-  `strict=True` dropped from a `zip`, or the check no longer in a loop at all.
+  `strict=True` dropped from a `zip`, or something taken out of the list (`pop`, `remove`, `clear`, `del cases[1]`),
+  or the check no longer in a loop at all.
 - **Where the entries come from**: the loop itself, a variable of the test (with `append` and `+=`), a
   constant, a class attribute, `self.cases` set in `setUp`, a fixture, a function, or another test file.
 - **When it stays quiet**: the check's own text changed (that warns already), the test lost an assertion or
-  gained a skip (that blocks), the loop became a `parametrize`, or the list now uses a name testguard
-  can't follow.
+  gained a skip (that blocks), the loop became a `parametrize` with more than one case, or the list now uses a name
+  testguard can't follow.
 - One warning per test at most, and tests that share a list or a helper are put together in one.
 - **It never blocks.**
 
@@ -53,8 +54,9 @@ clearly shrinks:
 ## Consequences
 
 - django-14170 warns, and it is now a case in `tests/dataset-python`.
-- `parametrize` warnings change a little too: a dropped `strict=True` counts there as well, the shortest literal list
-  of a `zip` is the one that counts, and conditions in a function testguard couldn't follow before are not called new.
+- `parametrize` warnings change a little too: a dropped `strict=True` counts there as well, a `zip` is as long as the
+  shortest of its lists that testguard can follow, and conditions inside a function testguard couldn't follow before are
+  not called new. A filter or slice written in the loop or the `parametrize` itself always counts.
 - What still passes silently is on [[blind-spots]].
 - "Entries" is a size for comparing, not the number of rounds: a loop in a loop adds up, and two loops with the same
   check count together.

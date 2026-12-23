@@ -1694,11 +1694,12 @@ fn smaller_sources(file: &ChangedFile) -> BTreeSet<String> {
     let mut todo: Vec<&str> = Vec::new();
     let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
     for (id, old) in &before.sources {
-        for name in &old.uses {
+        for name in old.names() {
             users.entry(name).or_default().push(id);
         }
         let new = after.sources.get(id);
-        if new.is_some_and(|new| new.entries < old.entries || new.gates > old.gates) {
+        let (entries, gates) = old.written();
+        if new.is_some_and(|new| new.written().0 < entries || new.written().1 > gates) {
             todo.push(id);
         }
     }

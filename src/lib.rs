@@ -860,7 +860,7 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
             let classes = classes.filter(|(_, bases)| bases.iter().any(|b| names_one(b, &names)));
             let classes = classes.map(|(id, _)| last(id));
             let sources = code.sources.iter();
-            let sources = sources.filter(|(_, s)| s.uses.iter().any(|u| names_one(u, &names)));
+            let sources = sources.filter(|(_, s)| s.names().iter().any(|u| names_one(u, &names)));
             let sources = sources.map(|(id, _)| last(id));
             let imports = module.imports().iter();
             let imports = imports
@@ -958,12 +958,12 @@ impl<'a> Helpers<'a> {
         };
         let (of, within) = std::mem::take(&mut out.within);
         let rounds = |check: String, source: Option<&python::Source>| {
-            let mut own = rules::CaseSize::default();
-            if let Some(source) = source {
-                sources.cases(path, source, class, &mut HashSet::new(), &mut own);
-            }
+            let own = source.map(|s| sources.size(path, s, class));
+            let own = own.unwrap_or_default();
             let mut all = within.clone();
             all.add(&own);
+            // It is compared where the check moved, so nothing in it is written in one place.
+            all.here = 0;
             rules::Rounds {
                 path: path.to_string(),
                 of: of.clone(),
@@ -1537,6 +1537,16 @@ impl<'a> Helpers<'a> {
     }
 
     /// The size of `source`, used in `path`, with that of everything it uses.
+    fn size(&self, path: &str, source: &python::Source, class: (&str, &str)) -> rules::CaseSize {
+        let mut out = rules::CaseSize {
+            here: source.written().1,
+            ..Default::default()
+        };
+        self.cases(path, source, class, &mut HashSet::new(), &mut out);
+        out
+    }
+
+    /// Adds that size to `out`.
     fn cases(
         &self,
         path: &str,
@@ -1560,6 +1570,27 @@ impl<'a> Helpers<'a> {
                 && let Some(source) = code.sources.get(&found.1)
             {
                 self.cases(&found.0, source, class, seen, out);
+            }
+        }
+        for args in &source.zips {
+            let sizes = args.iter().map(|arg| {
+                let mut size = rules::CaseSize::default();
+                self.cases(path, arg, class, seen, &mut size);
+                size
+            });
+            let sizes: Vec<_> = sizes.collect();
+            for size in &sizes {
+                out.gates = out.gates.saturating_add(size.gates);
+            }
+            // The shortest one testguard can follow. No entries can also mean a string, or a
+            // list counted before, but not for a name that comes first.
+            let known = sizes.iter().enumerate().filter(|(i, s)| {
+                s.unknown.is_empty() && (s.entries > 0 || *i == 0 && !args[0].uses.is_empty())
+            });
+            let shortest = known.map(|(_, s)| s).min_by_key(|s| s.entries);
+            if let Some(size) = shortest.or(sizes.first()) {
+                out.entries = out.entries.saturating_add(size.entries);
+                out.unknown.extend(size.unknown.iter().cloned());
             }
         }
     }
@@ -1980,8 +2011,7 @@ fn python_tests(
                 .sources
                 .iter()
                 .map(|s| {
-                    let mut size = rules::CaseSize::default();
-                    sources.cases(&f.path, &s.source, ("", ""), &mut HashSet::new(), &mut size);
+                    let size = sources.size(&f.path, &s.source, ("", ""));
                     (s.names.clone(), s.literal, size)
                 })
                 .collect(),

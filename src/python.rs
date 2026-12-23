@@ -2206,13 +2206,40 @@ pub struct Source {
     pub gates: usize,
     /// The names it uses, as written (`CASES`, `cases.load`), but its own variables.
     pub uses: HashSet<String>,
+    /// The arguments of each `zip`, which stops at its shortest one.
+    pub zips: Vec<Vec<Source>>,
 }
 
 impl Source {
+    /// Its entries and gates without what the names in it stand for.
+    pub fn written(&self) -> (usize, usize) {
+        let (mut entries, mut gates) = (self.entries, self.gates);
+        for args in &self.zips {
+            let sizes: Vec<_> = args.iter().map(Source::written).collect();
+            let shortest = sizes.iter().map(|s| s.0).filter(|n| *n > 0).min();
+            entries = entries.saturating_add(shortest.unwrap_or(0));
+            gates = sizes.iter().fold(gates, |sum, s| sum.saturating_add(s.1));
+        }
+        (entries, gates)
+    }
+
+    /// The names it uses, those in a `zip` too.
+    pub fn names(&self) -> Vec<&String> {
+        let zipped = self.zips.iter().flatten().flat_map(Source::names);
+        self.uses.iter().chain(zipped).collect()
+    }
+
+    fn keep_names(&mut self, keep: &impl Fn(&str) -> bool) {
+        self.uses.retain(|name| keep(name));
+        let zipped = self.zips.iter_mut().flatten();
+        zipped.for_each(|s| s.keep_names(keep));
+    }
+
     fn add(&mut self, other: Source) {
         self.entries = self.entries.saturating_add(other.entries);
         self.gates = self.gates.saturating_add(other.gates);
         self.uses.extend(other.uses);
+        self.zips.extend(other.zips);
     }
 }
 
@@ -2260,7 +2287,8 @@ fn case_source(node: Node, source: &str) -> Source {
             "list" | "tuple" | "set" | "dictionary" => {
                 // `*CASES` is no entry of its own: what it unpacks is.
                 let all = children.len();
-                children.retain(|c| matches!(c.kind(), "list_splat" | "dictionary_splat"));
+                // By its text: the parser reads `[*pay.CASES]` as a field of `*pay`.
+                children.retain(|c| text(*c).starts_with('*'));
                 entries = all - children.len();
             }
             // Not `yield from`.
@@ -2270,6 +2298,14 @@ fn case_source(node: Node, source: &str) -> Source {
             }
             "call" if callee.contains('.') && matches!(method, "append" | "add") => {
                 entries = 1;
+                children.clear();
+            }
+            "call" if cut_list(n, source).is_some() => {
+                out.gates = out.gates.saturating_add(1);
+                children.clear();
+            }
+            "delete_statement" => {
+                out.gates = out.gates.saturating_add(1);
                 children.clear();
             }
             // What it loops over makes the cases, not what each becomes.
@@ -2295,18 +2331,11 @@ fn case_source(node: Node, source: &str) -> Source {
                     _ => 0,
                 };
             }
-            // `zip` stops at the shortest of its lists.
-            // shortcut: of names it reads the first, see brain/maps/blind-spots.md
             "call" if callee == "zip" => {
-                let size = |n: &Node| match n.kind() {
-                    "list" | "tuple" => n.named_child_count(),
-                    _ => usize::MAX,
-                };
-                children = positional(n)
-                    .into_iter()
-                    .min_by_key(size)
-                    .into_iter()
-                    .collect();
+                let args = positional(n).into_iter();
+                out.zips
+                    .push(args.map(|a| case_source(a, source)).collect());
+                children.clear();
                 let strict = source[n.byte_range()].contains("strict=True");
                 out.gates = out.gates.saturating_add(usize::from(!strict));
             }
@@ -2374,9 +2403,26 @@ fn case_source(node: Node, source: &str) -> Source {
         }
         stack.extend(children.into_iter().map(|c| (c, under, inner)));
     }
-    out.uses
-        .retain(|u| !own.contains(u.split('.').next().unwrap_or(u)));
+    out.keep_names(&|u| !own.contains(u.split('.').next().unwrap_or(u)));
     out
+}
+
+/// The list a call takes something out of: `cases.pop()`, but not `kwargs.pop("limit")`, which
+/// reads an option.
+fn cut_list<'s>(call: Node, source: &'s str) -> Option<&'s str> {
+    let callee = call.child_by_field_name("function")?;
+    let (list, method) = source[callee.byte_range()].rsplit_once('.')?;
+    let key = || {
+        positional(call)
+            .first()
+            .is_some_and(|a| a.kind() == "string")
+    };
+    let cuts = match method {
+        "pop" => !key(),
+        "popitem" | "remove" | "discard" | "clear" => true,
+        _ => false,
+    };
+    cuts.then_some(list)
 }
 
 fn is_name(text: &str) -> bool {
@@ -2400,13 +2446,21 @@ fn loops(
     locals: &HashMap<&str, Vec<(Node, bool)>>,
     source: &str,
 ) -> Vec<Loop> {
-    let rounds = |from: Node| {
-        let mut out = case_source(from, source);
-        // What a variable of the test holds there, and where each value stands, so that
-        // `cases = cases[1:]` leads to the one before it.
-        let (mut known, mut seen) = (HashSet::new(), HashSet::new());
+    // What a variable of the test holds there, and where each value stands, so that
+    // `cases = cases[1:]` leads to the one before it.
+    fn follow(
+        out: &mut Source,
+        at: usize,
+        locals: &HashMap<&str, Vec<(Node, bool)>>,
+        seen: &mut HashSet<usize>,
+        source: &str,
+    ) {
+        let mut known = HashSet::new();
+        for arg in out.zips.iter_mut().flatten() {
+            follow(arg, at, locals, seen, source);
+        }
         let uses = |s: &Source, at: usize| s.uses.iter().map(|u| (u.clone(), at)).collect();
-        let mut todo: Vec<(String, usize)> = uses(&out, from.start_byte());
+        let mut todo: Vec<(String, usize)> = uses(out, at);
         while let Some((name, at)) = todo.pop() {
             let values = locals.get(name.as_str()).map_or(&[][..], Vec::as_slice);
             // The last one, and what is added to it after that.
@@ -2414,7 +2468,10 @@ fn loops(
             for (value, adds) in values[..before].iter().rev() {
                 known.insert(name.clone());
                 if seen.insert(value.id()) {
-                    let found = case_source(*value, source);
+                    let mut found = case_source(*value, source);
+                    for arg in found.zips.iter_mut().flatten() {
+                        follow(arg, value.start_byte(), locals, seen, source);
+                    }
                     todo.extend::<Vec<_>>(uses(&found, value.start_byte()));
                     out.add(found);
                 }
@@ -2424,6 +2481,11 @@ fn loops(
             }
         }
         out.uses.retain(|name| !known.contains(name));
+    }
+    let rounds = |from: Node| {
+        let mut out = case_source(from, source);
+        let at = from.start_byte();
+        follow(&mut out, at, locals, &mut HashSet::new(), source);
         out
     };
     let mut out = Vec::new();
@@ -2680,13 +2742,24 @@ fn func(
                     _ => positional(n),
                 }));
             }
-            // `cases.append(5)` is one more.
+            // `cases.pop()` is one less, and `cases.append(5)` one more.
+            "call" if let Some(name) = cut_list(n, source) => {
+                locals.entry(name).or_default().push((n, true));
+            }
             "call"
                 if let Some((name, "append" | "extend" | "add")) = n
                     .child_by_field_name("function")
                     .and_then(|f| source[f.byte_range()].rsplit_once('.')) =>
             {
                 locals.entry(name).or_default().push((n, true));
+            }
+            // `del cases[1]`
+            "delete_statement" => {
+                let whole = &source[n.byte_range()];
+                let of = whole.strip_prefix("del ").and_then(|w| w.split_once('['));
+                if let Some((name, _)) = of {
+                    locals.entry(name.trim()).or_default().push((n, true));
+                }
             }
             "assignment" | "augmented_assignment" => {
                 if let Some(left) = n.child_by_field_name("left")
@@ -3202,7 +3275,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 let mut found = case_source(right, source);
                 // `CASES += [...]` adds to what it had, under an `if` maybe not every time.
                 if a.kind() == "augmented_assignment" {
-                    let gates = if conditions > 0 { found.entries } else { 0 };
+                    let gates = if conditions > 0 { found.written().0 } else { 0 };
                     found.gates = found.gates.saturating_add(gates);
                     found.add(out.sources.remove(&id).unwrap_or_default());
                 }
