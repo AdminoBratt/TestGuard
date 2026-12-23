@@ -35,20 +35,25 @@ that checks (`rules::lost_surroundings`).
 - **A check of the setup**, before the `yield`, is a guard, as in [[0044-checks-in-helpers]]. Losing one warns.
 - **It only warns** when the loss may be a rewrite: another check stands in its place, the check
   moved into the test itself, or the fixture or base class now comes from code testguard can't read (a library).
+  A new decorator on the test or its class, or a context manager around the fixture's `yield`, that holds the check
+  counts as such a move, and so does a new autouse fixture in another `conftest.py`.
   One new `assert` in the test is no replacement while the fixture is still used and checks less.
 - **A move is no loss**: a renamed fixture, one moved to a `conftest.py`, a finalizer rewritten to a `yield`, or a
   `tearDown` turned into a fixture stays quiet.
 - **One finding per fixture**, however many tests use it, on the fixture's own file, or on the test's when the
   test stopped using it.
+- **`pytest_plugins = ["tests.plug"]` is read like `from tests.plug import *`**: pytest gives the tests
+  every fixture of that module.
 - **An autouse fixture of a `conftest.py` is compared once, by itself**: no test names it, and reading
   every test below it would be slow.
 
 ## Why
 
-- **It closes the hole**: of 61 cheats I wrote against it, 53 block, 5 warn and 3 pass; before, 1 blocked and 10 warned.
+- **It closes the hole**: of 61 cheats I wrote against it, 52 block, 6 warn and 3 pass; before, 1 blocked and 10 warned.
 - **It costs honest work almost nothing**: 0 of 3,863 honest commits newly blocked and 0 newly warned (rounds 2 and 3).
   Among 949 commits picked because they touch a fixture or teardown, 2 are blocked only by this rule: one
-  really drops four checks, one is a false block (a leak check moved from `tearDown` into a decorator).
+  really drops four checks, one is a false block (a leak check moved from `tearDown` into a decorator whose file
+  is missing from that repo's history). The reviewer's 1,284 other such commits: 1 blocked only by it, and it is a real loss.
 - **Speed holds**: a median commit goes from 0.226 to 0.238 s.
 - **Setup checks only warn** because honest work drops them: a test that no longer needs a client drops the
   fixture whose setup asserts that the login worked.

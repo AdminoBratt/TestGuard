@@ -937,8 +937,9 @@ pub fn changed_files(
         }
         let mut found = BTreeSet::new();
         let mut words = BTreeSet::new();
-        // `from tests.real import *` passes them all on without naming one.
-        let mut names = BTreeSet::from(["import *".to_string()]);
+        // `from tests.real import *` passes them all on without naming one, and so does `pytest_plugins`.
+        let all = ["import *", "pytest_plugins"].map(str::to_string);
+        let mut names = BTreeSet::from(all);
         for (path, weak) in &weaker {
             if let Some(folder) = path.strip_suffix("conftest.py") {
                 let inside = tracked.iter().filter(|p| p.starts_with(folder));

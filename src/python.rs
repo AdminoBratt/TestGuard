@@ -1905,7 +1905,7 @@ impl Import {
 }
 
 /// Every `from <module> import <words>` in `source`, read off the text without parsing it, so at
-/// least the ones `imports` finds. The words are the names, `*` and `as`.
+/// least the ones `imports` finds, but for `pytest_plugins`. The words are the names, `*` and `as`.
 pub fn mentioned_imports(source: &str) -> Vec<(String, Vec<String>)> {
     let keywords = mentions(source, "import");
     let blank = |c: char| c.is_whitespace() || c == '\\';
@@ -1941,13 +1941,26 @@ pub fn mentioned_imports(source: &str) -> Vec<(String, Vec<String>)> {
     out
 }
 
-/// The imports of a module, at module level (through `if`, `try` and `with`).
+/// The imports of a module, at module level (through `if`, `try` and `with`). `pytest_plugins =
+/// ["tests.plug"]` gives its tests every fixture of that module, like `from tests.plug import *`.
 fn imports(root: Node, source: &str) -> Vec<Import> {
     let mut statements = Vec::new();
     flatten(root, source, 0, &mut statements);
     statements
         .into_iter()
-        .flat_map(|(statement, _)| imported(statement, source))
+        .flat_map(|(statement, _)| match assigned(statement, source) {
+            Some(("pytest_plugins", value)) => own_code(value)
+                .into_iter()
+                .filter_map(|n| fakes::literal(n, source))
+                .map(|module| Import {
+                    module,
+                    name: "*".to_string(),
+                    local: "*".to_string(),
+                    at: statement.start_byte(),
+                })
+                .collect(),
+            _ => imported(statement, source),
+        })
         .collect()
 }
 
@@ -2962,6 +2975,39 @@ pub struct Code {
     pub around: HashMap<String, Fakes>,
     /// The fixtures with another name than their function's, by it: `@pytest.fixture(name="cart")`.
     pub renamed: HashMap<String, String>,
+    /// What stands around the code of a function or class, by its id: `guard` for `@guard`, and for
+    /// `with guard(): yield` in a fixture.
+    pub wraps: HashMap<String, Vec<String>>,
+}
+
+/// `Code::wraps` of one definition, which is `statement` with its decorators.
+fn wraps(statement: Node, body: Node, source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut add = |n: Node| {
+        let call = n.child_by_field_name("function").unwrap_or(n);
+        out.push(source[call.byte_range()].to_string());
+    };
+    for d in children(statement) {
+        if d.kind() == "decorator" {
+            d.named_child(0).into_iter().for_each(&mut add);
+        }
+    }
+    if source[body.byte_range()].contains("yield") {
+        let nodes = own_code(body);
+        let yields: Vec<usize> = nodes
+            .iter()
+            .filter(|n| n.kind() == "yield")
+            .map(|n| n.start_byte())
+            .collect();
+        for with in nodes.iter().filter(|n| n.kind() == "with_statement") {
+            if yields.iter().any(|y| with.byte_range().contains(y)) {
+                let items = own_code(*with).into_iter();
+                let items = items.take_while(|n| n.kind() != "block");
+                items.filter(|n| n.kind() == "call").for_each(&mut add);
+            }
+        }
+    }
+    out
 }
 
 fn code(root: Node, source: &str) -> Result<Code, String> {
@@ -3051,6 +3097,10 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 continue;
             };
             let id = format!("{prefix}{}", &source[name.byte_range()]);
+            let around = wraps(statement, body, source);
+            if !around.is_empty() {
+                out.wraps.insert(id.clone(), around);
+            }
             if def.kind() == "function_definition" {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.

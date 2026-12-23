@@ -42,6 +42,8 @@ pub struct Test {
     pub fakes: BTreeMap<String, String>,
     /// The fixtures, setup and teardown functions around a Python test.
     pub around: Vec<Arc<Around>>,
+    /// What the decorators of it and its class check.
+    pub wraps: Vec<String>,
     /// The fixtures it asks for and the classes it extends that testguard can't follow.
     pub unread: HashSet<String>,
     pub skips: usize,
@@ -79,6 +81,8 @@ pub struct Around {
     pub before: Vec<String>,
     /// And after it: a check of what the test did.
     pub after: Vec<String>,
+    /// What its decorators and the context managers around its `yield` check.
+    pub wraps: Vec<String>,
     /// The fixtures it asks for itself.
     pub asks: Vec<String>,
 }
@@ -530,8 +534,8 @@ pub fn changed_answers(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 /// A test that loses a check in what runs around it: a fixture, a setup or teardown method (ADR
 /// 0055). A finding once per fixture, since many tests share one. It blocks if a check that ran
 /// after the test is gone and nothing replaces it. It is a warning if only a check of the setup is
-/// gone, another check stands in its place, it moved to a new fixture of other tests, or testguard
-/// can't read what is there now.
+/// gone, another check stands in its place, it moved to a new fixture of other tests, a decorator
+/// or a context manager, or testguard can't read what is there now.
 pub fn lost_surroundings(
     survivors: &[(&Test, &Test)],
     before: &[Test],
@@ -540,13 +544,15 @@ pub fn lost_surroundings(
     let key = |c: &String| c.replace(char::is_whitespace, "").replace('\'', "\"");
     // What new fixtures and methods check, as when a class with a `tearDown` is split in two.
     let elsewhere = LazyCell::new(|| {
-        fn all(tests: &[Test]) -> impl Iterator<Item = &Arc<Around>> {
-            tests.iter().flat_map(|t| &t.around)
-        }
-        let had: HashSet<_> = all(before).map(|a| (&a.path, &a.name)).collect();
+        // The pairs too: a conftest.py is among those alone.
+        let old = before.iter().chain(survivors.iter().map(|(old, _)| *old));
+        let new = after.iter().chain(survivors.iter().map(|(_, new)| *new));
+        let had = old.flat_map(|t| &t.around).map(|a| (&a.path, &a.name));
+        let had: HashSet<_> = had.collect();
         // Many tests share one.
         let mut seen = HashSet::new();
-        let new = all(after).filter(|a| seen.insert(Arc::as_ptr(a)));
+        let new = new.flat_map(|t| &t.around);
+        let new = new.filter(|a| seen.insert(Arc::as_ptr(a)));
         let new = new.filter(|a| !had.contains(&(&a.path, &a.name)));
         let checks: HashSet<String> = new.flat_map(|a| &a.after).map(key).collect();
         checks
@@ -592,6 +598,11 @@ pub fn lost_surroundings(
         let ends = |t: &Test| -> usize { t.around.iter().map(|a| a.after.len()).sum() };
         let replaced =
             ends(new) + new.assertions - new.guards >= ends(old) + old.assertions - old.guards;
+        let wraps = |t: &Test| -> HashSet<String> {
+            let around = t.around.iter().flat_map(|a| &a.wraps);
+            t.wraps.iter().chain(around).map(key).collect()
+        };
+        let wrapped = &wraps(new) - &wraps(old);
         let method = |a: &Around| a.name.rsplit("::").next().map(str::to_string);
         for (was, late, lost) in gone.into_iter().filter(|(.., lost)| !lost.is_empty()) {
             // A fixture that gives the test a function to call: its checks are the test's own.
@@ -606,7 +617,10 @@ pub fn lost_surroundings(
             let block = late
                 && ends(new) < ends(old)
                 && (!replaced || weaker)
-                && !lost.iter().all(|c| elsewhere.contains(&key(c)))
+                && !lost
+                    .iter()
+                    .map(|c| key(c))
+                    .all(|c| wrapped.contains(&c) || elsewhere.contains(&c))
                 && !new.unread.contains(&was.owner);
             let place = (&was.path, &was.name, !block, lost);
             let (path, tests) = found.entry(place).or_insert((Some(&new.path), Vec::new()));

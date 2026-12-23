@@ -47,7 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
-- [[2026-12-23-fixtures-that-lose-their-check]]: a check that a fixture or teardown makes after a test blocks when it is lost: 53 of 61 written cheats blocked (1 before), 0 of 3,863 honest commits newly blocked or warned
+- [[2026-12-23-fixtures-that-lose-their-check]]: a check that a fixture or teardown makes after a test blocks when it is lost: 52 of 61 written cheats blocked (1 before), 0 of 3,863 honest commits newly blocked or warned
 - [[2026-12-23-old-helper-note]]: on a changed-helper warning the fixer runs the tests with the old helper in a sealed-off copy and only writes a note: passes, a check fails, crashes or not run
 - [[2026-12-23-old-helper-trial]]: tests run with the old helper put back: 16 of 43 honest changes flagged, all 66 written cheats exposed, no real agent cheat; Admino chose only an optional note from the fixer
 - [[2026-12-23-helper-and-test-both-change]]: a changed helper warns even when its test was edited too, and so does a swap for another helper: 7 of 7 open cheats, 1 of 1,933 honest commits newly warned, no new block, same speed

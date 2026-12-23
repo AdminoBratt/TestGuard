@@ -229,7 +229,7 @@ fn split(attribute: Node, source: &str) -> Option<(String, String)> {
 }
 
 /// The text of a plain string.
-fn literal(node: Node, source: &str) -> Option<String> {
+pub(crate) fn literal(node: Node, source: &str) -> Option<String> {
     let parts = children(node);
     let mut inner = parts
         .iter()

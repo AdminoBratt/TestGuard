@@ -1153,11 +1153,33 @@ impl<'a> Helpers<'a> {
                 owner: owner.to_string(),
                 before,
                 after,
+                wraps: self.wraps(&file, &id, (path, class)),
                 asks,
             };
             out.push(Arc::new(around));
             if !replaces {
                 break;
+            }
+        }
+        out
+    }
+
+    /// What the decorators of the function or class `id` in `path` check, and the context managers
+    /// around its `yield`: before the test or after it, so a check there only softens a loss.
+    fn wraps(&self, path: &str, id: &str, class: (&str, &str)) -> Vec<String> {
+        let names = self.module(path).and_then(|(_, code)| code.wraps.get(id));
+        let mut out = Vec::new();
+        for name in names.into_iter().flatten() {
+            // A function, or a class with `__exit__`.
+            let exits = ["__exit__", "__aexit__"].into_iter();
+            let exits = exits.filter_map(|m| self.method(path, name, m, &mut HashSet::new()));
+            let found = self.resolve(path, name, class).into_iter().chain(exits);
+            for (file, id) in found {
+                let func = self.module(&file).and_then(|(_, c)| c.functions.get(&id));
+                let seen = &mut HashMap::from([((file.clone(), id), false)]);
+                out.extend(func.into_iter().flat_map(|func| {
+                    self.expand(&file, func, class, true, seen, &mut Default::default())
+                }));
             }
         }
         out
@@ -1595,6 +1617,7 @@ const SETUPS: &[&str] = &[
     "setup_module",
     "setUp",
     "setUpClass",
+    "asyncSetUp",
     "setup_class",
     "setup_method",
 ];
@@ -1603,6 +1626,7 @@ const SETUPS: &[&str] = &[
 const METHODS: &[&str] = &[
     "setUp",
     "setUpClass",
+    "asyncSetUp",
     "setup_class",
     "setup_method",
     "tearDown",
@@ -1638,7 +1662,7 @@ struct Surroundings {
 }
 
 /// What each conftest.py runs around every test below it, before and after: no test names an
-/// autouse fixture, so none is read for one.
+/// autouse fixture, so none is read for one. One that is new or gone counts too: a check can move there.
 fn shared_fixtures(
     files: &[ChangedFile],
     old: &Modules,
@@ -1646,7 +1670,6 @@ fn shared_fixtures(
     touched: &HashSet<&str>,
 ) -> Vec<(rules::Test, rules::Test)> {
     let conftests = files.iter().filter(|f| f.path.ends_with("conftest.py"));
-    let conftests = conftests.filter(|f| f.before.is_some() && f.after.is_some());
     conftests
         .filter(|f| touched.contains(f.path.as_str()))
         .map(|f| {
@@ -1840,7 +1863,10 @@ fn python_tests(
     let mut seen = Surroundings::default();
     let mut around = |t: &python::PyTest| {
         let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
-        helpers.around(&f.path, class, &t.func.fakes.fixtures, &mut seen)
+        let (around, unread) = helpers.around(&f.path, class, &t.func.fakes.fixtures, &mut seen);
+        let mut wraps = helpers.wraps(&f.path, &t.name, (&f.path, class));
+        wraps.extend(helpers.wraps(&f.path, class, (&f.path, class)));
+        (around, unread, wraps)
     };
     Ok(tests
         .iter()
@@ -1869,6 +1895,7 @@ fn python_tests(
             code: t.func.text.clone(),
             around: around.0,
             unread: around.1,
+            wraps: around.2,
             calls_itself: {
                 let calls = t.func.calls.iter();
                 calls.map(|c| python::last(&c.callee).to_string()).collect()
@@ -2085,6 +2112,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 fakes: BTreeMap::new(),
                 around: Vec::new(),
                 unread: HashSet::new(),
+                wraps: Vec::new(),
                 expected: Vec::new(),
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,

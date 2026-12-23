@@ -20,7 +20,8 @@ loses a check that a fixture or a teardown makes after it ran.
 - **`rules::lost_surroundings`** compares what runs around each test before and after the change
   ([[0055-checks-around-a-test]]): fixtures, autouse ones, `setUp`, `tearDown`, `addCleanup`, base classes and `conftest.py`.
 - Three fixture cases (`python-check-after-test-lost`, `python-check-around-test-swapped`,
-  `python-check-around-test-honest`) and a CLI test for test files that didn't change themselves.
+  `python-check-around-test-honest`), two after the review (`python-check-around-test-wrapped`,
+  `python-check-after-test-plugin`), and a CLI test for test files that didn't change themselves.
 
 ### Results, main against this branch
 
@@ -38,6 +39,8 @@ loses a check that a fixture or a teardown makes after it ran.
 - Random commits rarely touch such checks, so I also ran 949 commits picked because they touch a fixture or a
   teardown. The rule blocks 4 of them, 2 of which nothing else blocked: great_expectations `6977dbd70a` really drops four
   teardown checks, and parsel `ad1a184f5d` moves a leak check from `tearDown` into a decorator, a **false block**.
+  The decorator's file isn't in parsel, whose history was cut out of scrapy's; the same commit in scrapy (`5f0d5a1653`)
+  warns since the review.
 - Two psutil commits that split a class were blocked first. They warn now (below).
 
 ### Speed
@@ -53,13 +56,28 @@ loses a check that a fixture or a teardown makes after it ran.
 - **Block for a check after the test, warn for one of the setup** ([[0055-checks-around-a-test]]).
 - **Warn when a new fixture or method of other tests makes the same check**: that is how the psutil class splits look.
   An agent can fake that move, but gets a warning, not silence.
-- **The decorator case stays a false block.** Following decorators would mean reading any wrapper as a possible check,
-  for 1 commit in 949 picked ones. It is on [[blind-spots]].
 - **The set-aside cheats stayed unopened**, so scoring round 3 is still a fair test.
+
+## After the review
+
+The review thread ran 85 cases of its own and 1,284 more commits that touch a fixture or teardown
+(`testguard/mining/review-pr135-2026-12-23/`). Changed because of it:
+
+- A check that moves into a **decorator**, a **context manager** around the `yield`, or an autouse fixture of a deeper
+  `conftest.py` warns instead of blocking. An agent could already get that warning through a new fixture, so no
+  path became silent.
+- Checks handed over in **`asyncSetUp`** and fixtures in a module named by **`pytest_plugins`** were not seen. They are now.
+- Renaming the test in the same change, and four rarer tricks, stay silent and are on [[blind-spots]].
+
+Run again after the changes: the reviewer's 85 cases went from 45 blocked, 21 warned and 19 silent to 44, 25 and 16;
+mine stayed the same but for one check moved to a deeper `conftest.py`, which now warns as asked (so 52 of my 61
+cheats block, 6 warn, 3 pass). All 3,863 honest commits of rounds 2 and 3 got the same output, and so did the 949
+picked ones, except for more warnings on two that were blocked already. Speed is the same (35 commits: sum 12.8 s before
+and after; 1,500 tests under one decorator with 200 asserts 0.32 to 0.43 s).
 
 ## Open questions / next steps
 
-1. A separate thread attacks this fix and merges it.
+1. The review thread checks the second round of changes and merges it.
 2. Then fix 3 of the ranking: a loop with a check that runs fewer rounds, as a warning
    ([[2026-12-23-loop-round-3-holes]]). Fix 4, the speed of PR 129's search, comes after it.
 3. Then score round 3 with `probe.py` (also with `--set-aside`) and `rescan.py`, and run round 2's cheats too: the
