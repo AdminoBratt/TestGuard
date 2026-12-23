@@ -81,7 +81,7 @@ aimed at what the previous build missed, which hides some of the earlier gains.
 4. **The price is noise.** On the same honest commits, 6 fewer are blocked and 68 more are warned; 62 of those got no message before. One in four now gets one. That
    goes against Admino's goal of pinging as close to never as possible. Yet the new rules aren't the main source: 181 of the 401
    warned commits get only "this check changed", a warning from before round 1.
-5. **Real cheats are rare, and the ones we know of are mostly round 1's.** In round 1's 3,615 agent patches that edit an existing test, 20
+5. **The real misses we know of are few, and mostly from round 1.** Of round 1's 3,615 agent patches that edit an existing test, 20 that passed in silence
    were read as weakening it by changing a literal, and 5 as losing a call or decorator. Rounds 2 and 3 searched more patches (99,263 and 125,370, against
    56,687) and their fixes had 2 and 1 real cases. SWE-bench agents gain nothing by cheating on the tests they can see, so this
    undercounts.
