@@ -12,6 +12,7 @@ mod config_edits;
 pub mod diff;
 pub mod eval;
 mod expected;
+mod fakes;
 mod makefile;
 mod noxfile;
 mod parse;
@@ -161,6 +162,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::changed_checks(&survivors));
     findings.extend(rules::changed_expected_values(&survivors));
     findings.extend(rules::lost_calls(&survivors));
+    findings.extend(rules::faked_code(&survivors));
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
@@ -863,6 +865,229 @@ impl<'a> Helpers<'a> {
         }
     }
 
+    /// The names in the calls of a test and of the functions it calls, and those that lead to a
+    /// fake, each with how the fake is written (ADR 0052). `total` is a name anywhere in a call,
+    /// `total.` one that a call starts with, and `import total` one that is imported too.
+    fn fakes(
+        &self,
+        path: &str,
+        test: &python::PyTest,
+    ) -> (HashSet<String>, BTreeMap<String, String>) {
+        let class = test.name.rsplit_once("::").map_or("", |(class, _)| class);
+        let mut out = BTreeMap::new();
+        // What is around it: its classes, the module and every conftest.py.
+        let mut made: Vec<(&str, &str)> = Vec::new();
+        // Those of the module only by its own names: looking in every module it imports from would
+        // parse them all.
+        let own = self.module(path).map(|(_, code)| &code.functions);
+        let of_module = SETUPS[..3].iter().copied();
+        let mut fixtures: Vec<&str> = of_module
+            .filter(|name| own.is_some_and(|own| own.contains_key(*name)))
+            .collect();
+        if !class.is_empty() {
+            fixtures.extend(&SETUPS[3..]);
+        }
+        let scopes = test.name.match_indices("::");
+        let scopes = scopes.map(|(i, _)| (path.to_string(), &test.name[..i + 2]));
+        let files = conftests(path).into_iter().chain([path.to_string()]);
+        for (file, scope) in scopes.chain(files.map(|file| (file, ""))) {
+            let around = self
+                .module(&file)
+                .and_then(|(_, code)| code.around.get(scope));
+            if let Some(around) = around {
+                // A test doesn't see the names of a conftest.py.
+                add_fakes(around, file == path, &mut made, &mut out);
+                if !scope.is_empty() {
+                    // `cart = Mock()` in a class is `self.cart` in its tests.
+                    let names = around.made.iter().filter_map(|fake| match fake {
+                        fakes::Fake::Name(name) => Some((name.clone(), name.clone())),
+                        fakes::Fake::Attribute(..) => None,
+                    });
+                    out.extend(names);
+                }
+                fixtures.extend(around.fixtures.iter().map(String::as_str));
+            }
+        }
+        // The functions that run, and whether the test calls them itself.
+        let mut todo = vec![(path.to_string(), &test.func, true)];
+        let mut seen = HashSet::from([(path.to_string(), test.name.clone())]);
+        let mut calls: BTreeSet<(String, &str)> = BTreeSet::new();
+        let mut classes: HashSet<&str> = HashSet::new();
+        let is_class = |name: &str| name.starts_with(char::is_uppercase);
+        loop {
+            if let Some((file, func, called)) = todo.pop() {
+                add_fakes(
+                    &func.fakes,
+                    std::ptr::eq(func, &test.func),
+                    &mut made,
+                    &mut out,
+                );
+                fixtures.extend(func.fakes.fixtures.iter().map(String::as_str));
+                for call in &func.calls {
+                    classes.extend(call.callee.split('.').filter(|part| is_class(part)));
+                    if called {
+                        calls.insert((file.clone(), &call.callee));
+                    }
+                    // shortcut: a fixture's calls are followed in its own file, so nothing more is parsed, see brain/maps/blind-spots.md
+                    let name = python::last(&call.callee);
+                    let near = |(_, code): (_, &python::Code)| {
+                        code.functions.contains_key(name)
+                            || code.functions.contains_key(&format!("{class}::{name}"))
+                    };
+                    if (called || self.module(&file).is_some_and(near))
+                        && let Some(found) = self.resolve(&file, &call.callee, (path, class))
+                        && let Some((_, code)) = self.module(&found.0)
+                        && let Some(helper) = code.functions.get(&found.1)
+                        && seen.insert(found.clone())
+                    {
+                        todo.push((found.0, helper, called));
+                    }
+                }
+            } else if let Some(name) = fixtures.pop() {
+                let mut found = self.method(path, class, name, &mut HashSet::new());
+                if !SETUPS[3..].contains(&name) {
+                    found = found.or_else(|| self.resolve(path, name, (path, class)));
+                }
+                if let Some(found) = found
+                    && let Some((_, code)) = self.module(&found.0)
+                    && let Some(fixture) = code.functions.get(&found.1)
+                    && seen.insert(found.clone())
+                {
+                    // `cart.total` of the fixture's own variable is that of the fixture's name.
+                    for fake in &fixture.fakes.made {
+                        if let fakes::Fake::Attribute(owner, attribute) = fake
+                            && fixture.fakes.given.contains(owner)
+                        {
+                            made.push((name, attribute));
+                        }
+                    }
+                    if fixture.fakes.gives {
+                        out.insert(format!("{name}."), name.to_string());
+                    }
+                    todo.push((found.0, fixture, false));
+                }
+            } else {
+                break;
+            }
+        }
+        // A patch of `Session.get` says nothing about `client.get()` if no `Session` is made here.
+        made.retain(|(owner, _)| {
+            let owner = python::last(owner);
+            !is_class(owner) || classes.contains(owner)
+        });
+        let mut names = HashSet::new();
+        for (file, callee) in &calls {
+            let real = self.imported_as(file, callee);
+            for written in real.iter().map(String::as_str).chain([*callee]) {
+                names.extend(written.split('.').map(str::to_string));
+            }
+            let head = callee.split('.').next().unwrap_or(callee);
+            names.insert(format!("{head}."));
+            if real.is_some() {
+                names.insert(format!("import {head}"));
+            }
+            // `from tests import simple as pay`
+            if callee.contains('.')
+                && let Some(module) = self.imported_as(file, head)
+                && python_module_paths(file, &module)
+                    .iter()
+                    .any(|p| python::test_code(p) && self.modules.get(p.as_str()).is_some())
+            {
+                out.insert(format!("import {head}"), head.to_string());
+            }
+            for (owner, name) in &made {
+                if self.leads_to(file, callee, real.as_deref(), owner, name) {
+                    out.insert(name.to_string(), format!("{owner}.{name}"));
+                }
+            }
+        }
+        // `total` or `Cart` defined in the tests, or a `FakeCart(Cart)` in the place of `Cart`.
+        let doubles = Helpers {
+            defines: |code, name| {
+                code.functions.contains_key(name) || code.classes.contains_key(name)
+            },
+            ..*self
+        };
+        for (file, callee) in &calls {
+            // Not the class in `Cart.load()`: following it can parse one more file.
+            let fixture = test.func.fakes.fixtures.iter().any(|f| f == callee);
+            if callee.contains('.') || fixture {
+                continue;
+            }
+            let local = test.func.fakes.classes.iter().filter(|(c, _)| c == callee);
+            let mut bases: Vec<(&str, &String)> = local.map(|(_, base)| (path, base)).collect();
+            let found = doubles.named(file, callee, &mut HashSet::new());
+            if let Some((file, name)) = &found {
+                // Only in the place of an imported one: a variable can have the same name.
+                out.insert(format!("import {callee}"), callee.to_string());
+                let code = self.module(file).map(|(_, code)| code);
+                let of_class = code.and_then(|c| c.classes.get(name)).into_iter().flatten();
+                bases.extend(of_class.map(|base| (file.as_str(), base)));
+            }
+            for (file, base) in bases {
+                let name = python::last(base);
+                // A class of the tests that extends another one of theirs replaces no real code.
+                if !names.contains(name) && doubles.named(file, base, &mut HashSet::new()).is_none()
+                {
+                    out.insert(name.to_string(), base.clone());
+                }
+            }
+        }
+        (names, out)
+    }
+
+    /// `name`, dotted or not, with the module it is imported from in `path`: `pay.total` for
+    /// `total`. None if it isn't imported there.
+    fn imported_as(&self, path: &str, name: &str) -> Option<String> {
+        let (module, _) = self.module(path)?;
+        let mut imports = module.imports().iter();
+        let import = imports.rfind(|i| python::in_import(name, &i.local))?;
+        Some(format!(
+            "{}{}",
+            import.as_module(),
+            &name[import.local.len()..]
+        ))
+    }
+
+    /// Whether `callee`, called in `path` and imported as `real`, runs a fake put in the place of
+    /// `name` in `owner`. Not in another module that has the same name: a patch of
+    /// `pay.requests.get` says nothing about `client.get()`.
+    fn leads_to(
+        &self,
+        path: &str,
+        callee: &str,
+        real: Option<&str>,
+        owner: &str,
+        name: &str,
+    ) -> bool {
+        let written = real.unwrap_or(callee);
+        if !written.contains(name) || real.is_some_and(python::in_standard_library) {
+            return false;
+        }
+        let file = path.rsplit('/').next().and_then(|f| f.strip_suffix(".py"));
+        let here = file == Some(python::last(owner));
+        let mut start = 0;
+        written.split('.').any(|part| {
+            let before = written[..start].trim_end_matches('.');
+            start += part.len() + 1;
+            if part != name {
+                return false;
+            }
+            if real.is_none() {
+                let a_class = python::last(owner).starts_with(char::is_uppercase);
+                return before == owner
+                    || before.is_empty() && here
+                    || a_class && callee != name && !matches!(before, "self" | "cls");
+            }
+            let full = self.imported_as(path, owner);
+            let owner = full.as_deref().unwrap_or(owner);
+            let top = |dotted: &str| dotted.split('.').next().map(str::to_string);
+            // `from pay import total` can come from `pay.core`.
+            python::last(before) == python::last(owner)
+                || !callee.contains('.') && (here || top(before) == top(owner))
+        })
+    }
+
     /// The size of `source`, used in `path`, with that of everything it uses.
     fn cases(
         &self,
@@ -971,6 +1196,35 @@ impl<'a> Helpers<'a> {
                 paths.iter().find_map(|p| self.method(p, base, name, seen))
             })
         })
+    }
+}
+
+/// What pytest and unittest run before a test: the first three belong to the module.
+const SETUPS: &[&str] = &[
+    "setUpModule",
+    "setup_function",
+    "setup_module",
+    "setUp",
+    "setUpClass",
+    "setup_class",
+    "setup_method",
+];
+
+/// Sorts what `from` fakes: attributes into `made`, and names into `out` if the test sees them.
+fn add_fakes<'f>(
+    from: &'f fakes::Fakes,
+    seen: bool,
+    made: &mut Vec<(&'f str, &'f str)>,
+    out: &mut BTreeMap<String, String>,
+) {
+    for fake in &from.made {
+        match fake {
+            fakes::Fake::Attribute(owner, name) => made.push((owner, name)),
+            fakes::Fake::Name(name) if seen => {
+                out.insert(format!("{name}."), name.clone());
+            }
+            fakes::Fake::Name(_) => {}
+        }
     }
 }
 
@@ -1126,8 +1380,10 @@ fn python_tests(
     })?;
     Ok(tests
         .iter()
-        .map(|t| (helpers.checks(&f.path, t), t))
-        .map(|(found, t)| rules::Test {
+        .map(|t| (helpers.checks(&f.path, t), helpers.fakes(&f.path, t), t))
+        .map(|(found, (called, fakes), t)| rules::Test {
+            called,
+            fakes,
             path: f.path.clone(),
             build: String::new(),
             build_key: String::new(),
@@ -1343,6 +1599,8 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 cases: 0,
                 sources: Vec::new(),
                 calls: Vec::new(),
+                called: HashSet::new(),
+                fakes: BTreeMap::new(),
                 expected: Vec::new(),
                 hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
                 reaches_run: t.reaches_run,

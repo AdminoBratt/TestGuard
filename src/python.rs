@@ -1,6 +1,7 @@
 //! Parses Python test files with tree-sitter. Pure: text in, tests out.
 
 use crate::expected::{self, Expected};
+use crate::fakes::{self, Fakes};
 use crate::parse::{matches, matches_at};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -2303,6 +2304,7 @@ pub struct Func {
     pub calls: Vec<Call>,
     /// A lambda that calls nothing (`check = lambda x: None`), so it can't fail.
     pub noop: bool,
+    pub fakes: Fakes,
 }
 
 pub struct Call {
@@ -2449,6 +2451,7 @@ fn func(
             .collect(),
         calls,
         noop: false,
+        fakes: fakes::of_function(body, source),
     }
 }
 
@@ -2721,6 +2724,9 @@ pub struct Code {
     pub classes: HashMap<String, Vec<String>>,
     /// What cases each of its functions, and each name it assigns, can give a `parametrize`.
     pub sources: HashMap<String, Source>,
+    /// What the module itself (``) and each class (`TestPay::`) fakes around its tests, with their
+    /// autouse fixtures.
+    pub around: HashMap<String, Fakes>,
 }
 
 fn code(root: Node, source: &str) -> Result<Code, String> {
@@ -2750,6 +2756,10 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                     found.uses.extend(had.uses);
                 }
                 out.sources.insert(id, found);
+            }
+            if conditions == 0 && statement.kind() == "expression_statement" {
+                let around = out.around.entry(prefix.clone()).or_default();
+                around.read(statement, source);
             }
             // A name given a new value after its `def` is no longer that function.
             if conditions == 0 {
@@ -2816,6 +2826,12 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 if !fixture {
                     out.sources.insert(id.clone(), case_source(body, source));
                 }
+                let name = &source[name.byte_range()];
+                let above = &source[statement.start_byte()..def.start_byte()];
+                if above.contains("autouse=True") {
+                    let around = out.around.entry(prefix.clone()).or_default();
+                    around.fixtures.push(name.to_string());
+                }
                 out.functions.insert(id, f);
             } else if def.kind() == "class_definition" {
                 let bases = def
@@ -2825,6 +2841,8 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                             .map(|b| source[b.byte_range()].to_string())
                             .collect()
                     });
+                let around = out.around.entry(format!("{id}::")).or_default();
+                around.decorators(def, source);
                 scopes.push((body, format!("{id}::")));
                 out.classes.insert(id, bases);
             }
