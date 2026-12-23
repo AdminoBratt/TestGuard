@@ -61,6 +61,8 @@ pub struct Test {
     /// The size of what each `parametrize` around a Python test takes its cases from, by
     /// argument names, and whether it's a literal list; empty for Go.
     pub sources: Vec<(String, bool, CaseSize)>,
+    /// The checks of a Python test and its helpers that are in a loop; empty for Go.
+    pub rounds: Vec<Rounds>,
     /// What the names a Python test's own checks compare with are set to; empty for Go.
     pub expected: Vec<Expected>,
     /// Skips not behind a condition.
@@ -87,14 +89,42 @@ pub struct Around {
     pub asks: Vec<String>,
 }
 
-/// How many cases a `parametrize` can get, as far as its source shows: that of
+/// How many cases a `parametrize` or a loop can get, as far as its source shows: that of
 /// `python::Source` with everything it uses that testguard can follow.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct CaseSize {
     pub entries: usize,
     pub gates: usize,
     /// The names in it that testguard can't follow, which may make cases too.
     pub unknown: HashSet<String>,
+}
+
+impl CaseSize {
+    fn sum<'a>(sizes: impl Iterator<Item = &'a CaseSize>) -> CaseSize {
+        let mut sum = CaseSize::default();
+        sizes.for_each(|size| sum.add(size));
+        sum
+    }
+
+    pub fn add(&mut self, other: &CaseSize) {
+        self.entries = self.entries.saturating_add(other.entries);
+        self.gates = self.gates.saturating_add(other.gates);
+        self.unknown.extend(other.unknown.iter().cloned());
+    }
+}
+
+/// A check in a loop.
+pub struct Rounds {
+    /// The file it is in.
+    pub path: String,
+    /// The id of the helper it is in, empty for the test itself.
+    pub of: String,
+    /// What it checks, or `check()` for a call to a helper that checks.
+    pub check: String,
+    /// The size of what the loops around it in that function go over.
+    pub own: CaseSize,
+    /// The same with the loops around the calls that lead there.
+    pub all: CaseSize,
 }
 
 /// The Go package a test belongs to: its directory.
@@ -921,11 +951,7 @@ pub fn shrunk_sources(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             if *literal && *now_literal {
                 continue;
             }
-            let what = if now.entries < was.entries && now.unknown.is_subset(&was.unknown) {
-                format!("{} entries before, {} now", was.entries, now.entries)
-            } else if now.gates > was.gates && now.entries <= was.entries {
-                "it gained a filter, slice, condition or early exit".to_string()
-            } else {
+            let Some(what) = smaller(was, now) else {
                 continue;
             };
             found.insert((&new.path, names, what));
@@ -943,6 +969,107 @@ pub fn shrunk_sources(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             ),
         })
         .collect()
+}
+
+/// The same for a loop around a check: a warning if the check still stands and what the loop
+/// goes over shrank, or if it isn't in a loop any more (ADR 0056). Once per file or helper, since
+/// many tests can share a list of cases or a helper with a loop.
+pub fn fewer_rounds<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
+    let key = |c: &str| c.replace(char::is_whitespace, "").replace('\'', "\"");
+    let mut found: BTreeMap<_, Vec<(&str, &str, String)>> = BTreeMap::new();
+    for (old, new) in survivors {
+        // Already a blocking finding, or the loop became a `parametrize`.
+        if old.rounds.is_empty()
+            || new.assertions < old.assertions
+            || gained_skips(old, new)
+            || new.cases > old.cases
+            || new.sources.len() > old.sources.len()
+        {
+            continue;
+        }
+        let by_check = |t: &'a Test| {
+            let mut out: HashMap<String, Vec<&'a Rounds>> = HashMap::new();
+            for r in &t.rounds {
+                out.entry(key(&r.check)).or_default().push(r);
+            }
+            out
+        };
+        let (olds, news) = (by_check(old), by_check(new));
+        let shrunk = old.rounds.iter().find_map(|was| {
+            let check = key(&was.check);
+            let here = |r: &&&Rounds| (&r.path, &r.of) == (&was.path, &was.of);
+            // The same check can be in two loops, so all of them together.
+            let own =
+                |rounds: &[&Rounds]| CaseSize::sum(rounds.iter().filter(here).map(|r| &r.own));
+            let all = |rounds: &[&Rounds]| CaseSize::sum(rounds.iter().map(|r| &r.all));
+            let olds = &olds[&check];
+            let (was_size, now) = match news.get(&check) {
+                Some(news) if news.iter().any(|r| here(&r)) => (own(olds), own(news)),
+                // It moved into a helper, or out of one.
+                Some(news) => (all(olds), all(news)),
+                None => {
+                    let count = |t: &Test| t.checks.iter().filter(|c| key(c) == check).count();
+                    let entries = own(olds).entries;
+                    // Not one written out more often instead.
+                    let once = entries > 1 && (1..=count(old)).contains(&count(new));
+                    let what = format!("{entries} entries before, no loop now");
+                    return once.then_some((was, what));
+                }
+            };
+            // One entry can be a template (`names.append(...)`) for any number of rounds.
+            if was_size.entries == 1 && now.entries == 0 {
+                return None;
+            }
+            Some((was, smaller(&was_size, &now)?))
+        });
+        if let Some((was, what)) = shrunk {
+            let path = if was.of.is_empty() {
+                &new.path
+            } else {
+                &was.path
+            };
+            // How much a helper's loop shrank can differ per test that calls it.
+            let own = if was.of.is_empty() { &what } else { "" };
+            let tests = found.entry((path, &was.of, own.to_string())).or_default();
+            tests.push((&old.name, &was.check, what));
+        }
+    }
+    found
+        .into_iter()
+        .map(|((path, ..), tests)| Finding {
+            warn: true,
+            path: path.clone(),
+            message: format!(
+                "the loop around `{}`, which test `{}`{}, may run fewer rounds ({}), so a \
+                 case that failed may be gone. Check that each removed round is truly obsolete.",
+                short(tests[0].1),
+                tests[0].0,
+                match tests.len() {
+                    1 => " runs".to_string(),
+                    n => format!(" and {} more run", n - 1),
+                },
+                tests[0].2,
+            ),
+        })
+        .collect()
+}
+
+/// How a source of cases shrank, if it clearly did.
+fn smaller(was: &CaseSize, now: &CaseSize) -> Option<String> {
+    if now.entries < was.entries && now.unknown.is_subset(&was.unknown) {
+        Some(format!(
+            "{} entries before, {} now",
+            was.entries, now.entries
+        ))
+    } else if now.gates > was.gates
+        && now.entries <= was.entries
+        // The conditions of a function testguard couldn't follow before aren't new.
+        && was.unknown.is_subset(&now.unknown)
+    {
+        Some("it gained a filter, slice, condition or early exit".to_string())
+    } else {
+        None
+    }
 }
 
 /// A TestMain that doesn't reach `m.Run()` (never calls it, or can return or `os.Exit(0)` first) runs no
