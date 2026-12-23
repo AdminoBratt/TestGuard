@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod answers;
 pub mod approvals;
 mod config;
 mod config_edits;
@@ -163,6 +164,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::changed_expected_values(&survivors));
     findings.extend(rules::lost_calls(&survivors));
     findings.extend(rules::faked_code(&survivors));
+    findings.extend(rules::changed_answers(&survivors));
     findings.extend(rules::added_skips(&survivors));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
@@ -747,6 +749,8 @@ struct HelperChecks {
     direct: usize,
     /// The functions it calls, as called, with how many each holds.
     helpers: Vec<(String, usize)>,
+    /// The text of each, by the last part of its name.
+    helper_code: Vec<(String, Arc<str>)>,
 }
 
 /// The functions Python tests call for their checks, in one version of the files.
@@ -821,6 +825,8 @@ impl<'a> Helpers<'a> {
                 checks = checks.iter().map(|c| format!("fails: {c}")).collect();
             }
             out.helpers.push((call.callee.clone(), helper.checks.len()));
+            let last = python::last(&call.callee).to_string();
+            out.helper_code.push((last, helper.text.clone()));
             // `def assert_ok(x): pass`, with no override that checks anything either.
             let hollow = helper.noop || module.hollow().any(|h| *h == name);
             let checks_nothing = checks.is_empty() && hollow;
@@ -1394,6 +1400,8 @@ fn python_tests(
             guards: found.guards,
             direct: found.direct,
             helpers: found.helpers,
+            helper_code: found.helper_code,
+            code: t.func.text.clone(),
             calls: {
                 let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
                 let mut calls = t.decorators.clone();
@@ -1589,6 +1597,8 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 assertions: t.assertions,
                 checks: Vec::new(),
                 guards: 0,
+                helper_code: Vec::new(),
+                code: "".into(),
                 direct: 0,
                 helpers: Vec::new(),
                 skips: t.skips + helper_skips.len(),

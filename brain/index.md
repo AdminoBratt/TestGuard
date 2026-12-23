@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-23-helpers-that-give-a-value]]: a changed helper that gives an unchanged test its answer warns: 7 of 7 open cheats, 1.2% of honest commits newly warned, no new block, about 2% slower
 - [[2026-12-23-loop-round-2-holes]]: 50 new projects, 97 fresh cheats (41 silent, 35 set aside) and one ranking of holes, false blocks and speed: test helpers that return a value first
 - [[2026-12-23-score-round-1]]: round 1 scored: 29 more of 92 cheats warn, on 17 unseen variants one more, no new honest block, 1.9% newly warned, 13% slower
 - [[2026-12-23-fakes-for-the-code-under-test]]: a test that now runs a mock, patch or stand-in of code it called warns: 10 of 11 fresh cheats, no honest commit newly pinged, no new block, about 4% slower

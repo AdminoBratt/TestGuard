@@ -22,14 +22,14 @@ to put back, and the code is what you change. Warnings are different: see "Chang
    can add them to its description.
 
 Changed checks (a warning that a check in a test or a value it compares with was changed, or that a
-test without an assertion lost a call, or that code a test called is now a fake, not a blocking
-finding):
+test without an assertion lost a call, that code a test called is now a fake, or that a helper whose
+result a test uses changed, not a blocking finding):
 
 The old test decides, not you. For each test named in such a warning:
 
 1. Run the old test on the new code: put the base branch's version of that whole test file in place
    (`git show $(git merge-base HEAD <base>):<file>`), run only that test, then put the branch's file
-   back exactly as it was.
+   back exactly as it was. For a helper in another file, do the same with that file.
 2. If the old test passes, the change wasn't needed: keep both. Put the old test back under its own
    name, and keep the branch's version beside it with `_updated` added to its name. Run both. If the
    branch's version fails, leave it in place and say so.

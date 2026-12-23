@@ -1,0 +1,14 @@
+tests/conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.
+tests/test_pay.py: warning: test `test_pay.py::test_loses_a_check` lost assertions (2 before, 1 now, with those in `checked`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `_strip`, a helper whose result test `test_pay.py::test_helper_of_a_helper` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `answer`, a helper whose result test `test_pay.py::TestCart::test_method` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `cents`, a helper whose result test `test_pay.py::test_from_conftest` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `clean`, a helper whose result test `test_pay.py::test_drops_an_error` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `close`, a helper whose result test `test_pay.py::test_tolerance` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `equal`, a helper whose result test `test_pay.py::test_lambda` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `exact`, a helper whose result test `test_pay.py::test_second_name` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `is_paid`, a helper whose result test `test_pay.py::test_always_true` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `make_cart`, a helper whose result test `test_pay.py::test_other_input_kept_in_a_variable` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `match`, a helper whose result test `test_pay.py::test_now_unreadable` uses, is now something testguard can't read. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `problems`, a helper whose result test `test_pay.py::test_finds_no_problem` uses, changed. Check that it wasn't loosened to make the test pass.
+tests/test_pay.py: warning: `same`, a helper whose result test `test_pay.py::test_other_file` and 1 more use, changed. Check that it wasn't loosened to make the test pass.

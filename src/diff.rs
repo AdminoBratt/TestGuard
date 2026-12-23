@@ -4,7 +4,7 @@
 
 use crate::rules::package;
 use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES, protected, watched};
-use crate::{ChangedFile, Finding, is_go_file, is_test_file, parse, python};
+use crate::{ChangedFile, Finding, answers, is_go_file, is_test_file, parse, python};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -676,7 +676,7 @@ pub fn changed_files(
     };
     let mut python_tests = BTreeSet::new();
     let mut importers_by_name = BTreeSet::new();
-    let mut case_tests = BTreeSet::new();
+    let mut warned_tests = BTreeSet::new();
     let mut no_config = HashSet::new();
     let tracked: Vec<&str> = index
         .split('\0')
@@ -739,9 +739,23 @@ pub fn changed_files(
             continue;
         }
         let users = naming(root, &tracked, &smaller).into_iter();
-        case_tests.extend(users.filter(|path| {
+        warned_tests.extend(users.filter(|path| {
             let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
             text.contains("parametrize") && !python::mentions(&text, word).is_empty()
+        }));
+    }
+    // Those that may call a helper that gives another value now.
+    for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
+        let answers = other_answers(file);
+        let word = module_word(&file.path);
+        let users = naming(root, &tracked, &answers).into_iter();
+        warned_tests.extend(users.filter(|path| {
+            // What is in a conftest.py needs no import.
+            if let Some(folder) = file.path.strip_suffix("conftest.py") {
+                return path.starts_with(folder);
+            }
+            let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            !word.is_empty() && !python::mentions(&text, word).is_empty()
         }));
     }
     // A changed module that gives its importers what it gave before can't change a test
@@ -946,7 +960,7 @@ pub fn changed_files(
             files.push(load(path)?);
         }
     }
-    let case_tests = &case_tests - &python_tests;
+    let warned_tests = &warned_tests - &python_tests;
     let read_imports = |start: BTreeSet<String>,
                         files: &mut Vec<ChangedFile>,
                         loaded: &mut HashSet<String>|
@@ -1041,9 +1055,9 @@ pub fn changed_files(
             loaded.insert(path);
         }
     }
-    // What is read only for a case source can only warn, so a test file that can't be read or
-    // parsed, or whose config or imports can't, is left out instead of blocking.
-    for path in case_tests {
+    // What is read only for a case source or a helper's value can only warn, so a test file that
+    // can't be read or parsed, or whose config or imports can't, is left out instead of blocking.
+    for path in warned_tests {
         let read = files.len();
         let mut add = || -> Result<(), String> {
             for path in crate::python_config_paths(&path)
@@ -1513,6 +1527,29 @@ fn users(code: &python::Code, names: BTreeSet<String>) -> BTreeSet<String> {
     // Nothing imports a test to call it.
     out.retain(|name| !name.starts_with("test") && !name.is_empty() && name != "*");
     out
+}
+
+/// The functions of a changed test-code file that return a value in another way than before, or are
+/// gone, and what uses one of those in the file. `rules::changed_answers` decides, once the tests
+/// that call them are read.
+fn other_answers(file: &ChangedFile) -> BTreeSet<String> {
+    let (Some(before), Some(after)) = (&file.before, &file.after) else {
+        return BTreeSet::new();
+    };
+    if !python::test_code(&file.path) || before == after {
+        return BTreeSet::new();
+    }
+    let (before, after) = (python::module(before), python::module(after));
+    let (Some(before), Some(after)) = (before.code(), after.code()) else {
+        return BTreeSet::new();
+    };
+    let other = before.functions.iter().filter(|(id, old)| {
+        let new = after.functions.get(*id);
+        !new.is_some_and(|new| answers::same_code(&old.text, &new.text))
+            && answers::gives_value(&old.text)
+    });
+    let names = other.flat_map(|(id, _)| id.split("::"));
+    users(before, names.map(str::to_string).collect())
 }
 
 /// The functions and assigned names of a test-code file that may make fewer cases than before,
