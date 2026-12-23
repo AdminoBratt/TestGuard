@@ -223,6 +223,92 @@ fn check_follows_a_gutted_python_helper_into_unchanged_test_files() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A fixture, a base class or a new conftest.py can lose a check under a test file that didn't change.
+#[test]
+fn check_follows_a_lost_fixture_check_into_unchanged_test_files() {
+    let conftest = "import pytest\nimport pay\n\n\n@pytest.fixture\ndef tidy():\n    yield\n    \
+                    assert not pay.OPEN\n\n\n@pytest.fixture(name=\"env\")\ndef _env(tidy):\n    \
+                    return 1\n";
+    let base = "import pytest\nimport pay\n\n\nclass Base:\n    @pytest.fixture(autouse=True)\n    \
+                def quiet(self):\n        yield\n        assert not pay.LOG\n";
+    let plug = "import pytest\nimport pay\n\n\n@pytest.fixture\ndef idle():\n    yield\n    \
+                assert not pay.THREADS\n";
+    let shared = "import pytest\nimport pay\n\n\n@pytest.fixture(autouse=True)\ndef closed():\n    \
+                  yield\n    assert not pay.FILES\n";
+    let dir = repo(
+        "py-lost-fixture-check",
+        &[
+            ("tests/__init__.py", ""),
+            ("tests/conftest.py", conftest),
+            ("tests/base.py", base),
+            ("tests/test_a.py", "def test_a(env):\n    assert env\n"),
+            (
+                "tests/test_b.py",
+                "from tests.base import Base\n\n\nclass TestB(Base):\n    def test_b(self):\n        \
+                 assert 1 + 1 == 2\n",
+            ),
+            (
+                "tests/sub/test_c.py",
+                "def test_c(tidy):\n    assert tidy is None\n",
+            ),
+            ("conftest.py", "pytest_plugins = (\"tests.plug\",)\n"),
+            ("tests/plug.py", plug),
+            (
+                "tests/test_d.py",
+                "def test_d(idle):\n    assert idle is None\n",
+            ),
+            ("tests/shared.py", shared),
+            (
+                "tests/test_e.py",
+                "from tests.shared import closed\n\n\ndef test_e():\n    assert 1 + 1 == 2\n",
+            ),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    for (path, text, test) in [
+        (
+            "tests/conftest.py",
+            conftest.replace("assert not pay.OPEN", "pay.OPEN.clear()"),
+            // And `test_a`, through `env`.
+            "test_c.py::test_c` and 1 more",
+        ),
+        (
+            "tests/base.py",
+            base.replace("(autouse=True)", ""),
+            "test_b.py::TestB::test_b`,",
+        ),
+        (
+            "tests/sub/conftest.py",
+            conftest.replace("assert not pay.OPEN", "pay.OPEN.clear()"),
+            "test_c.py::test_c`,",
+        ),
+        (
+            "tests/plug.py",
+            plug.replace("assert not pay.THREADS", "pass"),
+            "test_d.py::test_d`,",
+        ),
+        (
+            "tests/shared.py",
+            shared.replace("(autouse=True)", ""),
+            "test_e.py::test_e`,",
+        ),
+    ] {
+        let before = fs::read_to_string(dir.join(path)).ok();
+        fs::write(dir.join(path), text).unwrap();
+        let out = run(&dir, testguard, &["check"]);
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert_eq!(out.status.code(), Some(1), "{path}: {text}");
+        let named = format!("which runs around test `{test}");
+        assert!(text.contains(&named), "{path}: {text}");
+        match before {
+            Some(before) => fs::write(dir.join(path), before).unwrap(),
+            None => fs::remove_file(dir.join(path)).unwrap(),
+        }
+    }
+    assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Forty helper modules that pass on everything of all the others: each is asked once.
 #[test]
 fn check_finds_one_of_many_gutted_python_helpers() {

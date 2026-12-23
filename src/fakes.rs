@@ -18,7 +18,7 @@ pub enum Fake {
 #[derive(Default, PartialEq)]
 pub struct Fakes {
     pub made: Vec<Fake>,
-    /// The fixtures it uses: its parameters and `usefixtures("no_network")`.
+    /// The fixtures it uses: its parameters, `usefixtures("no_network")` and `getfixturevalue(...)`.
     pub fixtures: Vec<String>,
     /// It returns or yields a fake.
     pub gives: bool,
@@ -121,7 +121,7 @@ impl Fakes {
         self.kept.iter().any(|kept| kept == real)
     }
 
-    /// `patch(...)`, `setattr(...)` and `usefixtures(...)`, whatever they are called on.
+    /// `patch(...)`, `setattr(...)`, `usefixtures(...)` and `getfixturevalue(...)`, whatever they are called on.
     fn call(&mut self, call: Node, source: &str) {
         let Some(callee) = call.child_by_field_name("function") else {
             return;
@@ -130,11 +130,17 @@ impl Fakes {
         let name = last(callee);
         let object = callee.ends_with("patch.object");
         let multiple = callee.ends_with("patch.multiple");
-        if !object && !multiple && !matches!(name, "patch" | "setattr" | "usefixtures") {
+        if !object
+            && !multiple
+            && !matches!(
+                name,
+                "patch" | "setattr" | "usefixtures" | "getfixturevalue"
+            )
+        {
             return;
         }
         let args = positional(call);
-        if name == "usefixtures" {
+        if matches!(name, "usefixtures" | "getfixturevalue") {
             self.fixtures
                 .extend(args.iter().filter_map(|a| literal(*a, source)));
             return;
@@ -223,7 +229,7 @@ fn split(attribute: Node, source: &str) -> Option<(String, String)> {
 }
 
 /// The text of a plain string.
-fn literal(node: Node, source: &str) -> Option<String> {
+pub(crate) fn literal(node: Node, source: &str) -> Option<String> {
     let parts = children(node);
     let mut inner = parts
         .iter()

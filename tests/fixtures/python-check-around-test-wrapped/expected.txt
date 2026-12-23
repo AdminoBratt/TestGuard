@@ -1,0 +1,7 @@
+tests/a/conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.
+tests/conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.
+tests/conftest.py: warning: `no_leaks`, which runs around every test in its folder, lost a check (`not pay.OPEN`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `TestBank::tearDown`, which runs around test `test_pay.py::TestBank::test_bank`, lost a check (`pay.BANKS == []`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `TestCard::tearDown`, which runs around test `test_pay.py::TestCard::test_card`, lost a check (`pay.CARDS == []`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `cart`, which runs around test `test_pay.py::test_cart`, lost a check (`not pay.CARTS`). Check that nothing the test needs is gone.
+tests/test_pay.py: warning: `order`, which runs around test `test_pay.py::test_order`, lost a check (`not pay.ORDERS`). Check that nothing the test needs is gone.

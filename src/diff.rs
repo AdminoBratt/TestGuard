@@ -922,7 +922,9 @@ pub fn changed_files(
     // calls it). A fixture is used without an import, by any test in the conftest's folder.
     let mut weaker: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
-        weaker.insert(file.path.clone(), weaker_helpers(file));
+        let mut names = weaker_helpers(file);
+        names.extend(overriding(root, file));
+        weaker.insert(file.path.clone(), names);
     }
     let mut known = BTreeSet::new();
     loop {
@@ -935,8 +937,9 @@ pub fn changed_files(
         }
         let mut found = BTreeSet::new();
         let mut words = BTreeSet::new();
-        // `from tests.real import *` passes them all on without naming one.
-        let mut names = BTreeSet::from(["import *".to_string()]);
+        // `from tests.real import *` passes them all on without naming one, and so does `pytest_plugins`.
+        let all = ["import *", "pytest_plugins"].map(str::to_string);
+        let mut names = BTreeSet::from(all);
         for (path, weak) in &weaker {
             if let Some(folder) = path.strip_suffix("conftest.py") {
                 let inside = tracked.iter().filter(|p| p.starts_with(folder));
@@ -1381,7 +1384,17 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
     let checks = |f: &python::Func| -> Vec<String> {
         let calls = f.calls.iter().filter(|c| c.checking);
         let calls = calls.map(|c| format!("{}()", c.callee));
-        f.checks.iter().cloned().chain(calls).collect()
+        let late = f.late.iter().flat_map(|late| &late.checks);
+        // What a fixture asks for can check something too.
+        let asks = f
+            .fakes
+            .fixtures
+            .iter()
+            .filter(|_| f.text.contains("fixture"));
+        let checks = f.checks.iter().cloned().chain(calls);
+        checks
+            .chain(late.chain(asks).map(|c| format!("around {c}")))
+            .collect()
     };
     let lost = |old: Vec<String>, new: Vec<String>| {
         let count = |all: &[String], x: &String| all.iter().filter(|y| *y == x).count();
@@ -1403,11 +1416,49 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
         let paths = crate::python_module_paths(&file.path, &old.module);
         paths.iter().any(|p| python::test_code(p)) && !new.iter().any(same)
     });
+    // `Base::`, or the module itself, that no longer uses an autouse fixture: with the fixtures it
+    // had, since an importer names those. A conftest.py's is `shared_fixtures`' business too.
+    let around = code.around.iter().filter(|(id, old)| {
+        let new = new.and_then(|n| n.around.get(*id));
+        lost(
+            old.fixtures.clone(),
+            new.map_or(Vec::new(), |a| a.fixtures.clone()),
+        )
+    });
     let ids = functions.map(|(id, _)| id).chain(classes.map(|(id, _)| id));
+    let ids = ids.chain(around.flat_map(|(id, old)| old.fixtures.iter().chain([id])));
     let names = ids
         .flat_map(|id| id.split("::"))
         .chain(imports.map(|i| i.local.as_str()));
     users(code, names.map(str::to_string).collect())
+}
+
+/// The fixtures a changed conftest.py has now and one above it may have too, so that the tests in
+/// its folder get this one.
+fn overriding(root: &Path, file: &ChangedFile) -> BTreeSet<String> {
+    let side = |text: &Option<String>| text.as_deref().map(python::module);
+    let (before, Some(after)) = (side(&file.before), side(&file.after)) else {
+        return BTreeSet::new();
+    };
+    if !file.path.ends_with("conftest.py") || file.before == file.after {
+        return BTreeSet::new();
+    }
+    let had = before.as_ref().and_then(|m| m.code());
+    let mut names: BTreeSet<String> = after.code().map_or(BTreeSet::new(), |code| {
+        let functions = code.functions.iter();
+        let new = functions.filter(|(id, f)| {
+            f.text.contains("fixture") && !had.is_some_and(|h| h.functions.contains_key(*id))
+        });
+        new.map(|(id, _)| id.clone()).collect()
+    });
+    if !names.is_empty() {
+        let above = crate::conftests(&file.path).into_iter();
+        let above = above.filter(|p| *p != file.path);
+        let above = above.filter_map(|p| std::fs::read_to_string(root.join(p)).ok());
+        let above: String = above.collect();
+        names.retain(|name| !python::mentions(&above, name).is_empty());
+    }
+    names
 }
 
 /// The names the changed module at `path` gives with more skips than before: its own, and those
@@ -1565,6 +1616,18 @@ fn users(code: &python::Code, names: BTreeSet<String>) -> BTreeSet<String> {
             let callee = call.callee.rsplit('.').next().unwrap_or(&call.callee);
             used_by.entry(callee).or_default().push(id);
         }
+        let asks = f
+            .fakes
+            .fixtures
+            .iter()
+            .filter(|_| f.text.contains("fixture"));
+        for name in asks {
+            used_by.entry(name).or_default().push(id);
+        }
+    }
+    for (name, id) in &code.renamed {
+        let function = id.rsplit("::").next().unwrap_or(id);
+        used_by.entry(function).or_default().push(name);
     }
     for (id, bases) in &code.classes {
         for base in bases {

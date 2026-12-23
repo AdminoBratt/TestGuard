@@ -1,0 +1,3 @@
+tests/plug.py: `cart`, which runs around test `test_pay.py::test_cart`, lost a check (`not pay.CARTS`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/plug.py: `no_leaks`, which runs around every test in its folder, lost a check (`not pay.OPEN`). Restore it and fix the code instead. If the change is intended, a human must approve it.
+tests/test_pay.py: `TestCard::asyncSetUp`, which runs around test `test_pay.py::TestCard::test_card`, lost a check (`pay.CARDS == []`). Restore it and fix the code instead. If the change is intended, a human must approve it.
