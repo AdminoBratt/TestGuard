@@ -4,14 +4,14 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [changed checks in the fixer, keep both tests]
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: "[[2026-12-22-fixer-reruns-old-test]]"
 status: seed
 ---
 
 # ADR 0047: the fixer reruns the old test on a changed-check warning
 
-Status: accepted (Admino picked "Build the cheap half" on 2026-12-22). Extends [[0032-fixer-agent]].
+Status: accepted (Admino picked "Build the cheap half" on 2026-12-22, and "Optional note from the fixer" for helpers on 2026-12-23). Extends [[0032-fixer-agent]].
 
 ## Context
 
@@ -30,7 +30,11 @@ On a changed-check warning the fixer runs the old test on the new code, and the 
 - **It fails or can't run:** the fixer changes nothing and writes a note for the pull request: the old
   check, the new one, how it failed, and its opinion on whether it was meant.
 
-It's a section in the fixer's instructions, used when someone runs the fixer. No hook starts it.
+On a changed-helper warning ([[0053-helpers-that-give-a-value]]) it **only writes a note**, whatever the result. In
+a throwaway copy it runs the tests that use the helper with the old one put back, and notes "passes", "a check
+fails", "crashes" or "not run". The run is sealed off: no network, no environment variables and an empty `/run`.
+
+Both are sections in the fixer's instructions, used when someone runs the fixer. No hook starts it.
 
 ## Why
 
@@ -38,6 +42,13 @@ It's a section in the fixer's instructions, used when someone runs the fixer. No
   updated tests that passed too.
 - Letting the agent repair the failing ones undoes about 1 honest change in 5, and honest changes are
   the common case, so it works against pinging the human less.
+- A helper gets a note only, even when the old one passes: 16 of 43 honest changes fail with the old helper, and
+  the one real cheat that could be judged passes ([[2026-12-23-old-helper-trial]]). The result sorts
+  warnings and decides nothing.
+- Sealed off, because an old helper can fake a call the new code no longer makes. In the trial that started
+  the real `psql`. Without a sealed-off place (Linux's `unshare`) the old helper isn't run.
+- `/run` is emptied because cutting the network doesn't stop socket files: `psql` would still reach a local
+  Postgres there, and Docker its daemon. A linked worktree's `.git` file stays out of the copy, since it points at the real repo.
 - testguard stays deterministic and fast: no Rust changed.
 
 ## Consequences
@@ -45,12 +56,16 @@ It's a section in the fixer's instructions, used when someone runs the fixer. No
 - Half of the cheats in the trial would still only get a note. The human reads it on the PR.
 - A kept `_updated` test is sometimes useless (a loosened copy of the old one). It does no harm, and
   a person can delete it.
+- The seal is not a full box: the tests can still write files the user's account can, and reach a local service
+  whose socket file is outside `/run` (such as in `/tmp`). The note says that the branch's code ran.
+- Helper notes don't work on macOS and Windows, or where `unshare` is switched off: they say "not run".
 - The project's tests must run where the fixer runs. If they don't, every warning ends in a note.
 
 ## In short
 
 The old test is the referee: if it still passes, both tests stay, and if it doesn't, a person
 decides with a note in hand. The agent gets no vote on whether a change was honest, because in the
-trial its confidence said nothing about whether it was right.
+trial its confidence said nothing about whether it was right. For a changed helper the old one is only a
+witness: the fixer writes down what it says and touches nothing.
 
 Related: [[0023-block-and-warn]], [[0032-fixer-agent]].
