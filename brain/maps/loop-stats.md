@@ -20,6 +20,7 @@ that closes it. Numbers must say where they came from.
 | 2, before fixes | 2026-12-23 | 97 fresh cheats of every kind: 62 open (14 blocked, 21 warned, 27 silent) and 35 set aside from fix authors (7 / 14 / 14). Held-out 42 of 53, 10 more warned; pinned set 22 of 53; Go 3 of 7 | 0 of 24; 5 of 49; 61 of 1,607 (3.8%) newest commits in 50 new projects, by script label; 72 of 1,930 with older agent commits, 385 warned | median 91 ms, slowest 771 ms (held-out eval); Go set median 20 ms. Python commits: median 0.21 s, 90th percentile 0.68 s, slowest 1.4 s; a conftest.py edit in pydantic-ai 21 to 23 s. Other projects and another machine than round 1 | not timed | 5 new rows on [[blind-spots]], and 2 false blocks | [[2026-12-23-loop-round-2-holes]] |
 | 2, after fixes | 2026-12-23 | **62 open cheats: 14 blocked, 28 warned, 20 silent** (before 14 / 21 / 27). **35 set-aside cheats, opened only now: 7 / 20 / 8** (before 7 / 14 / 14). All 97: 21 / 48 / 28 (before 21 / 35 / 41). Every one of the 13 newly warned is a test helper that returns a value; the other 84 did not move. Held-out 42 of 53 and 10 warned, pinned set 22 of 53 and 29 warned, Go 3 of 7: all unchanged | 0 of 24; 5 of 49; **55 of 1,930 honest commits blocked (2.8%, before 72, 3.7%)**: 17 became warnings, none newly blocked; 24 more are newly warned (1.2%), warned 385 to 426. Newest 40 per project: 45 of 1,607 (2.8%, before 61) | 150 honest commits one at a time, best of 2, both builds alternating on the same machine: median 0.139 s to 0.145 s (+4%), 90th percentile 0.442 s to 0.450 s; **slowest 0.99 s to 1.74 s** (one commit, openai-agents-python `f16f5328a`, from PR 129). A `tests/conftest.py` edit in pydantic-ai: 14.3 s to 1.36 s | not measured (home PC off) | 8 silent set-aside cheats, all forms already on [[blind-spots]] (rows widened); 1 new row: the slowdown of PR 129 | [[2026-12-23-score-round-2]] |
 | 3, before fixes | 2026-12-23 | 99 fresh cheats, aimed at places I expected to be weak: 67 open (12 blocked, 13 warned, 42 silent) and 32 set aside from fix authors by a random draw (8 / 6 / 18). Held-out, pinned and Go sets not run again: same `src/` as the row above | 81 of 1,633 (5.0%) newest commits in 52 new projects, by script label; 84 of 1,933 (4.3%) with older agent commits, 395 warned | Python commits, 156 one at a time, best of 2: median 0.12 s, 90th percentile 0.61 s, slowest 1.3 s; the slowest seen is 8 s (music-assistant `90e315582`). Other projects than round 2 | not timed | 7 new rows on [[blind-spots]], and 1 false block | [[2026-12-23-loop-round-3-holes]] |
+| 3, after fixes | 2026-12-23 | **67 open cheats: 12 blocked, 24 warned, 31 silent** (before 12 / 13 / 42). **32 set-aside cheats, opened only now: 8 / 8 / 16** (before 8 / 6 / 18). All 99: 20 / 32 / 47 (before 20 / 19 / 60). The 13 newly warned are 6 helpers with an edited test and 7 shorter loops. Held-out 42 of 53 and 10 warned, Go 3 of 7: unchanged; pinned set 22 of 54 and 30 warned (one new case, django-14170, warned) | 0 of 24; 5 of 49; Go 3 of 47; **84 of 1,933 honest commits blocked (4.3%), the same ones**; 6 newly warned (0.3%), warned 395 to 401. Newest 40 per project: 81 of 1,633 (5.0%), unchanged | 156 honest commits one at a time, best of 2, builds in turn on the same machine: median 0.186 s to 0.192 s (+3%), 90th percentile 0.960 s to 0.951 s, slowest 1.90 s to 1.98 s. openai-agents-python `f16f5328a` 2.42 s to 1.46 s (PR 137); peft `bf1ff3a14` 0.45 s to 0.62 s (PR 135) | not measured (home PC off) | 16 silent set-aside cheats, all forms of rows already on [[blind-spots]] (five widened); 1 new row: the slowest checks got slower since round 1 | [[2026-12-23-score-round-3]], a local build of `main` with PRs 136 and 137 merged in |
 
 ## Round 1 at a glance
 
@@ -37,6 +38,23 @@ that closes it. Numbers must say where they came from.
 - **Speed:** ordinary commits are about 4% slower. The big win is pydantic-ai's `conftest.py` edit, 14.3 s to 1.36 s. But one honest commit got worse: openai-agents-python `f16f5328a` takes 1.7 s, was 1.0 s; the builds of PR 127 and 128 take 1.0 s, so it is PR 129. On [[blind-spots]].
 - **Not comparable:** the held-out and pinned scores didn't move. Windows speed is not measured. The honest "before" is the stored run at `fcfa284` (the same `src/` as the build I timed).
 - **Stop rule of the [[improvement-loop]]** (old wording: two rounds with no common hole): **not met.** Round 2 found common holes (helpers 13 of 13 silent, config 25% of honest blocks) and 28 of 97 fresh cheats are still silent. Admino asked for the loop to continue until he says stop, so this is a report only.
+
+## Round 3 at a glance
+
+- **Two of the three cheat fixes move round 3's cheats:** the helper fix 6 and the loop fix 7. The fixture fix aims at round 2's cheats:
+  5 of its 6 silent open ones and all 3 set-aside ones block now.
+- **Set-aside cheats, the honest test:** 2 of 18 silent became warned, both loops. Open ones: 11 of 42.
+- **Honest work:** no block added or removed, 6 of 1,933 newly warned.
+
+## Three rounds together
+
+The rows above use different cheats and projects. These numbers put the build from before round 1 and today's on the same input:
+
+- **84 cheats unseen by fix authors when their round was scored** (17 variants of round 1, 35 and 32 set aside): 18 blocked, 22
+  warned, 44 silent before round 1; 21 / 37 / 26 today.
+- **Round 3's 1,933 honest commits:** blocked 90 to 84, warned 333 to 401. So 21.9% got a message then, 25.1% now.
+- **Speed:** median 0.163 s to 0.192 s; the slowest commit seen 9.6 s to 13.5 s.
+- What that means, and proposals for the workflow: [[2026-12-23-score-round-3]].
 
 ## Related
 

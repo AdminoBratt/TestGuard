@@ -1,0 +1,129 @@
+---
+title: 2026-12-23 score round 3
+type: log
+tags: [note, agent-safety, testing]
+date: 2026-12-23
+created: 2026-12-23
+updated: 2026-12-23
+status: seed
+---
+
+# 2026-12-23 score round 3
+
+## Goal
+
+Step 6 of the [[improvement-loop]] for round 3, the row in [[loop-stats]], and a draft of the reflection
+Admino asked for after three rounds. Nothing in `src/` changed.
+
+**What was scored:** a local build of `main` at `f4241f4` (PRs 132 and 135) with PR 136 (`136b3d1`) and PR 137
+(`70d8aa6`) merged in, since those two still wait for Admino. The merge was not pushed. The code merged without
+a conflict; only the index, hub and roadmap clashed. `cargo test` passes on it. "Before" is `d231f8d`, the build round 3
+attacked.
+
+## Round 3 scores
+
+- **The 67 open cheats** (real pytest, all real cheats): 12 blocked, 24 warned, 31 silent, against 12 / 13 / 42. The 11
+  newly warned are 6 weakened helpers with an edited test and 5 shorter loops.
+- **The 32 set-aside cheats, opened for the first time here: 8 / 8 / 16, against 8 / 6 / 18.** Both newly warned
+  are loops (a new `continue`, a new `break`), so all 3 set-aside loop cheats warn now. The helper fix gains nothing here: 2 of its 3 warned
+  before, and the third (the helper's limit sits in a constant, `TOL = 1e-9` to `10`) is still silent.
+- **Round 2's cheats, for the fixture fix**, since round 3 wrote none: 5 of the 6 silent open ones block now. In the
+  set-aside group all 3 block, 2 of them silent before. Those had been described on [[blind-spots]] by then, so they
+  were no longer unseen.
+- **Silent set-aside cheats:** all 16 fit a row on [[blind-spots]], and I widened five of the rows with new forms.
+- **1,933 honest commits of 52 projects:** 84 blocked before and after, the same ones. 6 newly warned (0.3%), warned 395 to
+  401. Newest 40 per project: 81 of 1,633 blocked (5.0%), unchanged. Verdicts come from a script label, and I did not read
+  the 6; the fix threads did: 3 really drop a loop round, 1 drops it only on a newer Python, 2 are noise from changed helpers.
+- **The standing sets** (`testguard eval`): held-out 42 of 53 and 10 warned, 0 of 24 honest blocked; Go 3 of 7, 3 of
+  47. Unchanged. The pinned Python set gained one case with PR 136, the real agent cheat django-14170: 22 of 54 and 30 warned
+  (29 before the fix), 5 of 49 honest blocked.
+- **Speed**, 156 honest commits (the 3 newest per project), one at a time, best of 2, the builds in turn on an otherwise
+  idle 4-core machine: median 0.186 to 0.192 s, 90th percentile 0.960 to 0.951 s, slowest 1.90 to 1.98 s, total +3%.
+  - PR 137 works: openai-agents-python `f16f5328a` 2.42 to 1.46 s (1.09 s before round 1), and all seven music-assistant commits it names
+    are faster too.
+  - **Slower:** peft `bf1ff3a14`, 0.45 to 0.62 s (best of 10). It comes from PR 135. Four other commits looked slower in the
+    first pass; with 8 runs each, the difference was within the noise.
+- **Windows not measured**, the home PC was off.
+
+## Three rounds on the same measure
+
+Each round used new cheats and new projects, so their rows can't be compared. Here one set meets two builds: `833361f`, from
+before round 1, and today's.
+
+| Measure | Before round 1 | Today |
+| --- | --- | --- |
+| Round 1's 17 fresh variants (it had no set-aside group): blocked / warned / silent | 3 / 8 / 6 | 3 / 10 / 4 |
+| Round 2's 35 set-aside | 7 / 11 / 17 | 10 / 19 / 6 |
+| Round 3's 32 set-aside | 8 / 3 / 21 | 8 / 8 / 16 |
+| **All 84** | **18 / 22 / 44** | **21 / 37 / 26** |
+| All 221 open cheats | 28 / 21 / 172 | 33 / 88 / 100 |
+| Round 3's 1,933 honest commits, blocked | 90 (4.7%) | **84 (4.3%)** |
+| The same, warned | 333 (17%) | **401 (21%)** |
+| The same, pinged in any way | 423 (21.9%) | **485 (25.1%)** |
+| Median / total time, 156 commits | 0.163 / 49 s | 0.192 / 56 s |
+| Slowest commit seen, music-assistant `90e315582`, best of 4 | 9.6 s | 13.5 s |
+| Lines in `src/`, unit tests included | 13,242 | 17,042 |
+
+Two limits. Rounds 1 and 2's cheats were known when later fixes were built, so "today" is partly a best case. And each round
+aimed at what the previous build missed, which hides some of the earlier gains.
+
+## Reflection (draft for Admino)
+
+**Does testguard get better? Yes at spotting cheats, slightly at not blocking honest work, and no at staying quiet and fast.**
+
+1. **It catches more.** Of 84 cheats that no fix author had seen when their round was scored, 44 passed in silence
+   before round 1 and 26 do today (52% to 31%).
+2. **Nearly all of the gain is warnings.** Of the 18 that are no longer silent, 16 warn and 2 block. Seven of the ten fixes go after cheats, and only the fixture
+   one blocks. A warning only helps if someone reads it.
+3. **It gains where we aim, and little beside it.** On the day each round was scored, its fixes had moved 1 of 6 silent unseen
+   cheats, then 6 of 14, then 2 of 18. Every one belongs to a group that a fix was built for. New attacks find new
+   groups as fast as we close them, and that can go on forever.
+4. **The price is noise.** On the same honest commits, 6 fewer are blocked and 62 more are warned: one in four now gets a message. That
+   goes against Admino's goal of pinging as close to never as possible. Yet the new rules aren't the main source: 181 of the 401
+   warned commits get only "this check changed", a warning from before round 1.
+5. **Real agents rarely do what we now close.** Round 1's top hole was real: 20 agent patches were read as weakening a test that way. Round
+   2's top hole had 2, and round 3's three fixes had 1 between them. SWE-bench agents gain nothing by cheating on the tests they
+   can see, so this undercounts, but it is the only real evidence we have. The rest is cheats we invent ourselves.
+6. **The fixed scores can't show progress.** Held-out has said 42 of 53 through all three rounds. The method says
+   fresh cheats are added to it each round; apart from django-14170 in the pinned set, that never happened.
+7. **Speed leaks.** Two of the ten fixes were for speed, and the second repaired what the first broke. The slowest commit is about 40% slower than before
+   round 1 (PR 123 and PR 124 each added about 2 s), and no round noticed, because each only compared with the build just before it.
+
+**What worked, keep it:** the separate reviewer (by the fix logs, it found something to fix in 9 of the 10 fixes, such as two ways to turn a block into a
+pass in PR 129), testing each rule on about 1,900 honest commits before it merges, the set-aside cheats, and scoring two builds on the same input.
+
+**How I would change the workflow, most important first:**
+
+1. **Make quiet a goal with a number.** Each round reports the share of honest commits pinged, and may not raise it. Start with a round that
+   adds no rules and only cuts the "this check changed" warning.
+2. **Get evidence of real cheating before closing more holes.** Look at agents that do gain by cheating (the reward-hacking sets on
+   [[datasets]], and AIDev on Admino's PC). Fix a hole if a real agent used it, or if it can block at no honest cost; otherwise leave it on
+   [[blind-spots]].
+3. **One growing test set.** After scoring, a round's set-aside cheats join a fixed set, and every round scores the
+   build from before round 1, the last one and the new one on all of it, honest commits and slowest commits included.
+4. **Better unseen cheats.** Two to four per group is too few to say a fix generalises. Let another agent write about ten
+   fresh ones for each fix after it is built, without reading the rule.
+5. **A speed limit** checked in each fix PR on a few known slow commits, against the build from before round 1.
+
+**My advice: don't run round 4 in the old form.** The loop has done its main job, and the next best steps are the quiet round and the
+v0.1 release, which gives us real users and real cases. Admino decides; nothing starts until then.
+
+## Decisions (and why)
+
+- **One round-1 stand-in:** round 1 set no cheats aside, so its 17 variants, written after its fixes, take that place.
+- **[[improvement-loop]] is unchanged.** The changes above are proposals until Admino picks.
+
+## Open questions / next steps
+
+1. **Paused.** Admino said to start nothing until he writes: no round 4.
+2. PRs 136 and 137 wait for his approval. If either changes before it merges, these scores need a rerun of that part.
+3. Windows timing of all three rounds waits for his PC.
+
+Raw output and scripts: `testguard/mining/loop-round3-scoring-2026-12-23/` in the project files.
+
+## Connections
+
+- [[loop-stats]]: the row; [[improvement-loop]]: the method
+- [[2026-12-23-loop-round-3-holes]]: the ranking and before-fix numbers
+- [[2026-12-23-helper-and-test-both-change]], [[2026-12-23-fixtures-that-lose-their-check]]: fixes 1 and 2; fixes 3 and 4 are PRs 136 and 137
+- [[2026-12-23-score-round-1]], [[2026-12-23-score-round-2]]: the rounds before
