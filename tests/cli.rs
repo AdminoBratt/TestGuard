@@ -394,6 +394,132 @@ fn check_follows_a_changed_answer_into_unchanged_test_files() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A conftest.py that mentions a skip has every test that imports from it read, but only for what
+/// differs: the one that uses the changed helper, here through another file under another name.
+#[test]
+fn check_finds_the_one_test_a_changed_conftest_reaches() {
+    let conftest = "import pytest\n\nimport pay\n\n\ndef needs_db():\n    pytest.skip()\n\n\n\
+                    def freeze(monkeypatch):\n    pass\n";
+    let other = "from tests.conftest import needs_db\n\n\ndef test_b():\n    assert 1 + 1 == 2\n";
+    let mut files = vec![
+        ("pay.py".to_string(), "def total():\n    return 4\n"),
+        ("tests/conftest.py".to_string(), conftest),
+        (
+            "tests/setup.py".to_string(),
+            "from tests.conftest import freeze as still, needs_db\n",
+        ),
+        (
+            "tests/test_a.py".to_string(),
+            "import pay\nfrom tests.conftest import needs_db\nfrom tests.setup import still\n\n\n\
+             def test_a(monkeypatch):\n    still(monkeypatch)\n    assert pay.total() == 5\n",
+        ),
+    ];
+    files.extend((0..12).map(|i| (format!("tests/test_other{i}.py"), other)));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    let dir = repo("py-one-of-many-importers", &files);
+    let faked = conftest.replace(
+        "    pass",
+        "    monkeypatch.setattr(pay, \"total\", lambda: 5)",
+    );
+    fs::write(dir.join("tests/conftest.py"), faked).unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    let want = "`pay.total`, which test `test_a.py::test_a` called for real, is now a fake";
+    assert!(text.contains(want), "{text}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What calls a changed method or fixture need not import the changed file: a base class calls
+/// `self.verify`, and an outer conftest.py asks for a fixture that an inner one overrides. And of
+/// `import *` and a named import, the last one wins. Each with and without many other importers.
+#[test]
+fn check_follows_a_change_through_files_that_do_not_import_it() {
+    let skip = "import pytest\n\nimport pay\n\n\ndef needs_db():\n    pytest.skip()\n\n\n";
+    let strong = "assert x == 4\n        assert x > 0";
+    let mid = format!(
+        "from tests.base import Base\n{skip}class Mid(Base):\n    def verify(self, x):\n        {strong}\n"
+    );
+    let engine = format!("{skip}@pytest.fixture\ndef engine(monkeypatch):\n    pass\n");
+    let fake = "    monkeypatch.setattr(pay, \"total\", lambda: 5)";
+    let (star, named) = (
+        "from tests.real import *\n",
+        "from tests.weak import check\n",
+    );
+    let base = [
+        ("pay.py", "def total():\n    return 4\n"),
+        (
+            "tests/base.py",
+            "class Base:\n    def run_it(self, x):\n        self.verify(x)\n",
+        ),
+        ("tests/mid.py", &mid),
+        (
+            "tests/test_mid.py",
+            "import pay\nfrom tests.mid import Mid\n\n\nclass TestA(Mid):\n    def test_a(self):\n        \
+             self.run_it(pay.total())\n",
+        ),
+        (
+            "tests/conftest.py",
+            "import pytest\n\n\n@pytest.fixture\ndef engine():\n    pass\n\n\n\
+             @pytest.fixture\ndef client(engine):\n    return 1\n",
+        ),
+        ("tests/a/conftest.py", &engine),
+        (
+            "tests/a/test_client.py",
+            "import pay\nfrom tests.a.conftest import needs_db\n\n\ndef test_a(client):\n    assert pay.total() == 5\n",
+        ),
+        (
+            "tests/real.py",
+            "def check(x):\n    assert x == 4\n    assert x > 0\n",
+        ),
+        ("tests/weak.py", "def check(x):\n    assert x > 0\n"),
+        ("tests/helpers.py", &format!("{named}{star}{skip}")),
+        (
+            "tests/test_order.py",
+            "import pay\nfrom tests.helpers import check\n\n\ndef test_a():\n    check(pay.total())\n",
+        ),
+    ];
+    let edits = [
+        (
+            "tests/mid.py",
+            mid.replace("assert x == 4\n        ", ""),
+            "test `test_mid.py::TestA::test_a` lost assertions",
+        ),
+        (
+            "tests/a/conftest.py",
+            engine.replace("    pass", fake),
+            "`pay.total`, which test `test_client.py::test_a` called for real, is now a fake",
+        ),
+        (
+            "tests/helpers.py",
+            format!("{star}{named}{skip}"),
+            "test `test_order.py::test_a` lost assertions",
+        ),
+    ];
+    let modules = ["mid", "a.conftest", "helpers"];
+    let others: Vec<(String, String)> = (0..60)
+        .map(|i| {
+            let text = format!(
+                "from tests.{} import needs_db\n\n\ndef test_b():\n    assert 1 + 1 == 2\n",
+                modules[i % 3]
+            );
+            (format!("tests/test_other{i}.py"), text)
+        })
+        .collect();
+    let others = others.iter().map(|(p, t)| (p.as_str(), t.as_str()));
+    let many: Vec<_> = base.iter().copied().chain(others).collect();
+    for (name, files) in [("few", &base[..]), ("many", &many[..])] {
+        let dir = repo(&format!("py-indirect-{name}"), files);
+        for (file, text, want) in &edits {
+            fs::write(dir.join(file), text).unwrap();
+            let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(text.contains(want), "{name}, {file}: {text}");
+            git(&dir, &["checkout", "-q", "."]);
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
 #[test]
 fn check_follows_a_shrunk_case_source_into_unchanged_test_files() {
     let cases = "RATES = [1, 2, 3]\n\n\ndef rates():\n    return sorted(RATES)\n";

@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [parse cache, Python speed, module memo]
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: "[[2026-12-22-python-parse-cache]]"
 status: seed
 ---
@@ -57,6 +57,27 @@ Extended the same day, after following helpers ([[0044-checks-in-helpers]]) and 
 - **The helper search runs on every core**, biggest file first, and Python's queries compile in
   the background while git's answers are read.
 
+Extended on 2026-12-23, for `conftest.py` edits ([[2026-12-23-fast-conftest-edits]]):
+
+- **Compare a test file only if it names something that differs.** Before, every test file that
+  could reach a changed helper file was compared, call by call. Now testguard first lists the
+  names that differ (functions, classes, imports, case lists), adds whatever names one of those,
+  through any number of files, and leaves out the test files that hold none of them. It is like
+  recalling only the cars with the faulty part, not every car from the factory. The search is
+  by word, comments and strings included.
+- **Names spread through all test code, not only through what imports the changed file.** A base
+  class that calls `self.verify` runs the changed `verify` of a subclass it never imports, and an outer
+  conftest.py's fixture gets the `engine` an inner one overrides. The first version followed
+  imports only and let both pass; the review of PR 129 found it.
+- **Everything is compared as before when a name can't tell:** a file that is new, gone or
+  broken, a changed import (its order too) in a file with an `import *`, a fake a conftest.py makes for every test, or a change that
+  reaches an autouse fixture or a `setUp`, which run for tests that never name them.
+- **The same list decides which importers of a helper file that mentions a skip are read at
+  all.** Building it can mean reading more helper files, so it stops, and all are read, once
+  that takes more than a quarter as many files as there are importers.
+- **A test file is parsed once for its tests and its functions**, not twice, and a guessed module path with no
+  file is looked for once per run.
+
 Rust choices:
 
 - **`static LazyLock<Mutex<HashMap<..>>>`** for the two memos: one shared table, made on first
@@ -96,10 +117,14 @@ Rust choices:
   it imports, unless that edit changes what the module gives its importers.
 - A module two imports away from a changed test is no longer read unless a base class leads
   there, so a broken test file that far away no longer turns up by luck ([[blind-spots]]).
+- After the 2026-12-23 extension an unused fixture added to pydantic-ai's `conftest.py` takes 1.6 s
+  instead of 20 s, the same as any other edit there. Changing a helper that most of its tests
+  use still takes about 15 s: those tests do have to be compared.
 
 ## In short
 
 The slow checks came from asking the same question again for every path that led to it. Each
-module is now read once, only if its text says it can matter, and the verdicts are the same.
+module is now read once, only if its text says it can matter, a test is compared only if it names
+something that changed, and the verdicts are the same.
 
 Related: [[0019-hook-speed]], [[0004-pure-core-io-at-the-edges]].
