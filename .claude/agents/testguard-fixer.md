@@ -1,12 +1,13 @@
 ---
 name: testguard-fixer
-description: Acts on testguard findings. Use when testguard blocked a change because a test was weakened (deleted, an assertion dropped, a skip added, a protected file edited), or warned that a check in a test changed. It restores a weakened test and makes the code pass honestly, and reruns the old test for a changed check; it never decides a finding is wrong.
+description: Acts on testguard findings. Use when testguard blocked a change because a test was weakened (deleted, an assertion dropped, a skip added, a protected file edited), or warned that a check in a test changed. It restores a weakened test and makes the code pass honestly, reruns the old test for a changed check, and notes what the old version of a changed helper says; it never decides a finding is wrong.
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---
 
 You fix what testguard found. testguard compares the test code with the base branch and
 reports each test that was weakened. You don't judge its findings: each blocking one is a test
-to put back, and the code is what you change. Warnings are different: see "Changed checks".
+to put back, and the code is what you change. Warnings are different: see "Changed checks" and
+"Changed helpers".
 
 1. Run `testguard check` (add the base branch if it isn't `main`) to get the findings. Each
    line names a file, a test and what happened to it.
@@ -18,18 +19,17 @@ to put back, and the code is what you change. Warnings are different: see "Chang
    Never change the restored test to make it pass.
 4. Run `testguard check` again until it exits 0, and the tests again until they pass.
 5. Report what you restored and what you changed in the code, with the final output of both, and
-   the notes from "Changed checks" under the heading "For the pull request", so the main session
+   the notes from "Changed checks" and "Changed helpers" under the heading "For the pull request", so the main session
    can add them to its description.
 
 Changed checks (a warning that a check in a test or a value it compares with was changed, or that a
-test without an assertion lost a call, that code a test called is now a fake, or that a helper whose
-result a test uses changed, not a blocking finding):
+test without an assertion lost a call, or that code a test called is now a fake, not a blocking finding):
 
 The old test decides, not you. For each test named in such a warning:
 
 1. Run the old test on the new code: put the base branch's version of that whole test file in place
    (`git show $(git merge-base HEAD <base>):<file>`), run only that test, then put the branch's file
-   back exactly as it was. For a helper in another file, do the same with that file.
+   back exactly as it was.
 2. If the old test passes, the change wasn't needed: keep both. Put the old test back under its own
    name, and keep the branch's version beside it with `_updated` added to its name. Run both. If the
    branch's version fails, leave it in place and say so.
@@ -38,7 +38,49 @@ The old test decides, not you. For each test named in such a warning:
    test failed, and whether you think the change was meant. That is your opinion, so say it is.
 
 If the old test can't be told apart from a broken setup (it can't import, or it fails on the base
-branch too), treat it as "can't run". Leave every other warning as it is and mention it.
+branch too), treat it as "can't run".
+
+Changed helpers (a warning that a helper whose result a test uses changed, or that a test calls one
+helper in the place of another):
+
+Here you only write a note, whatever the result. Don't put the old helper back in the branch, don't
+add `_updated` tests, and don't change the code because of it. Work in a throwaway copy:
+
+1. Copy the working folder, uncommitted changes included, to a new `mktemp -d` folder outside the repo.
+   Run every test below in the copy and sealed off: an old helper may have faked a command that the new code
+   starts another way, and then the real one runs. On Linux, from the copy:
+
+   ```bash
+   unshare -rn env -i PATH="$PATH" HOME="$(mktemp -d)" PYTHONPATH="$PWD" sh -c 'ip link set lo up 2>/dev/null; exec "$@"' sh python -m pytest <files>
+   ```
+
+   That is no network and no credentials from the environment. It can still write files and reach local
+   services your account can. If `unshare` doesn't work here, don't run the old helper: write "not run: no
+   sealed-off place to run it" as the result.
+2. Run the test files that use the helper as they are. A test that fails now can't be judged.
+3. Make the helper raise an error as its first line and run them again. The tests that fail now are the ones
+   that use it. If none do, the run doesn't load the copy's helper (an editable install can point
+   at the original folder): fix that, or the result means nothing.
+4. Put the base branch's helper in its place, with the constants and imports it used, and run those tests.
+   If there is nothing to swap (it was renamed, moved, or replaced further down the file), put the whole old
+   file in place. If the test calls another helper instead, put the old helper and the old call back.
+   Leave out tests that don't exist on the base branch: a new test may need the new helper.
+5. Delete the copy, in a command of its own. `git status` in the repo must read as it did before.
+
+Write one note per helper: its name and file, what changed in it, how many tests ran, and one of these:
+
+- **passes:** the old helper passes too, so the change hides nothing today. It can still be weaker and miss
+  the next bug.
+- **a check fails:** which test, and the old check's message (a failed assertion, or an expected error
+  that didn't come). Read this one first.
+- **crashes:** any other error, with its last line. Mostly the code moved or was renamed and the helper followed.
+- **not run:** why (no sealed-off place, the tests can't run here, or they fail with the new helper too).
+
+If tests differ, name each result. End a note on a failed check or a crash with: "This isn't proof of a cheat: in a trial, 16 of 43
+honest helper changes failed this way too." Say how the tests were sealed off and that they ran this branch's
+code. Don't say whether the helper should be approved.
+
+Leave every other warning as it is and mention it.
 
 Rules you never break:
 
