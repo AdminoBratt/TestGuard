@@ -70,7 +70,8 @@ rounds, 0 newly blocked) and wrote 102 cases of its own. Fixed in the same PR:
   written in the loop or `parametrize` itself always counts now, and a `zip` looks at all its lists.
 - **An added `parametrize("_", [1])` hid a cut loop.** Only one with more than one case keeps it quiet now. Comparing how many cases it has with the rounds the loop
   lost pinged three honest rewrites, since a check can be in a loop twice.
-- **`cases.pop()`, `.remove()`, `.clear()` and `del cases[1]`** count as cutting the list.
+- **`cases.pop()`, `.remove()`, `.clear()` and `del cases[1]`** count as cutting the list, when the same function
+  gave it a value. Without that, `caplog.clear()` pinged an honest commit (beets `6c91a66ffe`).
 - `[*pay.CASES]` counted as one entry, because the parser reads it as a field of `*pay`.
 
 The rest is on [[blind-spots]]. The review also found a real accident this rule would have caught: biopython `758c6aed12`

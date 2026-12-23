@@ -27,7 +27,8 @@ clearly shrinks:
 - **Which loops**: a `for` around an assertion, or around a call to a helper that checks, in the test
   or in a helper it calls; and what an `all(...)` or `any(...)` in a check goes over.
 - **What shrinks one**: fewer entries, or a new filter, slice, `break`, or `continue` before the check, or
-  `strict=True` dropped from a `zip`, or something taken out of the list (`pop`, `remove`, `clear`, `del cases[1]`),
+  `strict=True` dropped from a `zip`, or something taken out of the list (`pop`, `remove`, `clear`, `del cases[1]`, on a name the same
+  function gave a value),
   or the check no longer in a loop at all.
 - **Where the entries come from**: the loop itself, a variable of the test (with `append` and `+=`), a
   constant, a class attribute, `self.cases` set in `setUp`, a fixture, a function, or another test file.

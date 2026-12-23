@@ -2267,6 +2267,7 @@ fn case_source(node: Node, source: &str) -> Source {
     let text = |n: Node| &source[n.byte_range()];
     let mut out = Source::default();
     let mut own: HashSet<&str> = HashSet::new();
+    let (mut cuts, mut assigned) = (Vec::new(), HashSet::new());
     // Each node, whether it's under an `if`, and whether its collections still count.
     let mut stack = vec![(node, false, true)];
     let mut cursor = node.walk();
@@ -2300,12 +2301,8 @@ fn case_source(node: Node, source: &str) -> Source {
                 entries = 1;
                 children.clear();
             }
-            "call" if cut_list(n, source).is_some() => {
-                out.gates = out.gates.saturating_add(1);
-                children.clear();
-            }
-            "delete_statement" => {
-                out.gates = out.gates.saturating_add(1);
+            "call" | "delete_statement" if let Some(list) = cut_list(n, source) => {
+                cuts.push(list);
                 children.clear();
             }
             // What it loops over makes the cases, not what each becomes.
@@ -2398,19 +2395,29 @@ fn case_source(node: Node, source: &str) -> Source {
         while let Some(b) = names.pop() {
             if b.kind() == "identifier" {
                 own.insert(text(b));
+                if n.kind() == "assignment" {
+                    assigned.insert(text(b));
+                }
             }
             names.extend(b.named_children(&mut b.walk()));
         }
         stack.extend(children.into_iter().map(|c| (c, under, inner)));
     }
+    // `caplog.clear()` cuts no list of its own.
+    cuts.retain(|list| assigned.contains(list));
+    out.gates = out.gates.saturating_add(cuts.len());
     out.keep_names(&|u| !own.contains(u.split('.').next().unwrap_or(u)));
     out
 }
 
-/// The list a call takes something out of: `cases.pop()`, but not `kwargs.pop("limit")`, which
-/// reads an option.
+/// The name of the list a statement takes something out of: `cases.pop()` or `del cases[1]`, but
+/// not `kwargs.pop("limit")`, which reads an option.
 fn cut_list<'s>(call: Node, source: &'s str) -> Option<&'s str> {
-    let callee = call.child_by_field_name("function")?;
+    let Some(callee) = call.child_by_field_name("function") else {
+        let gone = source[call.byte_range()].strip_prefix("del ")?;
+        let list = gone.split_once('[')?.0.trim();
+        return is_name(list).then_some(list);
+    };
     let (list, method) = source[callee.byte_range()].rsplit_once('.')?;
     let key = || {
         positional(call)
@@ -2422,7 +2429,7 @@ fn cut_list<'s>(call: Node, source: &'s str) -> Option<&'s str> {
         "popitem" | "remove" | "discard" | "clear" => true,
         _ => false,
     };
-    cuts.then_some(list)
+    (cuts && is_name(list)).then_some(list)
 }
 
 fn is_name(text: &str) -> bool {
@@ -2465,7 +2472,15 @@ fn loops(
             let values = locals.get(name.as_str()).map_or(&[][..], Vec::as_slice);
             // The last one, and what is added to it after that.
             let before = values.partition_point(|(v, _)| v.start_byte() < at);
+            let assigned = values[..before].iter().any(|(_, adds)| !adds);
             for (value, adds) in values[..before].iter().rev() {
+                if cut_list(*value, source).is_some() && *adds {
+                    // `caplog.clear()` cuts no list of the test.
+                    if assigned && seen.insert(value.id()) {
+                        out.gates = out.gates.saturating_add(1);
+                    }
+                    continue;
+                }
                 known.insert(name.clone());
                 if seen.insert(value.id()) {
                     let mut found = case_source(*value, source);
@@ -2743,7 +2758,7 @@ fn func(
                 }));
             }
             // `cases.pop()` is one less, and `cases.append(5)` one more.
-            "call" if let Some(name) = cut_list(n, source) => {
+            "call" | "delete_statement" if let Some(name) = cut_list(n, source) => {
                 locals.entry(name).or_default().push((n, true));
             }
             "call"
@@ -2752,14 +2767,6 @@ fn func(
                     .and_then(|f| source[f.byte_range()].rsplit_once('.')) =>
             {
                 locals.entry(name).or_default().push((n, true));
-            }
-            // `del cases[1]`
-            "delete_statement" => {
-                let whole = &source[n.byte_range()];
-                let of = whole.strip_prefix("del ").and_then(|w| w.split_once('['));
-                if let Some((name, _)) = of {
-                    locals.entry(name.trim()).or_default().push((n, true));
-                }
             }
             "assignment" | "augmented_assignment" => {
                 if let Some(left) = n.child_by_field_name("left")

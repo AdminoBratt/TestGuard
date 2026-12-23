@@ -97,3 +97,10 @@ def test_continue_after():
 def test_now_followed():
     for n in rows():
         assert total((n,)) == n
+
+
+def test_log_reset(caplog):
+    total((1,))
+    caplog.clear()
+    total((2,))
+    assert not any("wrong" in line for line in caplog.messages)
