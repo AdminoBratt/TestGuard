@@ -382,18 +382,24 @@ pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             };
             let added = missing(now, was);
             let mut gone = missing(was, now);
-            // `expected = 4` after `expected = 5`, for the same checks.
-            if !was.cases && !added.is_empty() && new.assertions == old.assertions {
-                gone.extend(was.values.iter().flat_map(|v| v.iter()));
+            let old_values = || was.values.iter().flat_map(|v| v.iter());
+            // `for want in [total()]: pass` before the check replaces the value.
+            let known = |v: &Value| old_values().any(|w| w.text == v.text);
+            let new_loop = now.values.len() > was.values.len()
+                || (now.values.iter()).any(|b| !b.is_empty() && !b.iter().any(known));
+            // `expected = 4` after `expected = 5`, for the same checks. Not for a new case beside
+            // others in the same table: those are still checked.
+            let had_cases = old_values().any(|v| v.case);
+            let again = |v: &&Value| new_loop || !v.case || !had_cases;
+            if added.iter().any(again) && new.assertions == old.assertions {
+                gone.extend(old_values());
             }
-            let Some(first) = gone.iter().find(|v| v.literal) else {
+            let unread = now.values.iter().all(|v| v.is_empty());
+            // A case that is only dropped is `fewer_cases`' business.
+            let counts = |v: &&&Value| v.literal && (!v.case || !added.is_empty() || unread);
+            let Some(first) = gone.iter().find(counts) else {
                 continue;
             };
-            // A case that is only dropped is `fewer_cases`' business.
-            let unread = now.values.iter().all(|v| v.is_empty());
-            if was.cases && added.is_empty() && !unread {
-                continue;
-            }
             let now = added.first().map(|v| v.text.as_str());
             let change = (&new.path, &was.name, first.text.as_str(), now, unread);
             found.entry(change).or_default().push(&old.name);

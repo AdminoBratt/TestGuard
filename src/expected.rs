@@ -13,6 +13,8 @@ pub struct Value {
     pub text: String,
     /// Made of literals (`5`, `{"total": 5}`, `[]`), with no call.
     pub literal: bool,
+    /// One case of `parametrize` rows or of a table the test loops over.
+    pub case: bool,
 }
 
 /// A name the checks of a test compare with, and what it is set to.
@@ -21,8 +23,6 @@ pub struct Expected {
     pub name: String,
     /// Empty when nothing testguard reads sets it (an import, a default argument).
     pub values: Vec<Arc<Vec<Value>>>,
-    /// The values are a column of `parametrize` rows or of a table the test loops over.
-    pub cases: bool,
 }
 
 /// What a name is bound to: the whole expression, or one column of a list of cases.
@@ -111,19 +111,23 @@ impl<'t, 's> Scope<'t, 's> {
             let bound = bound.map_or(&[][..], Vec::as_slice);
             out.push(Expected {
                 name: name.clone(),
-                values: bound.iter().map(|b| self.values(*b, &local)).collect(),
-                cases: !bound.is_empty() && bound.iter().all(|b| b.column.is_some()),
+                values: bound
+                    .iter()
+                    .map(|b| self.values(*b, &local, prefix))
+                    .collect(),
             });
         }
         out
     }
 
-    fn values(&self, bound: Bound<'t>, local: &Names<'t>) -> Arc<Vec<Value>> {
+    fn values(&self, bound: Bound<'t>, local: &Names<'t>, prefix: &str) -> Arc<Vec<Value>> {
         let mut node = unwrap(bound.node);
-        // `for case, want in CASES`
-        if bound.column.is_some() && node.kind() == "identifier" {
+        // `for case, want in CASES` or `in self.CASES`
+        if bound.column.is_some() && matches!(node.kind(), "identifier" | "attribute") {
             let name = &self.source[node.byte_range()];
-            let table = local.get(name).or(self.names.get(name));
+            let attribute = name.strip_prefix("self.").or(name.strip_prefix("cls."));
+            let in_class = attribute.and_then(|a| self.names.get(&format!("{prefix}{a}")));
+            let table = local.get(name).or(in_class).or(self.names.get(name));
             if let Some(
                 [
                     Bound {
@@ -148,8 +152,11 @@ impl<'t, 's> Scope<'t, 's> {
                 .collect(),
             Some(_) => Vec::new(),
         };
-        let found = nodes.iter().map(|n| value(*n, self.source)).collect();
-        let found: Arc<Vec<Value>> = Arc::new(found);
+        let read = |n: &Node| Value {
+            case: bound.column.is_some(),
+            ..value(*n, self.source)
+        };
+        let found: Arc<Vec<Value>> = Arc::new(nodes.iter().map(read).collect());
         self.read.borrow_mut().insert(key, found.clone());
         found
     }
@@ -390,5 +397,6 @@ pub(crate) fn value(node: Node, source: &str) -> Value {
     Value {
         text,
         literal: literals && !calls,
+        case: false,
     }
 }

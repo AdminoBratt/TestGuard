@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [expected value behind a name, changed expected value]
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 source: "[[2026-12-22-expected-values-behind-names]]"
 status: seed
 ---
@@ -27,13 +27,17 @@ For each test, look up the names its own checks compare with, and what each is s
   argument of an assertion call.
 - **Where the value comes from**: an assignment in the test, its class (`self.want`), a `setUp`, the
   module, a fixture in the same file, a `parametrize` column, or a column of the table a `for` loops
-  over.
+  over. That table can be a constant or, since 2026-12-24, kept in the class (`for text, expected in self.CASES`).
 - **When it warns**: a value made of literals, with no call in it, is gone, or the name is set again
   for the same checks. The new value may be anything, also `total()`, or something testguard
   can't read (an import, a default argument).
 - **When it stays quiet**: only style changed (spacing, quotes, comments), the value moved to a
   constant, cases were only added or only dropped (that is the case rules' business), or the test
   lost an assertion or gained a skip and already blocks.
+- **Cases and other values are kept apart** (2026-12-24): each value knows whether it is a case. A new case in a table the
+  test already loops over doesn't count as the name being set again, also when the test does more with the name (`expected = dedent(expected)`), since the other cases
+  are still checked. Anything else the name newly gets does: `want = render(name)` in a test that takes `want` from `parametrize`, or a new loop
+  that sets it (`for want in [render(name)]: pass`), because the check then sees only that value.
 - One warning per changed value, not per test, since many tests can share one constant. A long value
   is shown from just before the place where it differs.
 - **It never blocks.**
@@ -59,6 +63,7 @@ For each test, look up the names its own checks compare with, and what each is s
 - Two honest cases in `tests/dataset-python` now warn (`requests-f0198e6`, `sphinx-035a07c`), and
   both do change an expected value.
 - A value written another way also warns: `0xFF` to `0xff`, one string split in two, reordered dict keys.
+- Since 2026-12-24 three of the seven real agent patches that passed in silence warn, and three honest commits that only added cases no longer do ([[2026-12-24-expected-tables-in-a-class]]).
 - Go is unchanged.
 
 ## In short
