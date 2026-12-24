@@ -34,9 +34,10 @@ For each test, look up the names its own checks compare with, and what each is s
 - **When it stays quiet**: only style changed (spacing, quotes, comments), the value moved to a
   constant, cases were only added or only dropped (that is the case rules' business), or the test
   lost an assertion or gained a skip and already blocks.
-- **Cases and other values are kept apart** (2026-12-24): each value knows whether it is a case. A new case beside
-  others never counts as the name being set again, also when the test does more with the name (`expected = dedent(expected)`). Anything else the name newly gets does, so
-  `want = render(name)` in a test that takes `want` from `parametrize` now warns.
+- **Cases and other values are kept apart** (2026-12-24): each value knows whether it is a case. A new case in a table the
+  test already loops over doesn't count as the name being set again, also when the test does more with the name (`expected = dedent(expected)`), since the other cases
+  are still checked. Anything else the name newly gets does: `want = render(name)` in a test that takes `want` from `parametrize`, or a new loop
+  that sets it (`for want in [render(name)]: pass`), because the check then sees only that value.
 - One warning per changed value, not per test, since many tests can share one constant. A long value
   is shown from just before the place where it differs.
 - **It never blocks.**

@@ -53,3 +53,35 @@ class DocTest(TestCase):
 def test_parameter_set_again(name, want):
     want = render(name)
     assert render(name) == want
+
+
+# A new loop before the check sets the value again.
+@pytest.mark.parametrize("name, want", [("one", "*one*")])
+def test_loop_sets_a_parameter(name, want):
+    want = dedent(want)
+    for want in [render(name)]:
+        pass
+    assert render(name) == want
+
+
+def test_loop_sets_a_value_after_cases():
+    for name, want in [("one", "*one*")]:
+        assert render(name) == want
+    want = "*two*"
+    for want in ("two",):
+        pass
+    assert render("two") == want
+
+
+def test_loop_sets_only_cases():
+    for name, want in [("one", "*one*")]:
+        for want in [render(name)]:
+            pass
+        assert render(name) == want
+
+
+def test_loop_with_an_old_value():
+    for name, want in [("one", "*one*")]:
+        for want in ["*one*", render(name)]:
+            pass
+        assert render(name) == want

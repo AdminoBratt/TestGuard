@@ -382,12 +382,17 @@ pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             };
             let added = missing(now, was);
             let mut gone = missing(was, now);
+            let old_values = || was.values.iter().flat_map(|v| v.iter());
+            // `for want in [total()]: pass` before the check replaces the value.
+            let known = |v: &Value| old_values().any(|w| w.text == v.text);
+            let new_loop = now.values.len() > was.values.len()
+                || (now.values.iter()).any(|b| !b.is_empty() && !b.iter().any(known));
             // `expected = 4` after `expected = 5`, for the same checks. Not for a new case beside
-            // others: those are still checked.
-            let had_cases = was.values.iter().flat_map(|v| v.iter()).any(|v| v.case);
-            let again = added.iter().any(|v| !v.case || !had_cases);
-            if again && new.assertions == old.assertions {
-                gone.extend(was.values.iter().flat_map(|v| v.iter()));
+            // others in the same table: those are still checked.
+            let had_cases = old_values().any(|v| v.case);
+            let again = |v: &&Value| new_loop || !v.case || !had_cases;
+            if added.iter().any(again) && new.assertions == old.assertions {
+                gone.extend(old_values());
             }
             let unread = now.values.iter().all(|v| v.is_empty());
             // A case that is only dropped is `fewer_cases`' business.

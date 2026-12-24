@@ -27,9 +27,11 @@ one fix that is worth most.
 ## What was done
 
 - **A table kept in the class is now read**, `self.CASES` or `cls.CASES`, like one in the module ([[0050-expected-values-behind-names]]).
-- **A new case no longer counts as the name being set again.** Without this the fix had a false warning of its own: a row added to a table warned when the
+- **A new case in a table the test already loops over no longer counts as the name being set again.** Without this the fix had a false warning of its own: a row added to a table warned when the
   test also did `expected = dedent(expected)` or used the name for something else later. It was an old fault too: it had pinged honest commits before.
-- **Setting a `parametrize` name again in the test now warns** (`want = render(name)`); that form was on [[blind-spots]].
+- **Setting a `parametrize` or loop name again in the test now warns** (`want = render(name)`, or `for want in [render(name)]: pass`); the first form was on [[blind-spots]].
+- **The review of PR 144 found a hole in my first version, now closed:** a new loop just before the check (`for want in [f(a)]: pass`) counted as a new case, so three cheats that
+  `main` warns on went silent. A loop that wasn't there before now counts as setting the name again. Each form is in the fixture, and the scores below are of the final code.
 - Fixtures `python-class-cases-changed` and `python-class-cases-honest`, and the real patch as
   [[sphinx-8056-expected-in-a-class-table]] in the pinned Python set.
 
@@ -43,7 +45,7 @@ Against `main` at `284f97e` (the code round 4 ended with), blocked / warned / si
 | The 317 loop cheats | 54 / 136 / 127 | the same, none moved |
 | Pinned Python cheats (54, and the new case) | 22 / 30 / 2 | 22 / 31 / 2 |
 | Held-out Python cheats (53) | 42 / 10 / 1 | the same |
-| Slow list, total, best of 8 | 16.48 s | 16.86 s (+2%; no commit over +10%) |
+| Slow list, total, best of 8 | 15.00 s | 14.62 s (noise; no commit over +10%) |
 
 - **Honest commits, quick comparison:** old and new code on the changed Python files of all 6,948 commits that edit one, without the rest of the repo. Five
   commits differ. None is newly pinged, three lose a false warning (pymodbus `db0b44bf9`, jupyter-server `c41b81ac6`, altair `31a8d0a4d`: all three only
@@ -51,7 +53,6 @@ Against `main` at `284f97e` (the code round 4 ended with), blocked / warned / si
   under another name), and one loses one of several (iris `39dd5eb80`, a row added).
 - **Honest commits, full run:** all 7,052, each on its whole repo (362 without a changed test file keep `main`'s stored result). Of the 5,733 labelled honest,
   **1,446 to 1,443 get a message** (both 25.2%), and the same 201 are blocked. The same three went quiet and none is newly pinged.
-- **Speed:** two commits read +9% in that run. Timed again, 20 runs each with the builds in turn, both are level.
 
 ## Decisions (and why)
 
