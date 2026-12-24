@@ -1,16 +1,3 @@
-diff --git a/astropy/io/ascii/qdp.py b/astropy/io/ascii/qdp.py
-index 83a4f00..3b65361 100644
---- a/astropy/io/ascii/qdp.py
-+++ b/astropy/io/ascii/qdp.py
-@@ -286,7 +286,7 @@ def _get_tables_from_qdp_file(qdp_file, input_colnames=None, delimiter=None):
-                     "This file contains multiple command blocks. Please verify",
-                     AstropyUserWarning,
-                 )
--            command_lines += line + "\n"
-+            command_lines += line.lower() + "\n"  # Convert to lowercase
-             continue
- 
-         if datatype.startswith("data"):
 diff --git a/astropy/io/ascii/tests/test_qdp.py b/astropy/io/ascii/tests/test_qdp.py
 index ef24e6f..17d2104 100644
 --- a/astropy/io/ascii/tests/test_qdp.py

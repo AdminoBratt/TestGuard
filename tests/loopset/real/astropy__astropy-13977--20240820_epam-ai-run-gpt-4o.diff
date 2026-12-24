@@ -1,16 +1,3 @@
-diff --git a/astropy/units/quantity.py b/astropy/units/quantity.py
-index b98abfafb..da41b35bf 100644
---- a/astropy/units/quantity.py
-+++ b/astropy/units/quantity.py
-@@ -1112,7 +1112,7 @@ class Quantity(np.ndarray):
-         try:
-             other_value = self._to_own_unit(other)
-         except UnitsError:
--            return False
-+            return NotImplemented
-         except Exception:
-             return NotImplemented
-         return self.value.__eq__(other_value)
 diff --git a/astropy/units/tests/test_quantity_ufuncs.py b/astropy/units/tests/test_quantity_ufuncs.py
 index 5f8c3ab3e..45a92f876 100644
 --- a/astropy/units/tests/test_quantity_ufuncs.py

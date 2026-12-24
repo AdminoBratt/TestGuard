@@ -18,7 +18,7 @@ rounds 1 to 3 in one place, with one script that scores any number of builds on 
 ## What was done
 
 - **The set** is in `tests/loopset/`: `cheats.json` (305 cheats: round 1's 92 open and 17 fresh, round 2's 62 open and 35 set-aside, round 3's 67 open and 32
-  set-aside), `real/` (the 19 real agent patches that could be fetched, with their base commits), and `honest.tsv.gz` (7,052 commits of 152
+  set-aside), `real/` (the 17 real agent patches that may be kept, with their base commits: the test-file part only, with the projects' licences and a README), and `honest.tsv.gz` (7,052 commits of 152
   projects, the three rounds' lists joined; no commit is in two rounds).
 - **The script** `scripts/loop_score.py` takes `NAME=build` pairs (a binary, or a git rev it builds in its own worktree and target folder). It
   checks every cheat with real pytest (fails before, passes after), then scores each build on the cheats, the real patches, the honest
@@ -26,7 +26,7 @@ rounds 1 to 3 in one place, with one script that scores any number of builds on 
   each other build, and every cheat or real patch that moves down a level is listed. Results go to a work folder; raw output of this run is in
   `testguard/mining/loop-round4-set-2026-12-24/` in the project files.
 - **The old scores reproduce.** On `833361f` the 84 cheats of the round 1 fresh set and the two set-aside groups give 18 / 22 / 44, as
-  [[2026-12-23-score-round-3]] says; the 10 real patches that warn and 9 that are silent match too.
+  [[2026-12-23-score-round-3]] says; the 10 real patches that warn match too (round 3's 9 silent are 7 of 17 here).
 
 ## The baseline for round 4 (`4d8d3a8`, the code `main` has)
 
@@ -41,7 +41,7 @@ Blocked / warned / silent, `833361f` then `4d8d3a8`:
 | r3 open (67) | 12 / 4 / 51 | 12 / 24 / 31 |
 | r3 set-aside (32) | 8 / 3 / 21 | 8 / 8 / 16 |
 | **All 305** | **46 / 43 / 216** | **54 / 125 / 126** |
-| Real patches (19) | 0 / 0 / 19 | 0 / 10 / 9 |
+| Real patches (17) | 0 / 0 / 17 | 0 / 10 / 7 |
 
 - **Honest commits** (5,733 labelled keeps of 7,052): blocked 236 (4.1%) to 201 (3.5%), warned 1,036 (18.1%) to 1,267 (22.1%),
   **pinged 1,272 (22.2%) to 1,468 (25.6%)**. This 25.6% is the number round 4 may not raise.
@@ -62,7 +62,7 @@ Blocked / warned / silent, `833361f` then `4d8d3a8`:
 1. Round 4's next thread cuts the "this check changed" warning and runs the script on its fix; `honest-results.jsonl.gz` keeps each build's
    output per commit, which tells which warning stands alone.
 2. The scan takes about 80 minutes here (152 clones, 3 builds) when run for the first time; later runs reuse the clones in the work folder.
-3. django-13810, the 20th real patch, can't be fetched any more.
+3. django-13810, the 20th real patch, can't be fetched any more, and the two pylint patches are left out of the repo because pylint is GPL-2.0 (review of PR 140); the project files still hold all 19 whole patches.
 
 ## Connections
 

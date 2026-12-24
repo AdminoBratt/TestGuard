@@ -9,10 +9,11 @@ new one; every other build is compared with the last. Example:
     python3 scripts/loop_score.py r0=833361f r3=4d8d3a8 new=HEAD
 
 The set is in tests/loopset/: cheats.json (every cheat of rounds 1 to 3, open, set-aside and fresh), real/ (agent
-patches), honest.tsv.gz (honest commits, cloned read-only, never built or run). Honest commits and the slow list need
+patches), honest.tsv.gz (honest commits, cloned read-only, never built or run). Needs pip install -r requirements-dev.txt (without hypothesis, 3 cheats
+show as not real). Honest commits, real patches and the slow list need
 the network and about 40 minutes on 4 cores. Results go to DIR/results.json and a Markdown report to stdout.
 """
-import collections, gzip, json, os, pathlib, re, subprocess, sys, tempfile, time
+import collections, gzip, json, os, pathlib, re, subprocess, sys, tempfile, threading, time
 
 import requests
 from concurrent.futures import ThreadPoolExecutor
@@ -114,7 +115,9 @@ def real(builds, names, work):
             f.parent.mkdir(parents=True, exist_ok=True)
             r = requests.get(f"https://raw.githubusercontent.com/{repo}/{sha}/{path}", timeout=60)
             r.raise_for_status()
-            f.write_bytes(r.content)
+            tmp = f.with_suffix(f.suffix + f".{os.getpid()}.{threading.get_ident()}")  # threads share the cache: rename, never half-write
+            tmp.write_bytes(r.content)
+            tmp.replace(f)
         return f.read_bytes()
     def one(key):
         repo = key.split("--")[0].rsplit("-", 1)[0].replace("__", "/")

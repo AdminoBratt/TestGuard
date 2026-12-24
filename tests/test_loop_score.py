@@ -20,7 +20,7 @@ def test_the_set_keeps_every_cheat_of_rounds_1_to_3():
 
 def test_every_real_patch_has_its_base_commit_and_every_slow_commit_is_listed():
     bases = json.load(open(SET / "real" / "bases.json"))
-    assert len(bases) == 19 and all((SET / "real" / f"{k}.diff").is_file() for k in bases)
+    assert len(bases) == 17 and all((SET / "real" / f"{k}.diff").is_file() for k in bases)
     rows = [l.split("\t") for l in gzip.open(SET / "honest.tsv.gz", "rt")]
     assert len(rows) == 7052 and all(any(r[1].startswith(p) for r in rows) for p in loop_score.SLOW)
 
