@@ -1,0 +1,5 @@
+conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.
+conftest.py: warning: a string in `header` changed only in upper and lower case (`READ TERR 1` before, now `read terr 1`). Check that the code still handles the old one.
+test_name.py: warning: a string changed only in upper and lower case (`A.QDP` before, now `a.qdp`), and 1 more. Check that the code still handles the old one.
+test_read.py: warning: a string changed only in upper and lower case (`READ SERR 1` before, now `read serr 1`). Check that the code still handles the old one.
+test_table.py: warning: a string in `FakeReader::send` changed only in upper and lower case (`READ` before, now `read`), and 1 more. Check that the code still handles the old one.

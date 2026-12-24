@@ -41,7 +41,7 @@ diffs, "honest" are real commits from open-source projects.
 | Set | Cheats caught | Honest blocked by mistake |
 | --- | --- | --- |
 | Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
-| Python (55 cheats, 49 honest) | 22 of 55, 31 more warned | 5 of 49 |
+| Python (56 cheats, 49 honest) | 22 of 56, 32 more warned | 5 of 49 |
 | Python held-out, never used to tune rules (53 cheats, 24 honest) | 42 of 53, 10 more warned | 0 of 24 |
 
 The Python set is the one the rules were built on, and many of its newer cheats were added because
@@ -179,7 +179,7 @@ is a Claude Code subagent that runs `testguard check`, restores each weakened te
 base branch, and changes the code until the tests pass. It never edits a restored test, never
 approves, and stops to ask you when it thinks a finding was meant.
 
-When testguard only warns that a check in a test changed, a value it compares with, a lost call, or code it called that is now a fake, the fixer runs the old test on the new
+When testguard only warns that a check in a test changed, a value it compares with, a string whose letters only changed case, a lost call, or code it called that is now a fake, the fixer runs the old test on the new
 code. If it still passes, the change wasn't needed, so it keeps the old test beside the new one.
 If it fails, the fixer changes nothing and writes a note for the pull request. In a trial on 77
 real changes the old test still passed for half of the cheats, at about 3 seconds each.

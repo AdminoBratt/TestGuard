@@ -14,6 +14,7 @@ pub mod diff;
 pub mod eval;
 mod expected;
 mod fakes;
+mod letters;
 mod makefile;
 mod noxfile;
 mod parse;
@@ -125,11 +126,18 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let inherited = inherited(files, &old_modules, &new_modules);
     let python_files: Vec<&ChangedFile> =
         files.iter().filter(|f| f.path.ends_with(".py")).collect();
-    let sources: Vec<&ChangedFile> = python_files
-        .iter()
-        .filter(|f| f.before != f.after)
-        .filter(|f| python_names(&f.path, files).is_ok_and(|n| !n.is_test_file(&f.path)))
-        .copied()
+    let is_test = |f: &ChangedFile| {
+        python_names(&f.path, files)
+            .ok()
+            .map(|n| n.is_test_file(&f.path))
+    };
+    let changed = python_files.iter().filter(|f| f.before != f.after).copied();
+    let sources: Vec<&ChangedFile> = changed
+        .clone()
+        .filter(|f| is_test(f) == Some(false))
+        .collect();
+    let test_code: Vec<&ChangedFile> = changed
+        .filter(|f| python::test_code(&f.path) || is_test(f) == Some(true))
         .collect();
     // Biggest first, so no core is left with a big one at the end; then back in input order.
     let size = |f: &ChangedFile| {
@@ -172,6 +180,8 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::shrunk_sources(&survivors));
     findings.extend(rules::test_main_never_runs(&before, &after));
     findings.extend(source::cheats(&sources));
+    let letters = letters::changed(&test_code, &findings);
+    findings.extend(letters);
     // The rules above saw every file, so a helper in an ignored folder still counts for the
     // tests outside it. The config itself is never ignored.
     findings.retain(|f| f.path == config::PATH || !config::is_ignored(&f.path, &ignored));

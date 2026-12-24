@@ -23,9 +23,10 @@ to put back, and the code is what you change. Warnings are different: see "Chang
    can add them to its description.
 
 Changed checks (a warning that a check in a test or a value it compares with was changed, or that a
-test without an assertion lost a call, or that code a test called is now a fake, not a blocking finding):
+string in the tests changed only in upper and lower case, or that a test without an assertion lost a call, or that code a test called is now a fake, not a blocking finding):
 
-The old test decides, not you. For each test named in such a warning:
+The old test decides, not you. For each test named in such a warning (for a string in a constant,
+`parametrize` or a fixture: the tests that use it):
 
 1. Run the old test on the new code: put the base branch's version of that whole test file in place
    (`git show $(git merge-base HEAD <base>):<file>`), run only that test, then put the branch's file

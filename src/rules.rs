@@ -820,7 +820,7 @@ fn missing<'a>(a: &'a Expected, b: &Expected) -> Vec<&'a Value> {
 
 /// `value` for a message, on one line and cut to 80 characters, from just before the place where
 /// it stops being like `other`: two long values often differ only near the end.
-fn from_change(value: &str, other: &str) -> String {
+pub(crate) fn from_change(value: &str, other: &str) -> String {
     let same = value.chars().zip(other.chars()).take_while(|(a, b)| a == b);
     let skip = same.count().saturating_sub(20);
     // Not worth cutting a value that fits.
