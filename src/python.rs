@@ -3601,7 +3601,7 @@ fn check_text(assertion: Node, source: &str) -> String {
             _ => text(assertion),
         }
     };
-    let written = written.replace("\\\n", " ");
+    let written = written.replace("\\\r\n", " ").replace("\\\n", " ");
     written.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
