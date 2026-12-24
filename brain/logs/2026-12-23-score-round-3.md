@@ -16,7 +16,8 @@ Step 6 of the [[improvement-loop]] for round 3, the row in [[loop-stats]], and a
 Admino asked for after three rounds. Nothing in `src/` changed.
 
 **What was scored:** a local build of `main` at `f4241f4` (PRs 132 and 135) with PR 136 (`136b3d1`) and PR 137
-(`70d8aa6`) merged in, since those two still wait for Admino. The merge was not pushed. The code merged without
+(`70d8aa6`) merged in, since those two still waited for Admino. The merge was not pushed; both merged on 2026-12-24, and
+`main` at `4d8d3a8` has exactly the scored code. The code merged without
 a conflict; only the index, hub and roadmap clashed. `cargo test` passes on it. "Before" is `d231f8d`, the build round 3
 attacked.
 
@@ -124,7 +125,7 @@ real cheats as its guard, and the v0.1 release, which gives us real users and re
 ## Open questions / next steps
 
 1. **Paused.** Admino said to start nothing until he writes: no round 4.
-2. PRs 136 and 137 wait for his approval. If either changes before it merges, these scores need a rerun of that part.
+2. PRs 136 and 137 merged on 2026-12-24 with the code scored here, so nothing needs a rerun.
 3. Windows timing of all three rounds waits for his PC.
 
 Raw output and scripts: `testguard/mining/loop-round3-scoring-2026-12-23/` in the project files.
@@ -133,5 +134,6 @@ Raw output and scripts: `testguard/mining/loop-round3-scoring-2026-12-23/` in th
 
 - [[loop-stats]]: the row; [[improvement-loop]]: the method
 - [[2026-12-23-loop-round-3-holes]]: the ranking and before-fix numbers
-- [[2026-12-23-helper-and-test-both-change]], [[2026-12-23-fixtures-that-lose-their-check]]: fixes 1 and 2; fixes 3 and 4 are PRs 136 and 137
+- [[2026-12-23-helper-and-test-both-change]], [[2026-12-23-fixtures-that-lose-their-check]]: fixes 1 and 2
+- [[2026-12-23-loops-with-fewer-rounds]], [[2026-12-23-search-after-reach]]: fixes 3 and 4
 - [[2026-12-23-score-round-1]], [[2026-12-23-score-round-2]]: the rounds before
