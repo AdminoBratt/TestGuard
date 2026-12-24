@@ -4,14 +4,14 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [weakened checks, vacuous assertions, changed assertions]
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-24
 source: "[[2026-12-21-weakened-checks]]"
 status: seed
 ---
 
 # ADR 0037: an assertion that can't fail doesn't count, a changed one warns
 
-Status: accepted (Python; Go's side is the next ticket, [[roadmap]] "Closing the six evasions").
+Status: accepted, its warning narrowed by [[0057-a-stricter-check-is-no-warning]] (Python; Go's side is the next ticket, [[roadmap]] "Closing the six evasions").
 
 ## Context
 

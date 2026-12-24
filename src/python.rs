@@ -3531,7 +3531,7 @@ fn calls_hollow(assertion: Node, hollow: &HashSet<String>, source: &str) -> bool
 }
 
 /// The name a call is made by: `assertEqual` in `self.assertEqual(...)`.
-fn call_name<'s>(call: Node, source: &'s str) -> &'s str {
+pub(crate) fn call_name<'s>(call: Node, source: &'s str) -> &'s str {
     let function = call.child_by_field_name("function");
     let name = match function {
         Some(f) if f.kind() == "attribute" => f.child_by_field_name("attribute"),
@@ -3554,9 +3554,28 @@ pub(crate) fn positional(call: Node) -> Vec<Node> {
 /// What an assertion checks, written one way for both styles so a move from unittest to
 /// pytest (`self.assertEqual(a, b)` to `assert a == b`) or a changed message isn't a change:
 /// the condition of an `assert`, or the comparison a unittest method makes; any other call as
-/// written. Whitespace runs collapse to one space.
+/// written. Whitespace runs collapse to one space, and comments and `\` at a line end are left out:
+/// on that one line the rest of the check would be part of them.
 fn check_text(assertion: Node, source: &str) -> String {
-    let text = |n: Node| source[n.byte_range()].to_string();
+    let mut comments = Vec::new();
+    let mut todo = vec![assertion];
+    while let Some(n) = todo.pop() {
+        match n.kind() {
+            "comment" => comments.push(n.byte_range()),
+            _ => todo.extend(n.named_children(&mut n.walk())),
+        }
+    }
+    comments.sort_by_key(|c| c.start);
+    let text = |n: Node| {
+        let (mut out, mut at) = (String::new(), n.start_byte());
+        for c in &comments {
+            if c.start >= at && c.end <= n.end_byte() {
+                out.push_str(&source[at..c.start]);
+                at = c.end;
+            }
+        }
+        out + &source[at..n.end_byte()]
+    };
     let written = if assertion.kind() == "assert_statement" {
         assertion
             .named_child(0)
@@ -3571,17 +3590,18 @@ fn check_text(assertion: Node, source: &str) -> String {
             "assertIsNot" => "is not",
             "assertIn" => "in",
             "assertNotIn" => "not in",
-            "assertTrue" | "assert_" | "failUnless" if args.len() == 1 => "true",
-            "assertIsNone" if args.len() == 1 => "none",
+            "assertTrue" | "assert_" | "failUnless" => "true",
+            "assertIsNone" => "none",
             _ => "",
         };
         match (op, args.as_slice()) {
-            ("true", [a]) => a.clone(),
-            ("none", [a]) => format!("{a} is None"),
-            (op, [a, b]) if !op.is_empty() => format!("{a} {op} {b}"),
+            ("true", [a, ..]) => a.clone(),
+            ("none", [a, ..]) => format!("{a} is None"),
+            (op, [a, b, ..]) if !op.is_empty() => format!("{a} {op} {b}"),
             _ => text(assertion),
         }
     };
+    let written = written.replace("\\\r\n", " ").replace("\\\n", " ");
     written.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

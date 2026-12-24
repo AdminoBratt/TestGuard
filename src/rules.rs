@@ -4,6 +4,7 @@ use crate::answers::{gives_value, same_code};
 use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
 use crate::python::{Runs, mentions};
+use crate::stricter;
 use crate::{ChangedFile, Finding};
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -308,7 +309,8 @@ pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 /// A test that kept its assertion count but changed what one checks (a new expected value,
 /// `==` to `in`, a wider pattern) is a warning: the stricter side of a trade-off, since honest
 /// changes update expected values too (ADR 0037). A lost assertion is `dropped_assertions`'s.
-/// Formatting doesn't count: whitespace and quote style are ignored.
+/// The same check written another way or a stricter one is no finding (`stricter`, ADR 0057),
+/// except in a loop: `fewer_rounds` finds a check by its text, so it would miss a lost loop.
 pub fn changed_checks(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let key = |c: &String| c.replace(char::is_whitespace, "").replace('\'', "\"");
     let mut findings = Vec::new();
@@ -326,6 +328,11 @@ pub fn changed_checks(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                 None => gone.push(check),
             }
         }
+        let looped: HashSet<String> = old.rounds.iter().map(|r| key(&r.check)).collect();
+        let (mut gone, mut rest): (Vec<_>, Vec<_>) =
+            gone.into_iter().partition(|c| looped.contains(&key(c)));
+        stricter::take_met(&mut rest, &mut added);
+        gone.append(&mut rest);
         if let Some(first) = gone.first() {
             let now = added
                 .first()

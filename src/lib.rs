@@ -20,6 +20,7 @@ mod parse;
 pub mod python;
 mod rules;
 mod source;
+mod stricter;
 mod travis;
 
 /// One file the checks read: its path from the repo root and its text before and after.
