@@ -73,8 +73,10 @@ Extended on 2026-12-23, for `conftest.py` edits ([[2026-12-23-fast-conftest-edit
   broken, a changed import (its order too) in a file with an `import *`, a fake a conftest.py makes for every test, or a change that
   reaches an autouse fixture or a `setUp`, which run for tests that never name them.
 - **The same list decides which importers of a helper file that mentions a skip are read at
-  all.** Building it can mean reading more helper files, so it stops, and all are read, once
-  that takes more than a quarter as many files as there are importers.
+  all.** Only the importers that lead to a changed file count, and they are found first: often
+  there are none, and then no list is built ([[2026-12-23-search-after-reach]]). Building it can
+  mean reading more helper files, so it stops, and all are read, once that takes more than a
+  quarter as many files as there are such importers.
 - **A test file is parsed once for its tests and its functions**, not twice, and a guessed module path with no
   file is looked for once per run.
 

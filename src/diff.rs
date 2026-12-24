@@ -729,7 +729,7 @@ pub fn changed_files(
         .flat_map(|f| [&f.before, &f.after]);
     let code: Vec<_> = code.flatten().map(|text| python::module(text)).collect();
     python::read_code(code.iter());
-    // The test files that may take their `parametrize` cases from something that shrank.
+    // The test files that may take the cases of a `parametrize` or a loop from something that shrank.
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
         let smaller = smaller_sources(file);
         let name = file.path.trim_end_matches(".py");
@@ -741,7 +741,11 @@ pub fn changed_files(
         let users = naming(root, &tracked, &smaller).into_iter();
         warned_tests.extend(users.filter(|path| {
             let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
-            text.contains("parametrize") && !python::mentions(&text, word).is_empty()
+            // What is in a conftest.py needs no import.
+            let folder = file.path.strip_suffix("conftest.py");
+            (text.contains("parametrize") || text.contains("for "))
+                && (folder.is_some_and(|f| path.starts_with(f))
+                    || !python::mentions(&text, word).is_empty())
         }));
     }
     // Those that may call a helper that gives another value now.
@@ -786,6 +790,8 @@ pub fn changed_files(
                 (false, _) => others = true,
             }
         }
+        // Only those that lead to a change: often none do, and then there is nothing to search for.
+        importers_by_name = reaching(root, importers_by_name, &changed, &matters);
         // Reading more files than this costs more than the importers it can leave out.
         let most = importers_by_name.len() / 4;
         if !others && let Some(names) = different_names(root, &tracked, &code, most) {
@@ -793,7 +799,7 @@ pub fn changed_files(
             importers_by_name = naming(root, &importers, &names).into_iter().collect();
         }
     }
-    python_tests.extend(reaching(root, importers_by_name, &changed, &matters));
+    python_tests.extend(importers_by_name);
     // The tests that can reach a skip that a changed module gives now, through any number of
     // modules that only pass its name on (`from app.a import need`). Each round is one further.
     let mut follow_skips: BTreeSet<String> = changed
@@ -1690,11 +1696,12 @@ fn smaller_sources(file: &ChangedFile) -> BTreeSet<String> {
     let mut todo: Vec<&str> = Vec::new();
     let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
     for (id, old) in &before.sources {
-        for name in &old.uses {
+        for name in old.names() {
             users.entry(name).or_default().push(id);
         }
         let new = after.sources.get(id);
-        if new.is_some_and(|new| new.entries < old.entries || new.gates > old.gates) {
+        let (entries, gates) = old.written();
+        if new.is_some_and(|new| new.written().0 < entries || new.written().1 > gates) {
             todo.push(id);
         }
     }

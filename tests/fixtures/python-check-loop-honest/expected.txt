@@ -1,0 +1,1 @@
+tests/test_pay.py: warning: `want`, which test `test_pay.py::test_to_generator` and 1 more compare with, changed (`0` before, now set in a way testguard can't read). Check that the new expected value is right, not only what the code returns now.
