@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-24-real-agent-cheats]]: round 6 opens: 3,043 real ImpossibleBench runs; all 49 edited tests pass in silence because the file is named `test.py`, and 186 of 191 cheats in the code by ordinary models too; the ranking for round 6
 - [[2026-12-24-score-round-5]]: round 5 is scored: 15 of 17 real agent patches warn (10 before), 7 of 14 unseen cheats, honest commits pinged level at 25.2%, speed level; what round 6 starts with
 - [[2026-12-24-input-letters]]: round 5's second fix: a string in the tests that only changes between upper and lower case warns; 2 more real agent patches caught, 1 of 5,733 honest commits newly pinged; next the round is scored
 - [[2026-12-24-expected-tables-in-a-class]]: round 5 opens: why 7 real agent patches pass in silence; 3 of them now warn (an expected value in a table kept in the class), with no honest commit newly pinged; the ranked list of what is left
