@@ -70,7 +70,8 @@ after it: behind a fixture's `yield`, in a `tearDown`, or handed to `addCleanup`
 no longer using the fixture, blocks like deleting an `assert`. A lost check of the setup only warns.
 
 Some changes are only suspicious: a test script or an env file (`.envrc`) that may set
-`-short` usually holds honest edits. So is a Python test whose check changed, or whose
+`-short` usually holds honest edits. So is a Python test whose check changed
+(not when it only got stricter, like `assert x` to `assert x == 5`, or was laid out anew), or whose
 `expected = 5` became `expected = 4`, and one without an assertion that lost a call (`cart.save()`)
 or now catches its error, a test that now runs a fake (a mock or patch) of code it called for
 real, or a test whose helper now works out its result in another way (`close(a, b)` from

@@ -1,0 +1,4 @@
+test_pay.py: warning: test `test_pay.py::test_every_total` changed what 1 of its assertions checks (`total(items)` before, now `total(items) == 1`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: test `test_pay.py::test_codes` changed what 1 of its assertions checks (`codes(2) == ["E1"]` before, now `codes(2)`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: test `test_pay.py::test_charge` changed what 1 of its assertions checks (`client.post.assert_called_once_with("/pay", 5)` before, now `client.post.assert_called_once()`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: test `test_pay.py::test_listed` changed what 1 of its assertions checks (`"E1" in codes(1)` before, now `"E12" in codes(1)`). Check it wasn't loosened to make the test pass.

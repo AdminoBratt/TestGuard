@@ -3,7 +3,7 @@ title: Loop stats
 type: map
 tags: [note, agent-safety, testing]
 created: 2026-12-22
-updated: 2026-12-23
+updated: 2026-12-24
 status: growing
 ---
 
