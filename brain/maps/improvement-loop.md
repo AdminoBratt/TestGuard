@@ -18,11 +18,14 @@ runs until Admino says stop, or until a pause Admino asked for.
 
 ## Three limits every round keeps
 
-1. **Quiet:** the share of honest commits that get any message, warning or block, may not go up. A new rule that pings
-   more has to be paid for by a cut in the same round.
-2. **No lost cheats:** a cut that turns a caught or warned cheat of the fixed test set silent doesn't ship.
-3. **Speed:** a fix PR may not make any commit on the slow list, or the total of the list, more than 10% slower than `main` before it (one at
-   a time, best of 8, builds in turn, idle machine). It also shows the time against `833361f`, the build from before round 1.
+1. **Quiet:** the share of honest commits that get any message, warning or block, may not go up over a round. The builds before and after
+   the round are compared on the same commits, since the test set grows. A new rule that pings more has to be paid for by a cut in the
+   same round; room won in an earlier round doesn't count. If it can't be paid for, the trade-off goes on [[blind-spots]].
+2. **No lost cheats:** a cut may not move any known cheat down a level (block, warn, silent). That covers the fixed test set and the pinned
+   and held-out sets.
+3. **Speed:** a fix PR may not make any commit on the slow list, or the total of the list, more than 10% slower than `main` before it, and never
+   more than 10% slower than the build of 2026-12-24 (`4d8d3a8`). The second part stops small steps from adding up. Timed one at
+   a time, best of 8, builds in turn, on an idle machine. The time of `833361f`, from before round 1, is shown beside it.
 
 The slow list: openai-agents-python `f16f5328a`, music-assistant `90e315582` and `743db27c4`, peft `bf1ff3a14`,
 great_expectations `e08d1a800`.
@@ -35,8 +38,8 @@ great_expectations `e08d1a800`.
    [[blind-spots]] and stays there.
 3. **Fix** the top two or three, one at a time, one thread and one PR each. Every rule or cut runs on the honest commits and the
    slow list before it merges.
-4. **Attack each fix unseen:** when it is built, another agent writes about ten fresh cheats against it, from a description of the
-   hole and not of the rule. The fix's author doesn't see them, and they are opened only when the round is scored.
+4. **Attack each fix and each cut unseen:** when it is built, another agent writes about ten fresh cheats against it. It gets a description
+   of the hole, or of what goes quiet, and not of the rule. The author doesn't see them, and they are opened only when the round is scored.
 5. **Review:** a separate agent tries to break each fix before it merges.
 6. **Score:** run three builds, from before round 1, before this round and after it, on the fixed test set. Add the
    row to [[loop-stats]], write the log, update [[blind-spots]].
