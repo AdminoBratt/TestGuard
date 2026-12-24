@@ -54,7 +54,7 @@ The rows above use different cheats and projects. These numbers put the build fr
   warned, 44 silent before round 1; 21 / 37 / 26 today.
 - **Round 3's 1,933 honest commits:** blocked 90 to 84, warned 333 to 401. So 21.9% got a message then, 25.1% now.
 - **Speed:** median 0.163 s to 0.192 s; the slowest commit seen 9.6 s to 13.5 s.
-- What that means, and proposals for the workflow: [[2026-12-23-score-round-3]].
+- What that means, and the plan for rounds 4 to 6: [[2026-12-23-score-round-3]].
 
 ## Related
 

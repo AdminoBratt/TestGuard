@@ -50,7 +50,7 @@ Every log, newest first.
 - [[2026-12-23-search-after-reach]]: the commits PR 129 made slower are back near their old speed (2.0 s to 1.2 s, was 1.1 s), with the same output on 2,375 commits
 - [[2026-12-23-loops-with-fewer-rounds]]: a loop around a check that runs fewer rounds warns: 31 of 39 written cheats warned (9 before), and the real agent cheat django-14170; 8 of 3,863 honest commits newly pinged and none newly blocked
 - [[2026-12-23-fixtures-that-lose-their-check]]: a check that a fixture or teardown makes after a test blocks when it is lost: 52 of 61 written cheats blocked (1 before), 0 of 3,863 honest commits newly blocked or warned
-- [[2026-12-23-score-round-3]]: round 3 scored: 2 of 18 silent set-aside cheats newly warn, no honest block added; over three rounds 44 to 26 of 84 unseen cheats silent, honest pings 22% to 25%; draft reflection, then paused
+- [[2026-12-23-score-round-3]]: round 3 scored: 2 of 18 silent set-aside cheats newly warn, no honest block added; over three rounds 44 to 26 of 84 unseen cheats silent, honest pings 22% to 25%; reflection, and the plan for rounds 4 to 6
 - [[2026-12-23-old-helper-note]]: on a changed-helper warning the fixer runs the tests with the old helper in a sealed-off copy and only writes a note: passes, a check fails, crashes or not run
 - [[2026-12-23-old-helper-trial]]: tests run with the old helper put back: 16 of 43 honest changes flagged, all 66 written cheats exposed, no real agent cheat; Admino chose only an optional note from the fixer
 - [[2026-12-23-helper-and-test-both-change]]: a changed helper warns even when its test was edited too, and so does a swap for another helper: 7 of 7 open cheats, 1 of 1,933 honest commits newly warned, no new block, same speed

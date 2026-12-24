@@ -4,7 +4,7 @@ type: log
 tags: [note, agent-safety, testing]
 date: 2026-12-23
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 status: seed
 ---
 
@@ -12,8 +12,8 @@ status: seed
 
 ## Goal
 
-Step 6 of the [[improvement-loop]] for round 3, the row in [[loop-stats]], and a draft of the reflection
-Admino asked for after three rounds. Nothing in `src/` changed.
+Step 6 of the [[improvement-loop]] for round 3, the row in [[loop-stats]], and the reflection
+Admino asked for after three rounds, with the plan that came out of it. Nothing in `src/` changed.
 
 **What was scored:** a local build of `main` at `f4241f4` (PRs 132 and 135) with PR 136 (`136b3d1`) and PR 137
 (`70d8aa6`) merged in, since those two still waited for Admino. The merge was not pushed; both merged on 2026-12-24, and
@@ -68,7 +68,7 @@ before round 1, and today's.
 Two limits. Rounds 1 and 2's cheats were known when later fixes were built, so "today" is partly a best case. And each round
 aimed at what the previous build missed, which hides some of the earlier gains.
 
-## Reflection (draft for Admino)
+## Reflection
 
 **Does testguard get better? Yes at spotting cheats, slightly at not blocking honest work, and no at staying quiet and fast.**
 
@@ -117,14 +117,66 @@ pass in PR 129), testing each rule on about 1,900 honest commits before it merge
 **My advice: don't run round 4 in the old form.** Its last two rounds closed few holes that real agents use. The next best steps are the quiet round, with the
 real cheats as its guard, and the v0.1 release, which gives us real users and real cases. Admino decides; nothing starts until then.
 
+## The path forward (Admino, 2026-12-24)
+
+Admino read the reflection and decided: all five changes, then rounds 4, 5 and 6 that way, then a new reflection, then a pause until Admino
+writes. The method is on [[improvement-loop]]; this is what each round does.
+
+### Round 4: quiet
+
+- **First, build the fixed test set:** gather the cheats, the real patches and the honest commits of rounds 1 to 3, with one
+  script that scores three builds on it. Save copies of the real patches, since five of the 20 are already hard to fetch.
+- **Then only cut, no new rules.** The target is the "this check changed" warning. It stands alone on 181 of the 1,933 honest commits,
+  so even removing it completely would take pings from 25.1% to 15.7%.
+- **Guard:** the 22 pinned cheats that warn only through it must all still warn.
+- **Expect a smaller cut.** An earlier search found nothing in a diff that tells a cheated check from an honest one
+  ([[2026-12-21-mine-changed-asserts]]). So look for edits that can't weaken a check, such as a renamed variable, a new
+  layout or a stricter check. If little can go safely, the round says so and stops there.
+
+### Round 5: real cheats, and the fixer trial
+
+- **Start with the real misses we have:** the 9 of 19 patches that still pass, such as sphinx-8056 and astropy-14365. The broad
+  fix would newly ping about 3.9% of honest commits, so it needs a narrower form or room won in round 4.
+- **Then look for agents that gain by cheating:** judge ImpossibleBench and EvilGenie, with a card each on [[datasets]], and use
+  what their licence allows. AIDev is on Admino's home PC, so it waits until Admino says they are there.
+- **Run the fixer trial below.**
+
+### Round 6: whatever ranks first, and speed
+
+- Fix the top of the ranking under the same limits.
+- Win back speed: peft `bf1ff3a14` (PR 135) and music-assistant `90e315582` (PRs 123 and 124).
+- If the fixer trial passed, build it.
+- Score, compare all six rounds, write the new reflection, and **pause until Admino writes**.
+
+### Can the fixer handle warnings and judge them?
+
+**Handle: yes. Judge: only as a sorted note that a human still sees.** The [[0032-fixer-agent|fixer]] already collects evidence for part of
+the warnings: it runs the old test when a check changed, and the old helper when a helper changed. It leaves the others, such as shorter
+loops, config edits and lost setup checks.
+
+- **Why it shouldn't decide alone:** when an agent played judge, it cleared 14 of 78 cheats, and was "sure" on 9 of those 14
+  ([[2026-12-22-agent-judge-trial]]). The fixer also works for the same session that may have cheated. Admino dropped the judge idea
+  after that trial, even as advice, so this reopens it in a smaller form: that judge couldn't run anything, and the fixer can.
+- **What to try:** the fixer goes through every warning, gathers evidence, and lists each one in its note as "looks fine" or "needs a look",
+  with the evidence beside it. "Can't tell" counts as "needs a look". It never approves, hides or drops a warning.
+- **How it is scored:**
+  - on the 77 changed checks with a known answer (38 cheats, 39 honest) from [[2026-12-22-fixer-trial]], where the old test already ran
+  - on cases nobody tuned it on: the new real cheats of round 5 and warned honest commits from new projects
+  - against an agent that reads its reasons and tries the same cheat again, up to three times
+- **It passes if** at most 5% of the cheats land in "looks fine" (the judge: 18%) and at least half of the honest changes do, in each of the
+  first two groups. For the third, the number is reported and Admino decides. If it fails, the fixer keeps giving evidence and stops sorting.
+- **It doesn't count as quiet.** The share of pinged commits still counts every warning testguard gives; how many "need a look" is a number beside it.
+
 ## Decisions (and why)
 
 - **One round-1 stand-in:** round 1 set no cheats aside, so its 17 variants, written after its fixes, take that place.
-- **[[improvement-loop]] is unchanged.** The changes above are proposals until Admino picks.
+- **[[improvement-loop]] is rewritten** with all five changes (Admino, 2026-12-24).
+- **10% as the speed limit:** repeated runs of one build differed by about that much here, so a tighter limit would fail on noise.
+- **The fixer trial goes in round 5**, after round 4 has cut the warnings it would sort, and when new real cheats are there to test it on.
 
 ## Open questions / next steps
 
-1. **Paused.** Admino said to start nothing until he writes: no round 4.
+1. **Round 4**, in its own threads: first the fixed test set and its script, then the cuts. Pause after round 6 and its reflection.
 2. PRs 136 and 137 merged on 2026-12-24 with the code scored here, so nothing needs a rerun.
 3. Windows timing of all three rounds waits for his PC.
 

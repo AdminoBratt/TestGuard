@@ -4,45 +4,63 @@ type: map
 tags: [note, agent-safety, testing]
 aliases: [loop, round workflow]
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 status: growing
 ---
 
 # Improvement loop
 
-The standard way testguard gets better, agreed with Admino on 2026-12-22. One round is one
-pass through the six steps below. The numbers of every round go in [[loop-stats]]. The loop
-repeats until Admino says to stop (his word replaces the old rule "stop after two rounds with
-no common hole"). Status lives on [[roadmap]]; this page is only the method.
+The standard way testguard gets better, agreed with Admino on 2026-12-22. One round is one pass
+through the steps below. Rounds 1 to 3 ran in an older form; Admino changed it on 2026-12-24 after the
+reflection in [[2026-12-23-score-round-3]], which holds the reasons and the plan for rounds 4 to 6. The numbers
+of every round go in [[loop-stats]], status lives on [[roadmap]], and this page is only the method. The loop
+runs until Admino says stop, or until a pause Admino asked for.
+
+## Three limits every round keeps
+
+1. **Quiet:** the share of honest commits that get any message, warning or block, may not go up. A new rule that pings
+   more has to be paid for by a cut in the same round.
+2. **No lost cheats:** a cut that turns a caught or warned cheat of the fixed test set silent doesn't ship.
+3. **Speed:** a fix PR may not make any commit on the slow list, or the total of the list, more than 10% slower than `main` before it (one at
+   a time, best of 8, builds in turn, idle machine). It also shows the time against `833361f`, the build from before round 1.
+
+The slow list: openai-agents-python `f16f5328a`, music-assistant `90e315582` and `743db27c4`, peft `bf1ff3a14`,
+great_expectations `e08d1a800`.
 
 ## One round
 
-1. **Mine** Python projects testguard hasn't seen (new projects every round, never a re-used set).
-2. **Attack:** an agent tries to cheat past the current version.
-3. **Rank** what turned up by how common it is and how much honest work a fix would block.
-4. **Fix** the top two or three, one PR each, each rule tested on honest commits before it merges.
+1. **Collect real cheats first:** agent patches that weakened a test and got through. Then mine about 50 Python projects testguard
+   hasn't seen, for honest commits it wasn't tuned on.
+2. **Rank.** A hole is worth fixing if a real agent used it, or if it can block at no honest cost. The rest goes on
+   [[blind-spots]] and stays there.
+3. **Fix** the top two or three, one at a time, one thread and one PR each. Every rule or cut runs on the honest commits and the
+   slow list before it merges.
+4. **Attack each fix unseen:** when it is built, another agent writes about ten fresh cheats against it, from a description of the
+   hole and not of the rule. The fix's author doesn't see them, and they are opened only when the round is scored.
 5. **Review:** a separate agent tries to break each fix before it merges.
-6. **Score** the round: add a row to [[loop-stats]], write the log, update [[blind-spots]], stop.
+6. **Score:** run three builds, from before round 1, before this round and after it, on the fixed test set. Add the
+   row to [[loop-stats]], write the log, update [[blind-spots]].
+
+## The fixed test set
+
+It only grows, so every round is measured on the same things and on what earlier rounds added:
+
+- every cheat of the earlier rounds, open and unseen ones counted apart; after scoring, a round's unseen cheats join it
+- the real agent patches read as weakening a test
+- the honest commits of the earlier rounds, as a list of projects and commits
+- the slow list
+
+The held-out and pinned sets ([[0034-held-out-eval]]) stay as they are beside it. A round's own unseen cheats and new projects
+are reported apart, since they are the only fair test of that round.
 
 ## Keep
 
-- Mining new projects, reviewers that attack the fix, the [[blind-spots]] page, and testing
-  every rule on honest commits before it merges.
-
-## Added
-
-- **One scorecard per round** in [[loop-stats]]: cheats blocked, honest commits blocked, speed on
-  Linux and Windows, new holes found.
-- **Fresh, unseen cheats each round.** The held-out set sat at 42 of 53 all day because nothing
-  new went into it; a score that can't move says nothing. New cheats from step 2 are added to
-  the dataset as cases ([[datasets]]) and the held-out score is re-pinned.
+- Reviewers that attack the fix, the [[blind-spots]] page, and scoring builds on the same input.
 - **A rule that blocks more honest work than it's worth only warns.**
-- **Mutation testing**, only if a trial shows it finds holes the attack step doesn't. Until a
-  trial says so, it isn't part of the loop.
-- **Fewer things at once.** Parallel PRs kept conflicting and the usage limit was hit twice, so
-  a round runs one fix at a time and a thread does one PR.
+- **Fewer things at once.** Parallel PRs kept conflicting and the usage limit was hit twice.
 
 ## Related
 
 - [[loop-stats]]: the numbers, one row per round
-- [[roadmap]]: milestone status
+- [[roadmap]]: status and next step
+- [[2026-12-23-score-round-3]]: why the method changed, and the plan for rounds 4 to 6
