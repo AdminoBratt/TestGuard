@@ -908,6 +908,8 @@ struct HelperChecks {
     helper_code: Vec<(String, String, Arc<str>)>,
     /// Each check that is in a loop.
     rounds: Vec<rules::Rounds>,
+    /// Each check that may not run.
+    unsure: Vec<String>,
     /// The id of the function that is followed now, and the size of the loops around the call to it.
     within: (String, rules::CaseSize),
 }
@@ -974,6 +976,9 @@ impl<'a> Helpers<'a> {
             }
         };
         for (i, check) in func.checks.iter().enumerate() {
+            if func.unsure.contains(&i) {
+                out.unsure.push(check.clone());
+            }
             let source = func.rounds.get(&i);
             if source.is_some() || within != rules::CaseSize::default() {
                 out.rounds.push(rounds(check.clone(), source));
@@ -1014,6 +1019,9 @@ impl<'a> Helpers<'a> {
             let mut checks = self.expand(&found.0, helper, class, checking, seen, out);
             if call.inverted {
                 checks = checks.iter().map(|c| format!("fails: {c}")).collect();
+            }
+            if call.unsure {
+                out.unsure.extend(checks.iter().cloned());
             }
             out.helpers.push((call.callee.clone(), helper.checks.len()));
             let last = python::last(&call.callee).to_string();
@@ -1978,6 +1986,7 @@ fn python_tests(
             helpers: found.helpers,
             helper_code: found.helper_code,
             rounds: found.rounds,
+            unsure: found.unsure,
             code: t.func.text.clone(),
             around: around.0,
             unread: around.1,
@@ -2193,6 +2202,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 cases: 0,
                 sources: Vec::new(),
                 rounds: Vec::new(),
+                unsure: Vec::new(),
                 calls: Vec::new(),
                 called: HashSet::new(),
                 fakes: BTreeMap::new(),

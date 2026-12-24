@@ -27,11 +27,12 @@ where the old one fails:
 - **The same check written another way**: layout, needless parentheses, a last comma, a comment inside it, a `\` at a line
   end, how a string is quoted, split up or prefixed with `u`, a changed message in `assertTrue(x, "msg")` or
   `assertEqual(a, b, "msg")`.
-- **An exact value for a yes or no**: `assert x` to `assert x == 5`, `assert not x` to `assert x == 0`, `x == None` to `x is None`.
+- **An exact value for a yes or no**: `assert x` to `assert x == 5` (not to a value that can be empty, like `f"{y}"` or `[*y]`), `assert not x` to `assert x == 0`, `x == None` to `x is None`.
 - **One more demand**: `pytest.raises(E)` that gains a `match`, a mock asked for its arguments
   or for a single call too, `x` to `x and y`, or `x and y` split into two asserts.
 
-One new check makes up for one old check. A check in a loop still warns, whatever it turned into: the loop rule
+One new check makes up for one old check. A new check that may not run (under a condition, in a loop, an `except` or a function of its own), or
+whose crash is swallowed, makes up only for an old one that stood in such a place too. A check in a loop still warns, whatever it turned into: the loop rule
 ([[0056-loops-with-fewer-rounds]]) finds a check by its text, so it would miss a loop that was lost on the way.
 
 ## Why

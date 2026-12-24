@@ -72,7 +72,8 @@ fn plain(node: Node, source: &str) -> String {
     if let Some(text) = literal(node, source) {
         return text;
     }
-    if node.child_count() == 0 {
+    // The words of an f-string aren't nodes of their own, so it counts as written.
+    if node.child_count() == 0 || node.kind() == "string" {
         return source[node.byte_range()].to_string();
     }
     let mut kids: Vec<Node> = node.children(&mut node.walk()).collect();
@@ -126,6 +127,23 @@ fn literal(node: Node, source: &str) -> Option<String> {
     Some(format!("{prefix}'{}'", contents.join(between)))
 }
 
+/// Whether the literal is surely truthy. `f"{x}"`, `[*x]` and a string of only `\` at line ends
+/// can be empty.
+fn truthy(literal: Node, source: &str) -> bool {
+    let kids = children(literal);
+    match literal.kind() {
+        "true" | "integer" => always(literal, true, source),
+        "string" => kids.iter().any(|c| {
+            let mut text = source[c.byte_range()].chars();
+            c.kind() == "string_content" && text.any(|c| c != '\\' && !c.is_whitespace())
+        }),
+        "tuple" | "list" | "set" | "dictionary" => {
+            kids.iter().any(|c| !c.kind().ends_with("_splat"))
+        }
+        _ => false,
+    }
+}
+
 /// The check itself and those that can't fail where it passes, each as `plain` writes it.
 fn implied(node: Node, source: &str) -> Vec<String> {
     let mut out = vec![plain(node, source)];
@@ -147,7 +165,7 @@ fn implied(node: Node, source: &str) -> Vec<String> {
                 if always(value, false, source) {
                     out.push(written("not_operator", &["not", &left]));
                 }
-                if always(value, true, source) {
+                if truthy(value, source) {
                     out.push(left);
                 }
             }
@@ -160,7 +178,11 @@ fn implied(node: Node, source: &str) -> Vec<String> {
             let call = |function: &str, arguments: &str| written("call", &[function, arguments]);
             let name = call_name(node, source);
             // `pytest.raises(E, match="x")`: `pytest.raises(E)`.
-            if matches!(name, "raises" | "warns") {
+            let called = &source[function.byte_range()];
+            if matches!(
+                called,
+                "raises" | "warns" | "pytest.raises" | "pytest.warns"
+            ) {
                 let mut args = children(arguments);
                 args.retain(|a| {
                     let name = a.child_by_field_name("name");
@@ -224,6 +246,8 @@ mod tests {
             ("x", "x == 5"),
             ("x", "[1] == x"),
             ("x", "x is True"),
+            ("x", "x == f'a{y}'"),
+            ("x", "x == {'a': 1, **y}"),
             ("x", "y and x"),
             ("not x", "x == 0"),
             ("not x", "[] == x"),
@@ -250,6 +274,13 @@ mod tests {
             ("x", "x == 0"),
             ("x", "x != 5"),
             ("x", "x == y"),
+            ("x", "x == f'{y}'"),
+            ("x", "x == '\\ '"),
+            ("x", "x == [*y]"),
+            ("x", "x == (*y,)"),
+            ("x", "x == {*y}"),
+            ("x", "x == {**y}"),
+            ("client.warns(E)", "client.warns(E, match=m)"),
             ("x", "x or y"),
             ("x and y", "x"),
             ("not x", "x == 1"),
@@ -261,6 +292,8 @@ mod tests {
             ("f() == '\\n'", "f() == r'\\n'"),
             ("f() == b'a'", "f() == 'a'"),
             ("f() == '{x}'", "f() == f'{x}'"),
+            ("f() == f'5\\n{x}'", "f() == f'6\\n{x}'"),
+            ("f() == f'{x:>{w}}'", "f() == f'{x:<{w}}'"),
             ("x[1,]", "x[1]"),
             ("f() == (1,)", "f() == (1)"),
             ("'a' in f()", "'ab' in f()"),
