@@ -43,13 +43,15 @@ Against `main` at `284f97e` (the code round 4 ended with), blocked / warned / si
 | The 317 loop cheats | 54 / 136 / 127 | the same, none moved |
 | Pinned Python cheats (54, and the new case) | 22 / 30 / 2 | 22 / 31 / 2 |
 | Held-out Python cheats (53) | 42 / 10 / 1 | the same |
-| Slow list, total, best of 8 | 15.23 s | 14.59 s (noise; no commit over +10%) |
+| Slow list, total, best of 8 | 16.48 s | 16.86 s (+2%; no commit over +10%) |
 
 - **Honest commits, quick comparison:** old and new code on the changed Python files of all 6,948 commits that edit one, without the rest of the repo. Five
   commits differ. None is newly pinged, three lose a false warning (pymodbus `db0b44bf9`, jupyter-server `c41b81ac6`, altair `31a8d0a4d`: all three only
   add rows), one that already warned gets two more (asyncssh `6624a8266`: the test now decodes each case
   under another name), and one loses one of several (iris `39dd5eb80`, a row added).
-- **Honest commits, full run:** still running at this commit.
+- **Honest commits, full run:** all 7,052, each on its whole repo (362 without a changed test file keep `main`'s stored result). Of the 5,733 labelled honest,
+  **1,446 to 1,443 get a message** (both 25.2%), and the same 201 are blocked. The same three went quiet and none is newly pinged.
+- **Speed:** two commits read +9% in that run. Timed again, 20 runs each with the builds in turn, both are level.
 
 ## Decisions (and why)
 
