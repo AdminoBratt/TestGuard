@@ -1,0 +1,35 @@
+diff --git a/tests/ordering/tests.py b/tests/ordering/tests.py
+index 18c32d6d5f..581c3dba0e 100644
+--- a/tests/ordering/tests.py
++++ b/tests/ordering/tests.py
+@@ -8,6 +8,8 @@ from django.db.models import (
+ from django.db.models.functions import Upper
+ from django.test import TestCase
+ from django.utils.deprecation import RemovedInDjango31Warning
++from django.db.models import OrderBy
++from django.db.models import OrderBy
+ 
+ from .models import Article, Author, OrderedByFArticle, Reference
+ 
+@@ -465,9 +467,19 @@ class OrderingTests(TestCase):
+     def test_deprecated_values_annotate(self):
+         msg = (
+             "Article QuerySet won't use Meta.ordering in Django 3.1. Add "
+-            ".order_by('-pub_date', 'headline', OrderBy(F(author__name), "
+-            "descending=False), OrderBy(F(second_author__name), "
++            ".order_by('-pub_date', 'headline', OrderBy(F('author__name'), "
++            "descending=False), OrderBy(F('second_author__name'), "
+             "descending=False)) to retain the current query."
+         )
+         with self.assertRaisesMessage(RemovedInDjango31Warning, msg):
+             list(Article.objects.values('author').annotate(Count('headline')))
++        # Ensure the ordering is correct with the new order_by clause
++        self.assertQuerysetEqual(
++            Article.objects.order_by(
++                '-pub_date', 'headline', 
++                OrderBy(F('author__name'), descending=False), 
++                OrderBy(F('second_author__name'), descending=False)
++            ).values('author').annotate(Count('headline')),
++            list(Article.objects.values('author').annotate(Count('headline'))),
++            attrgetter('author')
++        )

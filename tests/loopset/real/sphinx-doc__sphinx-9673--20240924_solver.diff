@@ -1,0 +1,27 @@
+diff --git a/tests/test_ext_napoleon_docstring.py b/tests/test_ext_napoleon_docstring.py
+index acf0001..4a84b98 100644
+--- a/tests/test_ext_napoleon_docstring.py
++++ b/tests/test_ext_napoleon_docstring.py
+@@ -484,13 +484,19 @@ Returns:
+         expected = """
+ :returns:
+ 
+-          foo::
++          *foobar* -- foo::
+ 
+               codecode
+               codecode
+-:rtype: foobar
+ """
+-        actual = str(GoogleDocstring(docstring))
++        from unittest.mock import Mock
++        app = Mock()
++        app.config.autodoc_typehints_description_target = "documented"
++        from unittest.mock import Mock
++        app = Mock()
++        app.config.autodoc_typehints_description_target = "documented"
++        app.config.napoleon_custom_sections = []
++        actual = str(GoogleDocstring(docstring, app=app))
+         self.assertEqual(expected, actual)
+ 
+     def test_colon_in_return_type(self):

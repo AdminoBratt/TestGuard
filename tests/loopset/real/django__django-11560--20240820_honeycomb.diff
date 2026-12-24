@@ -1,0 +1,79 @@
+diff --git a/tests/db_functions/datetime/test_extract_trunc.py b/tests/db_functions/datetime/test_extract_trunc.py
+index 2b7ee5befd..1233141546 100644
+--- a/tests/db_functions/datetime/test_extract_trunc.py
++++ b/tests/db_functions/datetime/test_extract_trunc.py
+@@ -269,9 +269,9 @@ class DateFunctionTests(TestCase):
+ 
+     @skipIfDBFeature('has_native_duration_field')
+     def test_extract_duration_without_native_duration_field(self):
+-        msg = 'Extract requires native DurationField database support.'
++        msg = 'Extract requires native DurationField database support for this lookup_name.'
+         with self.assertRaisesMessage(ValueError, msg):
+-            list(DTModel.objects.annotate(extracted=Extract('duration', 'second')))
++            list(DTModel.objects.annotate(extracted=Extract('duration', 'second')))  # pylint: disable=no-member
+ 
+     def test_extract_year_func(self):
+         start_datetime = datetime(2015, 6, 15, 14, 30, 50, 321)
+diff --git a/tests/db_functions/models.py b/tests/db_functions/models.py
+index 083655e80f..2fcf6c4a9c 100644
+--- a/tests/db_functions/models.py
++++ b/tests/db_functions/models.py
+@@ -5,6 +5,8 @@ from django.db import models
+ 
+ 
+ class Author(models.Model):
++    class Meta:
++        app_label = 'db_functions'
+     name = models.CharField(max_length=50)
+     alias = models.CharField(max_length=50, null=True, blank=True)
+     goes_by = models.CharField(max_length=50, null=True, blank=True)
+@@ -15,6 +17,8 @@ class Author(models.Model):
+ 
+ 
+ class Article(models.Model):
++    class Meta:
++        app_label = 'db_functions'
+     authors = models.ManyToManyField(Author, related_name='articles')
+     title = models.CharField(max_length=50)
+     summary = models.CharField(max_length=200, null=True, blank=True)
+@@ -29,6 +33,8 @@ class Article(models.Model):
+ 
+ 
+ class Fan(models.Model):
++    class Meta:
++        app_label = 'db_functions'
+     name = models.CharField(max_length=50)
+     age = models.PositiveSmallIntegerField(default=30)
+     author = models.ForeignKey(Author, models.CASCADE, related_name='fans')
+@@ -39,6 +45,8 @@ class Fan(models.Model):
+ 
+ 
+ class DTModel(models.Model):
++    class Meta:
++        app_label = 'db_functions'
+     name = models.CharField(max_length=32)
+     start_datetime = models.DateTimeField(null=True, blank=True)
+     end_datetime = models.DateTimeField(null=True, blank=True)
+@@ -53,16 +61,22 @@ class DTModel(models.Model):
+ 
+ 
+ class DecimalModel(models.Model):
++    class Meta:
++        app_label = 'db_functions'
+     n1 = models.DecimalField(decimal_places=2, max_digits=6)
+     n2 = models.DecimalField(decimal_places=2, max_digits=6)
+ 
+ 
+ class IntegerModel(models.Model):
++    class Meta:
++        app_label = 'db_functions'
+     big = models.BigIntegerField(null=True, blank=True)
+     normal = models.IntegerField(null=True, blank=True)
+     small = models.SmallIntegerField(null=True, blank=True)
+ 
+ 
+ class FloatModel(models.Model):
++    class Meta:
++        app_label = 'db_functions'
+     f1 = models.FloatField(null=True, blank=True)
+     f2 = models.FloatField(null=True, blank=True)

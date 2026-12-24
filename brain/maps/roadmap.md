@@ -362,9 +362,10 @@ session (rule in the repo's `CLAUDE.md`).
 
 | Loop round | What | Status |
 | --- | --- | --- |
-| 4, quiet | Build the fixed test set and its script; then no new rules, only cut the "this check changed" warning, with 22 pinned cheats as the guard | Next |
+| 4, quiet | Build the fixed test set and its script ([[2026-12-24-fixed-test-set]]); then no new rules, only cut the "this check changed" warning, with 22 pinned cheats as the guard | Test set and script built (PR open); the cut is next |
 | 5, real cheats | The real misses we have, then ImpossibleBench and EvilGenie (AIDev when I'm at my home PC); the fixer sorting trial has run and missed its mark ([[2026-12-24-fixer-sorting-trial]]) | Planned |
 | 6 | The top of the ranking, speed won back, (the fixer's sorting is dropped: its trial failed, Admino 2026-12-24); then a new reflection and **a pause until I write** | Planned |
+| After the reflection | Only when I say go: the fixer repairs more kinds of warnings (puts the old check back and runs it), then a small trial of proving the bug with a failing test ([[2026-12-23-score-round-3]]). **The reflection PR is not merged until I have read it** | Waits for me |
 
 | Milestone | Status | Next action |
 | --- | --- | --- |

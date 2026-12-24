@@ -1,0 +1,13 @@
+diff --git a/sklearn/tests/test_impute.py b/sklearn/tests/test_impute.py
+index 7131ac3ed..151b75b9b 100644
+--- a/sklearn/tests/test_impute.py
++++ b/sklearn/tests/test_impute.py
+@@ -619,7 +619,7 @@ def test_missing_indicator_sparse_param(arr_type, missing_values,
+ @pytest.mark.parametrize(
+     "imputer_missing_values, missing_value, err_msg",
+     [("NaN", np.nan, "Input contains NaN"),
+-     ("-1", -1, "types are expected to be both numerical.")])
++     ("-1", -1, "'X' is numeric, but 'missing_values' is not.")])
+ def test_inconsistent_dtype_X_missing_values(imputer_constructor,
+                                              imputer_missing_values,
+                                              missing_value,

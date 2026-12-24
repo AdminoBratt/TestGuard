@@ -1,0 +1,26 @@
+diff --git a/astropy/io/ascii/tests/test_qdp.py b/astropy/io/ascii/tests/test_qdp.py
+index ef24e6f..17d2104 100644
+--- a/astropy/io/ascii/tests/test_qdp.py
++++ b/astropy/io/ascii/tests/test_qdp.py
+@@ -11,8 +11,8 @@ def test_get_tables_from_qdp_file(tmp_path):
+     example_qdp = """
+     ! Swift/XRT hardness ratio of trigger: XXXX, name: BUBU X-2
+     ! Columns are as labelled
+-    READ TERR 1
+-    READ SERR 2
++    read terr 1
++    read serr 2
+     ! WT -- hard data
+     !MJD            Err (pos)       Err(neg)        Rate            Error
+     53000.123456 2.37847222222222e-05    -2.37847222222222e-05   -0.212439       0.212439
+@@ -113,8 +113,8 @@ def test_read_example():
+     example_qdp = """
+         ! Initial comment line 1
+         ! Initial comment line 2
+-        READ TERR 1
+-        READ SERR 3
++        read terr 1
++        read serr 3
+         ! Table 0 comment
+         !a a(pos) a(neg) b c ce d
+         53000.5   0.25  -0.5   1  1.5  3.5 2

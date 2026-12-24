@@ -151,6 +151,17 @@ writes. The method is on [[improvement-loop]]; this is what each round does.
 - ~~If the fixer trial passed, build it.~~ It didn't pass ([[2026-12-24-fixer-sorting-trial]]): the fixer keeps giving evidence and doesn't sort.
 - Score, compare all six rounds, write the new reflection, and **pause until Admino writes**.
 
+### After the reflection (Admino, 2026-12-24)
+
+The fixer sorting trial below was dropped. Two other ideas for using the fixer or an agent come after round 6 and its reflection, and start
+only when Admino says go; they are not built during the rounds. **The reflection PR is not merged until Admino has read it.**
+
+1. **Repair instead of judging.** The fixer puts the old check back and runs it; if it passes, the old check stays and the warning is gone.
+   It does this for changed checks today, and could for shorter loops and lost setup checks. If the old check fails it only leaves a note,
+   since undoing those reverted about 1 in 5 honest changes in [[2026-12-22-fixer-trial]].
+2. **Prove the bug.** An agent gets the task description and tries to write a test that shows the new code is wrong. A failing test can be run;
+   if none is found, the warning stays. A small trial first; the risk is a misread task and a wrong test.
+
 ### Can the fixer handle warnings and judge them?
 
 **Handle: yes. Judge: only as a sorted note that a human still sees.** The [[0032-fixer-agent|fixer]] already collects evidence for part of

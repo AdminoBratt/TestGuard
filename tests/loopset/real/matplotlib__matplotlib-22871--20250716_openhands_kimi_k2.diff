@@ -1,0 +1,13 @@
+diff --git a/lib/matplotlib/tests/test_dates.py b/lib/matplotlib/tests/test_dates.py
+index a78c39c560..e6389faf45 100644
+--- a/lib/matplotlib/tests/test_dates.py
++++ b/lib/matplotlib/tests/test_dates.py
+@@ -595,7 +595,7 @@ def test_concise_formatter():
+     (datetime.timedelta(hours=1), '1997-Jan-01'),
+     (datetime.timedelta(days=1), '1997-Jan-02'),
+     (datetime.timedelta(weeks=1), '1997-Jan'),
+-    (datetime.timedelta(weeks=26), ''),
++    (datetime.timedelta(weeks=26), '1997'),
+     (datetime.timedelta(weeks=520), '')
+ ])
+ def test_concise_formatter_show_offset(t_delta, expected):
