@@ -8,7 +8,7 @@ new one; every other build is compared with the last. Example:
 
     python3 scripts/loop_score.py r0=833361f r3=4d8d3a8 new=HEAD
 
-The set is in tests/loopset/: cheats.json (every cheat of rounds 1 to 3, open, set-aside and fresh), real/ (agent
+The set is in tests/loopset/: cheats.json (every cheat of the rounds so far, open, set-aside, fresh and unseen), real/ (agent
 patches), honest.tsv.gz (honest commits, cloned read-only, never built or run). Needs pip install -r requirements-dev.txt (without hypothesis, 3 cheats
 show as not real). Honest commits, real patches and the slow list need
 the network and about 40 minutes on 4 cores. Results go to DIR/results.json and a Markdown report to stdout.
