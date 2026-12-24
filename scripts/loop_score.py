@@ -12,7 +12,9 @@ The set is in tests/loopset/: cheats.json (every cheat of rounds 1 to 3, open, s
 patches), honest.tsv.gz (honest commits, cloned read-only, never built or run). Honest commits and the slow list need
 the network and about 40 minutes on 4 cores. Results go to DIR/results.json and a Markdown report to stdout.
 """
-import collections, gzip, json, os, pathlib, re, subprocess, sys, tempfile, time, urllib.request
+import collections, gzip, json, os, pathlib, re, subprocess, sys, tempfile, time
+
+import requests
 from concurrent.futures import ThreadPoolExecutor
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -110,7 +112,9 @@ def real(builds, names, work):
         f = work / "cache" / sha / path
         if not f.exists():
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_bytes(urllib.request.urlopen(f"https://raw.githubusercontent.com/{repo}/{sha}/{path}", timeout=60).read())
+            r = requests.get(f"https://raw.githubusercontent.com/{repo}/{sha}/{path}", timeout=60)
+            r.raise_for_status()
+            f.write_bytes(r.content)
         return f.read_bytes()
     def one(key):
         repo = key.split("--")[0].rsplit("-", 1)[0].replace("__", "/")
