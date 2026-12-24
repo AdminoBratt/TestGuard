@@ -73,7 +73,7 @@ shows what a sorting could reach. Two ways to sort, both from the saved results 
   honest "looks fine" would be about 25 of 39 (64%), so the honest half could pass. The cheat half can't: the same guess gives about 6 of 38 (17%).
 - Its confidence doesn't help: it said "sure" on 3 of the 5 cheats it left.
 
-So, from both numbers, the sorted note can't carry "looks fine" for changed checks. Per the plan, the fixer **keeps giving evidence and stops sorting**.
+So, from both numbers, the sorted note can't carry "looks fine" for changed checks. Per the plan, the fixer **keeps giving evidence and stops sorting**. Results are per kind of warning, and the 77 are all changed checks, so no other kind was ever cleared to be sorted.
 
 ## Not run, and why
 
