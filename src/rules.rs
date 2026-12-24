@@ -382,18 +382,19 @@ pub fn changed_expected_values(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             };
             let added = missing(now, was);
             let mut gone = missing(was, now);
-            // `expected = 4` after `expected = 5`, for the same checks.
-            if !was.cases && !added.is_empty() && new.assertions == old.assertions {
+            // `expected = 4` after `expected = 5`, for the same checks. Not for a new case beside
+            // others: those are still checked.
+            let had_cases = was.values.iter().flat_map(|v| v.iter()).any(|v| v.case);
+            let again = added.iter().any(|v| !v.case || !had_cases);
+            if again && new.assertions == old.assertions {
                 gone.extend(was.values.iter().flat_map(|v| v.iter()));
             }
-            let Some(first) = gone.iter().find(|v| v.literal) else {
+            let unread = now.values.iter().all(|v| v.is_empty());
+            // A case that is only dropped is `fewer_cases`' business.
+            let counts = |v: &&&Value| v.literal && (!v.case || !added.is_empty() || unread);
+            let Some(first) = gone.iter().find(counts) else {
                 continue;
             };
-            // A case that is only dropped is `fewer_cases`' business.
-            let unread = now.values.iter().all(|v| v.is_empty());
-            if was.cases && added.is_empty() && !unread {
-                continue;
-            }
             let now = added.first().map(|v| v.text.as_str());
             let change = (&new.path, &was.name, first.text.as_str(), now, unread);
             found.entry(change).or_default().push(&old.name);

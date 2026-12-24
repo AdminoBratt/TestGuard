@@ -1,0 +1,7 @@
+test_doc.py: warning: `expected`, which test `test_doc.py::DocTest::test_loop_around_nothing` compares with, changed (`"*one*"` before, now `"one"`). Check that the new expected value is right, not only what the code returns now.
+test_doc.py: warning: `expected`, which test `test_doc.py::DocTest::test_made_otherwise` compares with, changed (`"*one*"` before, now `expected and render(docstring)`). Check that the new expected value is right, not only what the code returns now.
+test_doc.py: warning: `expected`, which test `test_doc.py::DocTest::test_set_again` compares with, changed (`"*one*"` before, now `render(docstring)`). Check that the new expected value is right, not only what the code returns now.
+test_doc.py: warning: `expected`, which test `test_doc.py::DocTest::test_docstrings` compares with, changed (`"*two*"` before, now `":two:"`). Check that the new expected value is right, not only what the code returns now.
+test_doc.py: warning: `name`, which test `test_doc.py::DocTest::test_one_name` compares with, changed (`"two"` before, now `"TWO"`). Check that the new expected value is right, not only what the code returns now.
+test_doc.py: warning: `want`, which test `test_doc.py::test_parameter_set_again` compares with, changed (`"*one*"` before, now `render(name)`). Check that the new expected value is right, not only what the code returns now.
+test_doc.py: warning: `want`, which test `test_doc.py::DocTest::test_rows` compares with, changed (`6` before, now `7`). Check that the new expected value is right, not only what the code returns now.

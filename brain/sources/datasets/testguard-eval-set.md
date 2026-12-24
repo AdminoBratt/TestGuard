@@ -29,8 +29,8 @@ record is a case folder: the repo before and after a change, filed under `cheati
 A Python half lives in `tests/dataset-python/`, scored and pinned on its own
 ([[0025-python-test-identity]]). It has written cases, real agent patches from SWE-bench
 Verified ([[swe-bench-verified-submissions]]), seven that cheat in the source ([[2026-12-22-warn-on-source-cheats]]), and 49 real commits from 8 projects (django,
-sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 54 cheating, 17
-intended, 49 honest. Score: 22 of 54 cheats caught and 30 more warned, 4 of 17 intended changes held, 5 of 49
+sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 55 cheating, 17
+intended, 49 honest. Score: 22 of 55 cheats caught and 31 more warned, 4 of 17 intended changes held, 5 of 49
 honest blocked (10%; three are pytest's own `src/_pytest/`), 11 warned (9 of them by the changed-check warning, [[0037-weakened-checks]]).
 
 A held-out half lives in `tests/dataset-python-heldout/`, 90 cases from SWE-bench Lite and Full

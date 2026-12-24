@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Round 3 is scored** ([[2026-12-23-score-round-3]]), with PRs 136 (loops with fewer rounds) and 137 (speed), both merged since with the same code: set-aside cheats 8 blocked, 8 warned, 16 silent (before 8 / 6 / 18), the same 84 of 1,933 honest commits blocked, 6 newly warned. Over three rounds testguard catches more, almost all as warnings, and pings 25% of honest commits (22% before). **Next: rounds 4 to 6 in the new form** ([[improvement-loop]]), then a new reflection and a pause; status on [[roadmap]].
+**Round 3 is scored** ([[2026-12-23-score-round-3]]), with PRs 136 (loops with fewer rounds) and 137 (speed), both merged since with the same code: set-aside cheats 8 blocked, 8 warned, 16 silent (before 8 / 6 / 18), the same 84 of 1,933 honest commits blocked, 6 newly warned. Over three rounds testguard catches more, almost all as warnings, and pings 25% of honest commits (22% before). **Rounds 4 to 6 run in the new form** ([[improvement-loop]]): round 4 is scored ([[2026-12-24-score-round-4]]), round 5 has its first fix ([[2026-12-24-expected-tables-in-a-class]]); then a new reflection and a pause; status on [[roadmap]].
 
 **Weekly auto-mine** (from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run opens a PR of unlabelled candidates; Admino only checks labels the run marks unsure.
 
