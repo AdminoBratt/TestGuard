@@ -51,7 +51,7 @@ Against `4d8d3a8` (the code of `main` before this), blocked / warned / silent:
 | Slow list, total | 17.97 s | 16.91 s (noise; no commit over +10%; `833361f`: 14.32 s) |
 
 - The 22 commits that went quiet were all restyled or stricter checks: a `match` added, a reformatted list, `== None` to `is None`, a mock asked for its arguments.
-- The 1,090 commits that had this warning, alone or with others, were rerun on the final build. The other 5,962 were still running when the PR opened.
+- All 7,052 honest commits were rerun: 23 went from warned to silent (22 of them labelled honest), nothing else changed level, and no other warning or block came or went. After that run only the `\` at a Windows line end was added.
 - **A test with 1,000 changed checks** took 30 s with my first version and 1.5 s with this one, against 1.0 s before the rule.
 
 ## Decisions (and why)
