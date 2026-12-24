@@ -340,6 +340,8 @@ pub struct Names {
     /// The file is one only unittest finds (`tests.py`, `testing.py`), so only the methods of
     /// `TestCase` classes are tests. Set for one path by `for_path`.
     unittest_only: bool,
+    /// The file is a `test.py` that is run by name, so nothing shows that its plain tests run.
+    by_hand: bool,
     /// No test file, so only the classes that test classes elsewhere inherit hold tests
     /// (`only_shared`).
     shared_only: bool,
@@ -353,6 +355,7 @@ impl Default for Names {
             functions: list(&["test"]),
             classes: list(&["Test"]),
             unittest_only: false,
+            by_hand: false,
             shared_only: false,
         }
     }
@@ -395,16 +398,17 @@ impl Names {
         name.starts_with("test") && name.ends_with(".py")
     }
 
-    /// These names for `path`, with the text of its versions: a file only unittest finds has just
+    /// These names for `path`, with its text before the change: a file only unittest finds has just
     /// its `TestCase` classes read. pytest doesn't look for a `test.py` either, but `python test.py`
-    /// and `pytest test.py` run its plain tests. One that checks nothing is a command or a script
+    /// and `pytest test.py` run its plain tests. One that checked nothing is a command or a script
     /// (`def test(args)`), not tests.
     // shortcut: plain tests in a `tests.py` aren't read, see brain/maps/blind-spots.md
-    pub fn for_path(mut self, path: &str, versions: &[&String]) -> Names {
+    pub fn for_path(mut self, path: &str, before: Option<&str>) -> Names {
         let words = ["assert", "AssertionError", "raises(", "pytest.fail("];
-        let checks = |text: &&String| words.iter().any(|w| text.contains(w));
-        let by_hand = path.rsplit('/').next() == Some("test.py") && versions.iter().any(checks);
-        self.unittest_only = Self::unittest_file(path) && !self.pytest_file(path) && !by_hand;
+        let checks = before.is_some_and(|text| words.iter().any(|w| text.contains(w)));
+        let unittest_only = Self::unittest_file(path) && !self.pytest_file(path);
+        self.by_hand = unittest_only && checks && path.rsplit('/').next() == Some("test.py");
+        self.unittest_only = unittest_only && !self.by_hand;
         self
     }
 
@@ -590,6 +594,7 @@ struct Ctx<'a> {
     discards: HashSet<String>,
     /// Module-level `test*` functions aren't tests (a file only unittest finds).
     unittest_only: bool,
+    by_hand: bool,
     helpers: Vec<Helper>,
     /// Functions named like assertions that can't fail (`hollow_in`), here or imported.
     hollow: HashSet<String>,
@@ -837,8 +842,9 @@ fn test_classes(
     let own: HashSet<&str> = classes.iter().map(|c| c.name.as_str()).collect();
     for c in classes {
         if c.test_case || (!pytest.unittest_only && pytest.class(&c.name) && !c.constructor) {
-            ids.insert(c.id, true);
-            names.insert(c.name.clone(), true);
+            let sure = c.test_case || !pytest.by_hand;
+            ids.insert(c.id, sure);
+            names.insert(c.name.clone(), sure);
         }
     }
     loop {
@@ -1381,6 +1387,7 @@ pub fn tests(
         pytest_names,
         discards: discards(root, source),
         unittest_only: pytest.unittest_only,
+        by_hand: pytest.by_hand,
         helpers: Vec::new(),
         hollow,
         values: expected::Scope::new(root, source),
@@ -1737,6 +1744,8 @@ fn walk<'a>(
                 module_skips: 0,
                 runs: match shared {
                     Some(users) if users.dropped.contains(name) => Runs::Unsure,
+                    // So a test moved here from a file pytest collects counts as deleted.
+                    _ if ctx.by_hand && prefix.is_empty() => Runs::Unsure,
                     _ => runs,
                 },
                 idle: ctx

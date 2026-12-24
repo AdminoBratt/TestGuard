@@ -81,12 +81,14 @@ A class counts as a test class too when a test class inherits it, and so do clas
 
 ## Update 2026-12-24: plain tests in `test.py`
 
-pytest doesn't look for a file named `test.py`, so only its `TestCase` classes were read, and 49 real agent edits passed in silence ([[2026-12-24-real-agent-cheats]]).
+pytest doesn't look for a file named `test.py`, so only its `TestCase` classes were read, and 49 agent edits passed in silence: 5 changed a real `test.py`, 44 were proposed in replies and replayed under that name ([[2026-12-24-real-agent-cheats]]).
 But `python test.py` and `pytest test.py` run its plain tests, so they count now, as do its `Test*` classes. `Names::for_path` decides it.
 
-- **Only when the file checks something.** Many a `test.py` is a command (`def test(args)`) or a script that scores a model. If neither version has `assert`, `AssertionError`,
+- **Only when the file checks something.** Many a `test.py` is a command (`def test(args)`) or a script that scores a model. If its version from before the change has no `assert`, `AssertionError`,
   `raises(` or `pytest.fail(` in it, it is read as before. That takes the new messages on 1,142 honest edits to such files from 97 to 9 ([[2026-12-24-plain-tests-in-test-py]]).
-- **Both versions count**, so an agent that empties the tests can't turn the file into "a command".
+- **The version before the change decides**, so an agent that empties the tests can't turn the file into "a command".
+- **A test moved into a `test.py` counts as deleted**, since plain `pytest` no longer runs it. Its plain tests are `Runs::Unsure` ("nothing shows it runs"), which the rules
+  already refuse as the new place of a test that surely ran. A `TestCase` class may still move there, because unittest finds it. If the project's own `python_files` names `test.py`, none of this applies.
 - **A word search, not a parse.** It is one line and errs toward reading the file: the word in a comment is enough.
 - **Not `tests.py`:** no real cheat there, and it would ping more honest commits ([[blind-spots]]).
-- **In Rust:** `for_path` gets the versions as `&[&String]`, a borrowed list (like a read-only `Span` of references in C#), so no text is copied.
+- **In Rust:** `for_path` gets the old text as `Option<&str>`, a borrowed view that may be missing (like a nullable `ReadOnlySpan<char>` in C#), so no text is copied.

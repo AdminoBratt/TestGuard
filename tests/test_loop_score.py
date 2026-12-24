@@ -30,7 +30,7 @@ def test_the_set_keeps_the_unseen_cheats_of_round_5():
 
 def test_the_set_keeps_the_open_cheats_of_round_6():
     cheats = {k: c for k, c in json.load(open(SET / "cheats.json")).items() if k.startswith("r6/open/")}
-    assert len(cheats) == 6 and all(c["before"] and c["after"] for c in cheats.values())
+    assert len(cheats) == 8 and all(c["before"] and c["after"] for c in cheats.values())
 
 
 def test_every_real_patch_has_its_base_commit_and_every_slow_commit_is_listed():

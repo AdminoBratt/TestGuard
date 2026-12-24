@@ -4115,6 +4115,33 @@
 },
 "group": "plain-tests-in-test-py"
 },
+"r6/open/test-py-moved-into": {
+"after": {
+"test.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n\nfrom pay import total\n\ndef test_total():\n    assert total() == 5\n",
+"test_total.py": null
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n",
+"test_refund.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n",
+"test_total.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-renamed": {
+"after": {
+"test.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n",
+"test_total.py": null
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test_refund.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n",
+"test_total.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n"
+},
+"group": "plain-tests-in-test-py"
+},
 "r6/open/test-py-skip-mark": {
 "after": {
 "test.py": "import pytest\nfrom pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\n@pytest.mark.skip\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
