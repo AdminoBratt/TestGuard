@@ -790,6 +790,8 @@ pub fn changed_files(
                 (false, _) => others = true,
             }
         }
+        // Only those that lead to a change: often none do, and then there is nothing to search for.
+        importers_by_name = reaching(root, importers_by_name, &changed, &matters);
         // Reading more files than this costs more than the importers it can leave out.
         let most = importers_by_name.len() / 4;
         if !others && let Some(names) = different_names(root, &tracked, &code, most) {
@@ -797,7 +799,7 @@ pub fn changed_files(
             importers_by_name = naming(root, &importers, &names).into_iter().collect();
         }
     }
-    python_tests.extend(reaching(root, importers_by_name, &changed, &matters));
+    python_tests.extend(importers_by_name);
     // The tests that can reach a skip that a changed module gives now, through any number of
     // modules that only pass its name on (`from app.a import need`). Each round is one further.
     let mut follow_skips: BTreeSet<String> = changed
