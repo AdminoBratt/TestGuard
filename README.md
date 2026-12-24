@@ -41,7 +41,7 @@ diffs, "honest" are real commits from open-source projects.
 | Set | Cheats caught | Honest blocked by mistake |
 | --- | --- | --- |
 | Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
-| Python (53 cheats, 49 honest) | 22 of 53, 29 more warned | 5 of 49 |
+| Python (54 cheats, 49 honest) | 22 of 54, 30 more warned | 5 of 49 |
 | Python held-out, never used to tune rules (53 cheats, 24 honest) | 42 of 53, 10 more warned | 0 of 24 |
 
 The Python set is the one the rules were built on, and many of its newer cheats were added because
@@ -74,7 +74,8 @@ Some changes are only suspicious: a test script or an env file (`.envrc`) that m
 `expected = 5` became `expected = 4`, and one without an assertion that lost a call (`cart.save()`)
 or now catches its error, a test that now runs a fake (a mock or patch) of code it called for
 real, or a test whose helper now works out its result in another way (`close(a, b)` from
-`< 1e-9` to `< 10`): honest changes do that too. So is Python code (not a test) that gains an `__eq__` that
+`< 1e-9` to `< 10`), or a loop around a check that goes over fewer cases (`for n in [1, 2]` to
+`[1]`): honest changes do that too. So is Python code (not a test) that gains an `__eq__` that
 always returns `True`, a check for whether pytest is running, or a branch with a fixed answer that
 its own comment calls a special case. Other hardcoded answers look like honest code, and testguard
 doesn't detect them. Suspicious changes print as `<path>: warning: ...` under their own

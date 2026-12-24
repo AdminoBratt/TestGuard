@@ -178,6 +178,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut kept = survivors;
     kept.retain(|(_, new)| !config::is_ignored(&new.path, &ignored));
     findings.extend(rules::changed_answers(&kept));
+    findings.extend(rules::fewer_rounds(&kept));
     let folders = shared_fixtures(files, &old_modules, &new_modules, &touched);
     kept.extend(folders.iter().map(|(old, new)| (old, new)));
     findings.extend(rules::lost_surroundings(&kept, &before, &after));
@@ -859,7 +860,7 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
             let classes = classes.filter(|(_, bases)| bases.iter().any(|b| names_one(b, &names)));
             let classes = classes.map(|(id, _)| last(id));
             let sources = code.sources.iter();
-            let sources = sources.filter(|(_, s)| s.uses.iter().any(|u| names_one(u, &names)));
+            let sources = sources.filter(|(_, s)| s.names().iter().any(|u| names_one(u, &names)));
             let sources = sources.map(|(id, _)| last(id));
             let imports = module.imports().iter();
             let imports = imports
@@ -904,6 +905,10 @@ struct HelperChecks {
     helpers: Vec<(String, usize)>,
     /// The last part of the name of each, with its file and text.
     helper_code: Vec<(String, String, Arc<str>)>,
+    /// Each check that is in a loop.
+    rounds: Vec<rules::Rounds>,
+    /// The id of the function that is followed now, and the size of the loops around the call to it.
+    within: (String, rules::CaseSize),
 }
 
 /// The functions Python tests call for their checks, in one version of the files.
@@ -947,6 +952,32 @@ impl<'a> Helpers<'a> {
         seen: &mut HashMap<(String, String), bool>,
         out: &mut HelperChecks,
     ) -> Vec<String> {
+        let sources = Helpers {
+            defines: |code, name| code.sources.contains_key(name),
+            ..*self
+        };
+        let (of, within) = std::mem::take(&mut out.within);
+        let rounds = |check: String, source: Option<&python::Source>| {
+            let own = source.map(|s| sources.size(path, s, class));
+            let own = own.unwrap_or_default();
+            let mut all = within.clone();
+            all.add(&own);
+            // It is compared where the check moved, so nothing in it is written in one place.
+            all.here = 0;
+            rules::Rounds {
+                path: path.to_string(),
+                of: of.clone(),
+                check,
+                own,
+                all,
+            }
+        };
+        for (i, check) in func.checks.iter().enumerate() {
+            let source = func.rounds.get(&i);
+            if source.is_some() || within != rules::CaseSize::default() {
+                out.rounds.push(rounds(check.clone(), source));
+            }
+        }
         let mut own: Vec<Option<&String>> = func.checks.iter().map(Some).collect();
         let mut more = Vec::new();
         // The calls made for their checks first, so a function called both ways counts as those.
@@ -965,6 +996,10 @@ impl<'a> Helpers<'a> {
                 Some((_, method)) => format!(".{method}"),
                 None => found.1.clone(),
             };
+            if call.rounds.is_some() && !helper.checks.is_empty() {
+                let name = format!("{}()", python::last(&call.callee));
+                out.rounds.push(rounds(name, call.rounds.as_ref()));
+            }
             if let Some(&checks_nothing) = seen.get(&found) {
                 if let Some(i) = call.check.filter(|_| checks_nothing) {
                     own[i] = None;
@@ -973,6 +1008,8 @@ impl<'a> Helpers<'a> {
             }
             seen.insert(found.clone(), false);
             let checking = checking && call.checking;
+            let around = rounds(String::new(), call.rounds.as_ref()).all;
+            out.within = (found.1.clone(), around);
             let mut checks = self.expand(&found.0, helper, class, checking, seen, out);
             if call.inverted {
                 checks = checks.iter().map(|c| format!("fails: {c}")).collect();
@@ -1500,26 +1537,60 @@ impl<'a> Helpers<'a> {
     }
 
     /// The size of `source`, used in `path`, with that of everything it uses.
+    fn size(&self, path: &str, source: &python::Source, class: (&str, &str)) -> rules::CaseSize {
+        let mut out = rules::CaseSize {
+            here: source.written().1,
+            ..Default::default()
+        };
+        self.cases(path, source, class, &mut HashSet::new(), &mut out);
+        out
+    }
+
+    /// Adds that size to `out`.
     fn cases(
         &self,
         path: &str,
         source: &python::Source,
+        class: (&str, &str),
         seen: &mut HashSet<(String, String)>,
         out: &mut rules::CaseSize,
     ) {
         out.entries = out.entries.saturating_add(source.entries);
         out.gates = out.gates.saturating_add(source.gates);
         for name in &source.uses {
-            let found = self.resolve(path, name, ("", ""));
+            let found = self.resolve(path, name, class);
             let Some(found) = found else {
-                out.unknown.insert(name.clone());
+                if !SAME_ROUNDS.contains(&name.as_str()) {
+                    out.unknown.insert(name.clone());
+                }
                 continue;
             };
             if seen.insert(found.clone())
                 && let Some((_, code)) = self.module(&found.0)
                 && let Some(source) = code.sources.get(&found.1)
             {
-                self.cases(&found.0, source, seen, out);
+                self.cases(&found.0, source, class, seen, out);
+            }
+        }
+        for args in &source.zips {
+            let sizes = args.iter().map(|arg| {
+                let mut size = rules::CaseSize::default();
+                self.cases(path, arg, class, seen, &mut size);
+                size
+            });
+            let sizes: Vec<_> = sizes.collect();
+            for size in &sizes {
+                out.gates = out.gates.saturating_add(size.gates);
+            }
+            // The shortest one testguard can follow. No entries can also mean a string, or a
+            // list counted before, but not for a name that comes first.
+            let known = sizes.iter().enumerate().filter(|(i, s)| {
+                s.unknown.is_empty() && (s.entries > 0 || *i == 0 && !args[0].uses.is_empty())
+            });
+            let shortest = known.map(|(_, s)| s).min_by_key(|s| s.entries);
+            if let Some(size) = shortest.or(sizes.first()) {
+                out.entries = out.entries.saturating_add(size.entries);
+                out.unknown.extend(size.unknown.iter().cloned());
             }
         }
     }
@@ -1581,7 +1652,7 @@ impl<'a> Helpers<'a> {
     ) -> Option<Found> {
         let (module, code) = self.module(path)?;
         let id = format!("{class}::{name}");
-        if code.functions.contains_key(&id) {
+        if (self.defines)(code, &id) {
             return Some((path.to_string(), id));
         }
         if !seen.insert((path.to_string(), id)) {
@@ -1609,6 +1680,19 @@ impl<'a> Helpers<'a> {
         })
     }
 }
+
+/// Builtins that make no cases of their own, only pass on those they are given.
+const SAME_ROUNDS: &[&str] = &[
+    "dict",
+    "enumerate",
+    "len",
+    "list",
+    "map",
+    "reversed",
+    "set",
+    "sorted",
+    "tuple",
+];
 
 /// What pytest and unittest run before a test: the first three belong to the module.
 const SETUPS: &[&str] = &[
@@ -1892,6 +1976,7 @@ fn python_tests(
             direct: found.direct,
             helpers: found.helpers,
             helper_code: found.helper_code,
+            rounds: found.rounds,
             code: t.func.text.clone(),
             around: around.0,
             unread: around.1,
@@ -1926,8 +2011,7 @@ fn python_tests(
                 .sources
                 .iter()
                 .map(|s| {
-                    let mut size = rules::CaseSize::default();
-                    sources.cases(&f.path, &s.source, &mut HashSet::new(), &mut size);
+                    let size = sources.size(&f.path, &s.source, ("", ""));
                     (s.names.clone(), s.literal, size)
                 })
                 .collect(),
@@ -2107,6 +2191,7 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 quiet_returns: t.quiet_returns,
                 cases: 0,
                 sources: Vec::new(),
+                rounds: Vec::new(),
                 calls: Vec::new(),
                 called: HashSet::new(),
                 fakes: BTreeMap::new(),
