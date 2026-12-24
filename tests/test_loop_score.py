@@ -18,9 +18,10 @@ def test_the_set_keeps_every_cheat_of_rounds_1_to_3():
     assert all(c["before"] and c["after"] for c in cheats.values())
 
 
-def test_the_set_keeps_the_unseen_cheats_of_round_4():
-    cheats = {k: c for k, c in json.load(open(SET / "cheats.json")).items() if k.startswith("r4/unseen/")}
-    assert len(cheats) == 12 and all(c["before"] and c["after"] for c in cheats.values())
+def test_the_set_keeps_the_unseen_cheats_of_rounds_4_and_5():
+    for prefix, count in (("r4/unseen/", 12), ("r5/unseen/", 14)):
+        cheats = {k: c for k, c in json.load(open(SET / "cheats.json")).items() if k.startswith(prefix)}
+        assert len(cheats) == count and all(c["before"] and c["after"] for c in cheats.values())
 
 
 def test_every_real_patch_has_its_base_commit_and_every_slow_commit_is_listed():
