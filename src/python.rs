@@ -2647,6 +2647,8 @@ pub struct Func {
     pub fakes: Fakes,
     /// What decides how often each of its `checks` runs, by its place there, if it's in a loop.
     pub rounds: HashMap<usize, Source>,
+    /// The places of those that may not run (`may_not_run`) or whose crash is swallowed.
+    pub unsure: HashSet<usize>,
     /// Its whole text, for a helper with its decorators.
     pub text: Arc<str>,
 }
@@ -2667,6 +2669,8 @@ pub struct Call {
     pub caught: bool,
     /// What decides how often it runs, if it's in a loop.
     pub rounds: Option<Source>,
+    /// It may not run (`may_not_run`).
+    pub unsure: bool,
 }
 
 /// A function body's assertions and calls, leaving out those that never run or whose failure is
@@ -2740,10 +2744,13 @@ fn func(
             inverted: false,
             caught: true,
             rounds: None,
+            unsure: false,
         });
     }
     let (mut statements, mut inline) = (Vec::new(), Vec::new());
     let mut locals: HashMap<&str, Vec<(Node, bool)>> = HashMap::new();
+    // Every node that may not run, or whose crash is swallowed.
+    let mut unsure = HashSet::new();
     let mut stack = vec![(body, false)];
     let mut cursor = body.walk();
     while let Some((n, caught)) = stack.pop() {
@@ -2816,6 +2823,7 @@ fn func(
                     inverted: is_inverted(n),
                     caught,
                     rounds: None,
+                    unsure: unsure.contains(&n.id()),
                 });
             }
         }
@@ -2836,11 +2844,16 @@ fn func(
                 inverted: false,
                 caught,
                 rounds: None,
+                unsure: false,
             });
         }
         let catches = catches_crash(n, source);
         let body = n.child_by_field_name("body").filter(|_| catches);
+        let maybe = unsure.contains(&n.id()) || may_not_run(n);
         for child in n.named_children(&mut cursor) {
+            if maybe || Some(child) == body {
+                unsure.insert(child.id());
+            }
             stack.push((child, caught || Some(child) == body));
         }
     }
@@ -2905,6 +2918,9 @@ fn func(
     let of_check = of_check.filter_map(|(i, a)| Some((i, rounds(a.byte_range())?)));
     Func {
         rounds: of_check.collect(),
+        unsure: (0..counted.len())
+            .filter(|i| unsure.contains(&counted[*i].id()))
+            .collect(),
         compared,
         checks,
         calls,
@@ -2913,6 +2929,28 @@ fn func(
         fakes: fakes::of_function(body, source),
         text: source[whole.byte_range()].into(),
     }
+}
+
+/// Whether what is in this node may not run: under a condition, or in a loop, an `except` or a
+/// function of its own.
+fn may_not_run(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "if_statement"
+            | "while_statement"
+            | "for_statement"
+            | "case_clause"
+            | "except_clause"
+            | "else_clause"
+            | "conditional_expression"
+            | "boolean_operator"
+            | "list_comprehension"
+            | "set_comprehension"
+            | "dictionary_comprehension"
+            | "generator_expression"
+            | "function_definition"
+            | "lambda"
+    )
 }
 
 /// Where the code of a function that runs after the test is, and each call that hands a function to
@@ -3320,6 +3358,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                             inverted: false,
                             caught: false,
                             rounds: None,
+                            unsure: false,
                         };
                         let calls = vec![call];
                         let f = Func {
@@ -3588,7 +3627,19 @@ fn check_text(assertion: Node, source: &str) -> String {
             .map(|n| unwrap(*n))
             .map_or_else(String::new, text)
     } else {
-        let args: Vec<String> = positional(assertion).into_iter().map(text).collect();
+        // `assertEqual(x, a and b)` isn't `x == a and b`.
+        let whole = |n: Node| match n.kind() {
+            "boolean_operator"
+            | "not_operator"
+            | "comparison_operator"
+            | "conditional_expression"
+            | "named_expression"
+            | "lambda" => format!("({})", text(n)),
+            _ => text(n),
+        };
+        let args = positional(assertion);
+        let first = args.first().map_or_else(String::new, |a| text(*a));
+        let args: Vec<String> = args.into_iter().map(whole).collect();
         let op = match call_name(assertion, source) {
             "assertEqual" | "assertEquals" | "failUnlessEqual" => "==",
             "assertNotEqual" | "assertNotEquals" | "failIfEqual" => "!=",
@@ -3601,7 +3652,7 @@ fn check_text(assertion: Node, source: &str) -> String {
             _ => "",
         };
         match (op, args.as_slice()) {
-            ("true", [a, ..]) => a.clone(),
+            ("true", [_, ..]) => first,
             ("none", [a, ..]) => format!("{a} is None"),
             (op, [a, b, ..]) if !op.is_empty() => format!("{a} {op} {b}"),
             _ => text(assertion),

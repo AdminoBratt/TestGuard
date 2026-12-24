@@ -67,9 +67,14 @@ PR 141 merged with a hole its review found, closed in the next PR:
 - The same rerun showed a false warning in my first version: the parser gives no node at all for a `\` right before a string, so joining
   `== \⏎ "text"` into one line warned. It is now taken out by its text, outside strings only.
 - Each form is in the fixtures `python-check-stricter` and `python-check-stricter-but-less`, or in a unit test.
-- **The final code, rerun:** the 305 cheats, the pinned and held-out sets and all 7,052 honest commits keep the level PR 141 gave them (25.2% of the labelled honest ones get a message). Against PR 141 no
-  warning is lost, and three commits show a changed check it missed. The slow list and the 17 real patches were not rerun.
 - **Equal totals hid both.** The first rerun gave the same four totals as PR 141. Only comparing which test each warning names showed the five that differed.
+- **The review of PR 142 probed about 125 more pairs** and found three more ways the stricter-check rule let a looser check pass, all closed:
+  - `assertEqual(f(), 5)` to `assertEqual(f(), 5 and 6)`: `check_text` wrote it as `f() == 5 and 6`, which reads as two demands. Such an argument now gets brackets.
+  - `assert f()` to `assert f() == f"{y}"` or `== [*y]`: the new value can be empty, so it doesn't guarantee `f()`.
+  - `assert f()` to `if c: assert f() == 5`: stricter, but it may not run. My own probes found the same in a comprehension and in a `try` that swallows a crash.
+    A check moved there **unchanged** stays silent, as before ([[blind-spots]]).
+- **The final code, rerun:** the 305 cheats, the pinned and held-out sets and all 7,052 honest commits keep the level PR 141 gave them, so all this cost no honest warning (still 25.2% of the labelled honest ones).
+  Against PR 141 no warning is lost, and three commits show a changed check it missed. A test with 1,000 changed checks takes as long as before.
 - Seen and not changed: spaces inside a string never counted (`"ab cd"` to `"abcd"` is silent), now on [[blind-spots]].
 
 ## Decisions (and why)

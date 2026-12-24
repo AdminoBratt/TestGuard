@@ -64,6 +64,8 @@ pub struct Test {
     pub sources: Vec<(String, bool, CaseSize)>,
     /// The checks of a Python test and its helpers that are in a loop; empty for Go.
     pub rounds: Vec<Rounds>,
+    /// Those that may not run, under a condition for example; empty for Go.
+    pub unsure: Vec<String>,
     /// What the names a Python test's own checks compare with are set to; empty for Go.
     pub expected: Vec<Expected>,
     /// Skips not behind a condition.
@@ -311,7 +313,7 @@ pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
 /// changes update expected values too (ADR 0037). A lost assertion is `dropped_assertions`'s.
 /// The same check written another way or a stricter one is no finding (`stricter`, ADR 0057),
 /// except in a loop: `fewer_rounds` finds a check by its text, so it would miss a lost loop.
-pub fn changed_checks(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+pub fn changed_checks<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
     let key = |c: &String| c.replace(char::is_whitespace, "").replace('\'', "\"");
     let mut findings = Vec::new();
     for (old, new) in survivors {
@@ -329,10 +331,20 @@ pub fn changed_checks(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             }
         }
         let looped: HashSet<String> = old.rounds.iter().map(|r| key(&r.check)).collect();
-        let (mut gone, mut rest): (Vec<_>, Vec<_>) =
+        let (mut gone, rest): (Vec<_>, Vec<_>) =
             gone.into_iter().partition(|c| looped.contains(&key(c)));
-        stricter::take_met(&mut rest, &mut added);
-        gone.append(&mut rest);
+        // A check that may not run makes up only for one that might not have run either.
+        let split = |checks: Vec<&'a String>, unsure: &[String]| -> (Vec<_>, Vec<_>) {
+            let unsure: HashSet<String> = unsure.iter().map(key).collect();
+            checks.into_iter().partition(|c| unsure.contains(&key(c)))
+        };
+        let (mut maybe, mut sure) = split(rest, &old.unsure);
+        let (mut unsure, mut added) = split(added, &new.unsure);
+        stricter::take_met(&mut sure, &mut added);
+        added.append(&mut unsure);
+        stricter::take_met(&mut maybe, &mut added);
+        gone.append(&mut sure);
+        gone.append(&mut maybe);
         if let Some(first) = gone.first() {
             let now = added
                 .first()

@@ -16,6 +16,8 @@ def test_codes():
     assert codes(1) == ["E1", "E2"]
     assert codes(2) == "all of them"
     assert codes(3) == "all of them"
+    if total([]):
+        assert codes(4) == "E1"
 
 
 def test_refund():
