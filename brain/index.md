@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-24-input-letters]]: round 5's second fix: a string in the tests that only changes between upper and lower case warns; 2 more real agent patches caught, 1 of 5,733 honest commits newly pinged; next the round is scored
 - [[2026-12-24-expected-tables-in-a-class]]: round 5 opens: why 7 real agent patches pass in silence; 3 of them now warn (an expected value in a table kept in the class), with no honest commit newly pinged; the ranked list of what is left
 - [[2026-12-24-score-round-4]]: round 4 is scored: honest commits pinged 25.6% to 25.2%, speed level, no known cheat lost; 11 of 12 unseen cheats still warn, one slips through an older hole; what round 5 starts with
 - [[2026-12-24-fewer-changed-check-warnings]]: a restyled or stricter check no longer warns; no known cheat drops a level, honest commits pinged go from 25.6% to 25.2%, and three in four of these warnings can't be told from a cheat

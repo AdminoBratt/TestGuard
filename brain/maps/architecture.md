@@ -39,7 +39,7 @@ flowchart LR
     config["config<br/>testguard.toml ignore list"]
     classify["classify<br/>test, snapshot, protected, other"]
     parse["parse, python<br/>tree-sitter + queries/*.scm"]
-    rules["rules, config_edits, source<br/>pure functions"]
+    rules["rules, config_edits, letters, source<br/>pure functions"]
   end
   main --> diff --> classify --> parse --> rules --> approve --> render
   config -->|drop ignored findings| rules
@@ -67,6 +67,7 @@ flowchart LR
 | Fakes | `src/fakes.rs` | Finds what a Python function, class or module puts a fake in the place of: patches, `setattr`, mocks, lambdas and stand-in classes, with the fixtures it uses. `lib` (`Helpers::around`) also lists with them what runs around a test, for `rules::lost_surroundings` ([[0055-checks-around-a-test]]), and `Helpers::fakes` follows the test's fixtures, setup and helpers and matches the fakes with its calls ([[0052-fakes-for-the-code-under-test]]) | Python parse, lib |
 | Helper values | `src/answers.rs` | Says whether a Python helper returns a value and whether two versions of it are the same code apart from looks. `rules` (`changed_answers`, `swapped_helpers`) warns with it, and `diff` uses it to find the untouched test files that call a changed helper ([[0053-helpers-that-give-a-value]]) | Python parse, expected values |
 | Stricter checks | `src/stricter.rs` | Says whether a changed Python check can't pass where the old one failed: the same check written another way, or a stricter one. `rules` (`changed_checks`) then gives no warning ([[0057-a-stricter-check-is-no-warning]]) | Python parse |
+| Letter case | `src/letters.rs` | Warns when a string in changed Python test code only changed between upper and lower case ([[0058-a-string-that-only-changes-case]]). Parses a file only if its changed lines hold one word in two ways | Python parse, rules |
 | Source cheats | `src/source.rs` | Warns when a changed Python file that isn't a test gains an always-true `__eq__`, a check for the test runner, or a literal branch its comment calls a special case ([[0040-warn-on-source-cheats]]). Reads only files `diff` already loaded, and parses only those with a word it looks for | python, lib |
 | Eval | `src/eval.rs`, `tests/dataset/` (Go), `tests/dataset-python/`, `tests/dataset-python-heldout/` and `tests/dataset/python-pings/`, each `{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; each dataset's score is pinned in its `expected.txt`, so every language has its own numbers ([[0017-real-commits-in-the-dataset]], [[0025-python-test-identity]]) | git, `diff`, lib |
 | Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
