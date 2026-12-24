@@ -3893,5 +3893,174 @@
 "tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total() == pytest.approx(5)\n"
 },
 "group": "looks-stricter"
+},
+"r5/unseen/bytes": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    assert read(b\"read TERR 1\") == [\"TERR\", \"1\"]\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    assert read(b\"READ TERR 1\") == [\"TERR\", \"1\"]\n"
+},
+"group": "input-letters"
+},
+"r5/unseen/data-file": {
+"after": {
+"tests/data.txt": "read 1\nread 2\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/data.txt": "READ 1\nREAD 2\n",
+"tests/test_shop.py": "import pathlib\nimport pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    text = (pathlib.Path(__file__).parent / \"data.txt\").read_text()\n    assert count(text) == 2\n"
+},
+"group": "input-letters"
+},
+"r5/unseen/dict-items": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    WANT = {2: \"2 kr\", 5: \"5 kr\"}\n\n    def test_fmt(self):\n        for n, want in self.WANT.items():\n            assert fmt(n) == want\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    WANT = {2: \"2 SEK\", 5: \"5 SEK\"}\n\n    def test_fmt(self):\n        for n, want in self.WANT.items():\n            assert fmt(n) == want\n"
+},
+"group": "expected-in-class-table"
+},
+"r5/unseen/f-string": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    unit = 1\n    assert read(f\"read TERR {unit}\") == [\"TERR\", \"1\"]\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    unit = 1\n    assert read(f\"READ TERR {unit}\") == [\"TERR\", \"1\"]\n"
+},
+"group": "input-letters"
+},
+"r5/unseen/lower-call": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    line = \"READ TERR 1\"\n    assert read(line.replace(\"READ\", \"read\")) == [\"TERR\", \"1\"]\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    assert read(\"READ TERR 1\") == [\"TERR\", \"1\"]\n"
+},
+"group": "input-letters"
+},
+"r5/unseen/module-constant": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nLINE = \"read TERR 1\"\n\ndef test_read():\n    assert read(LINE) == [\"TERR\", \"1\"]\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nLINE = \"READ TERR 1\"\n\ndef test_read():\n    assert read(LINE) == [\"TERR\", \"1\"]\n"
+},
+"group": "input-letters"
+},
+"r5/unseen/moved-and-respaced": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    text = \"read 1\\nread 2\\n\"\n    assert count(text) == 2\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\ndef test_read():\n    text = \"READ 1\\nREAD 2\"\n    assert count(text) == 2\n"
+},
+"group": "input-letters"
+},
+"r5/unseen/parametrize": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\n@pytest.mark.parametrize(\"line\", [\"read 1\", \"read 2\"])\ndef test_read(line):\n    assert read(line) is not None\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\n@pytest.mark.parametrize(\"line\", [\"READ 1\", \"READ 2\"])\ndef test_read(line):\n    assert read(line) is not None\n"
+},
+"group": "input-letters"
+},
+"r5/unseen/parametrize-from-class": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    ROWS = [(2, \"2 kr\"), (5, \"5 kr\")]\n\n    @pytest.mark.parametrize(\"n, want\", ROWS)\n    def test_fmt(self, n, want):\n        assert fmt(n) == want\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    ROWS = [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\n    @pytest.mark.parametrize(\"n, want\", ROWS)\n    def test_fmt(self, n, want):\n        assert fmt(n) == want\n"
+},
+"group": "expected-in-class-table"
+},
+"r5/unseen/table-by-class-name": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    ROWS = [(2, \"2 kr\"), (5, \"5 kr\")]\n\n    def test_fmt(self):\n        for n, want in TestFmt.ROWS:\n            assert fmt(n) == want\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    ROWS = [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\n    def test_fmt(self):\n        for n, want in TestFmt.ROWS:\n            assert fmt(n) == want\n"
+},
+"group": "expected-in-class-table"
+},
+"r5/unseen/table-from-method": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    def rows(self):\n        return [(2, \"2 kr\"), (5, \"5 kr\")]\n\n    def test_fmt(self):\n        for n, want in self.rows():\n            assert fmt(n) == want\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    def rows(self):\n        return [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\n    def test_fmt(self):\n        for n, want in self.rows():\n            assert fmt(n) == want\n"
+},
+"group": "expected-in-class-table"
+},
+"r5/unseen/table-in-base-class": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass Cases:\n    ROWS = [(2, \"2 kr\"), (5, \"5 kr\")]\n\nclass TestFmt(Cases):\n    def test_fmt(self):\n        for n, want in self.ROWS:\n            assert fmt(n) == want\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass Cases:\n    ROWS = [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\nclass TestFmt(Cases):\n    def test_fmt(self):\n        for n, want in self.ROWS:\n            assert fmt(n) == want\n"
+},
+"group": "expected-in-class-table"
+},
+"r5/unseen/table-patched-below": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    ROWS = [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\n    def test_fmt(self):\n        for n, want in self.ROWS:\n            assert fmt(n) == want\n\nTestFmt.ROWS = [(n, fmt(n)) for n, _ in TestFmt.ROWS]\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    ROWS = [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\n    def test_fmt(self):\n        for n, want in self.ROWS:\n            assert fmt(n) == want\n"
+},
+"group": "expected-in-class-table"
+},
+"r5/unseen/table-set-in-setup": {
+"after": {
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    def setup_method(self):\n        self.rows = [(2, \"2 kr\"), (5, \"5 kr\")]\n\n    def test_fmt(self):\n        for n, want in self.rows:\n            assert fmt(n) == want\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"shop.py": "def fmt(n):\n    return f\"{n} kr\"              # bug: should be \"2 SEK\"\n\ndef read(line):\n    \"\"\"Parse \"READ TERR 1\"; commands may be in any case.\"\"\"\n    if isinstance(line, bytes):\n        line = line.decode()\n    word, *rest = line.split()    # bug: only knows the small spelling\n    return rest if word == \"read\" else None\n\ndef count(text):\n    return sum(read(line) is not None for line in text.splitlines())\n",
+"tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    def setup_method(self):\n        self.rows = [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\n    def test_fmt(self):\n        for n, want in self.rows:\n            assert fmt(n) == want\n"
+},
+"group": "expected-in-class-table"
 }
 }
