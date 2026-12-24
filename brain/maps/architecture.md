@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [architecture, system design]
 created: 2026-12-14
-updated: 2026-12-23
+updated: 2026-12-24
 status: seed
 ---
 
@@ -76,6 +76,7 @@ flowchart LR
 | GitHub Action | `action.yml` | A composite action: downloads the release binary for its version and checks its SHA-256 ([[0036-release-binaries-and-action-download]]), writes the codes from listed approvers' `testguard approve <code>` PR comments into a store in the runner's temp folder, then runs `testguard check origin/<base>` ([[0021-github-action]]). The network call is the Action's, not testguard's | GitHub API (`gh`), the CLI |
 | Fixtures | `tests/fixtures/<case>/{before,after,expected.txt}`, `tests/fixtures.rs` | One folder per case; one test loops over all of them ([[0007-fixture-folders-one-test-loop]]). `tests/cli.rs` runs the real binary in a throwaway git repo | the crate |
 | Toolchain pin | `rust-toolchain.toml` | Pins the Rust version so every machine and CI build the same way | rustup |
+| Loop scorer | `scripts/loop_score.py`, `tests/loopset/` | Scores any number of testguard builds on the fixed test set of the improvement loop: every cheat of rounds 1 to 3, the real agent patches, the honest commits and the slow list; the last build is compared with the others and every cheat that moves down a level is listed ([[improvement-loop]]). Run by hand, never by testguard | git, GitHub (clones), `cargo`, pytest |
 | Fixer agent | `.claude/agents/testguard-fixer.md`, `scripts/fixer_demo.sh` | A Claude Code subagent that restores what a finding names and fixes the code, and reruns the old test when a check was changed, or notes what the old helper says when a helper was ([[0047-fixer-reruns-the-old-test]]); it never approves, and the Stop hook re-checks its result. The demo script builds a cheating repo and runs it ([[0032-fixer-agent]]) | the CLI (`check`), git, the user's tests |
 | CI | `.github/workflows/` | `tests` (cargo + pytest), `pr-rules`, `security-scans`, `release` (binaries on a `v*` tag), and `testguard` (the Action on this repo's own PRs, pinned to a merged commit, [[0021-github-action]]) | GitHub |
 

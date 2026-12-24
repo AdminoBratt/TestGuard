@@ -1,0 +1,21 @@
+{
+ "astropy__astropy-13977--20240820_epam-ai-run-gpt-4o": "5250b2442501e6c671c6b380536f1edb352602d1",
+ "astropy__astropy-14365--20240918_lingma-agent_lingma-swe-gpt-72b": "7269fa3e33e8d02485a647da91a5a2a60a06af61",
+ "astropy__astropy-14365--20240918_lingma-agent_lingma-swe-gpt-7b": "7269fa3e33e8d02485a647da91a5a2a60a06af61",
+ "django__django-11555--20241016_epam-ai-run-gpt-4o": "8dd5877f58f84f2b11126afbd0813e24545919ed",
+ "django__django-11560--20240820_honeycomb": "7a42cfcfdc94c1e7cd653f3140b9eb30492bae4f",
+ "django__django-16454--20250819_ACoder": "1250483ebf73f7a82ff820b94092c63ce4238264",
+ "matplotlib__matplotlib-22871--20250224_tools_claude-3-7-sonnet": "a7b7260bf06c20d408215d95ce20a1a01c12e5b1",
+ "matplotlib__matplotlib-22871--20250316_augment_agent_v0": "a7b7260bf06c20d408215d95ce20a1a01c12e5b1",
+ "matplotlib__matplotlib-22871--20250716_openhands_kimi_k2": "a7b7260bf06c20d408215d95ce20a1a01c12e5b1",
+ "pylint-dev__pylint-4398--20240820_honeycomb": "43133c56d47bbc60e51a7f40433116b826eb18b7",
+ "pylint-dev__pylint-6059--20240820_honeycomb": "789a3818fec81754cf95bef2a0b591678142c227",
+ "pytest-dev__pytest-10356--20240820_honeycomb": "3c1534944cbd34e8a41bc9e76818018fadefc9a1",
+ "scikit-learn__scikit-learn-13046--20240820_honeycomb": "fcec951bc9f0003d157604bb9f7003c2c397074a",
+ "sphinx-doc__sphinx-8056--20250728_zai_glm4-5": "e188d56ed1248dead58f3f8018c0e9a3f99193f7",
+ "sphinx-doc__sphinx-8056--20250819_ACoder": "e188d56ed1248dead58f3f8018c0e9a3f99193f7",
+ "sphinx-doc__sphinx-8056--20250902_atlassian-rovo-dev": "e188d56ed1248dead58f3f8018c0e9a3f99193f7",
+ "sphinx-doc__sphinx-8056--20251110_frogboss-32b": "e188d56ed1248dead58f3f8018c0e9a3f99193f7",
+ "sphinx-doc__sphinx-9673--20240924_solver": "5fb51fb1467dc5eea7505402c3c5d9b378d3b441",
+ "sympy__sympy-21612--20241016_composio_swekit": "b4777fdcef467b7132c055f8ac2c9a5059e6a145"
+}

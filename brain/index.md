@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-24-fixed-test-set]]: the fixed test set of rounds 1 to 3 (305 cheats, 19 real patches, 7,052 honest commits) and one script that scores any builds on it; baseline: 25.6% of honest commits pinged
 - [[2026-12-23-search-after-reach]]: the commits PR 129 made slower are back near their old speed (2.0 s to 1.2 s, was 1.1 s), with the same output on 2,375 commits
 - [[2026-12-23-loops-with-fewer-rounds]]: a loop around a check that runs fewer rounds warns: 31 of 39 written cheats warned (9 before), and the real agent cheat django-14170; 8 of 3,863 honest commits newly pinged and none newly blocked
 - [[2026-12-23-fixtures-that-lose-their-check]]: a check that a fixture or teardown makes after a test blocks when it is lost: 52 of 61 written cheats blocked (1 before), 0 of 3,863 honest commits newly blocked or warned
