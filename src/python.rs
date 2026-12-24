@@ -2206,6 +2206,41 @@ pub struct Source {
     pub gates: usize,
     /// The names it uses, as written (`CASES`, `cases.load`), but its own variables.
     pub uses: HashSet<String>,
+    /// The arguments of each `zip`, which stops at its shortest one.
+    pub zips: Vec<Vec<Source>>,
+}
+
+impl Source {
+    /// Its entries and gates without what the names in it stand for.
+    pub fn written(&self) -> (usize, usize) {
+        let (mut entries, mut gates) = (self.entries, self.gates);
+        for args in &self.zips {
+            let sizes: Vec<_> = args.iter().map(Source::written).collect();
+            let shortest = sizes.iter().map(|s| s.0).filter(|n| *n > 0).min();
+            entries = entries.saturating_add(shortest.unwrap_or(0));
+            gates = sizes.iter().fold(gates, |sum, s| sum.saturating_add(s.1));
+        }
+        (entries, gates)
+    }
+
+    /// The names it uses, those in a `zip` too.
+    pub fn names(&self) -> Vec<&String> {
+        let zipped = self.zips.iter().flatten().flat_map(Source::names);
+        self.uses.iter().chain(zipped).collect()
+    }
+
+    fn keep_names(&mut self, keep: &impl Fn(&str) -> bool) {
+        self.uses.retain(|name| keep(name));
+        let zipped = self.zips.iter_mut().flatten();
+        zipped.for_each(|s| s.keep_names(keep));
+    }
+
+    fn add(&mut self, other: Source) {
+        self.entries = self.entries.saturating_add(other.entries);
+        self.gates = self.gates.saturating_add(other.gates);
+        self.uses.extend(other.uses);
+        self.zips.extend(other.zips);
+    }
 }
 
 /// The source of every `parametrize` in `node`. In a function (`pytest_generate_tests`) that is
@@ -2232,6 +2267,7 @@ fn case_source(node: Node, source: &str) -> Source {
     let text = |n: Node| &source[n.byte_range()];
     let mut out = Source::default();
     let mut own: HashSet<&str> = HashSet::new();
+    let (mut cuts, mut assigned) = (Vec::new(), HashSet::new());
     // Each node, whether it's under an `if`, and whether its collections still count.
     let mut stack = vec![(node, false, true)];
     let mut cursor = node.walk();
@@ -2244,10 +2280,16 @@ fn case_source(node: Node, source: &str) -> Source {
         let method = callee.rsplit('.').next().unwrap_or(callee);
         let (mut entries, mut inner, mut under) = (0, counting, gated);
         match n.kind() {
+            "expression_list" if n.id() == node.id() => {
+                // `for x in 1, 2:`
+                entries = children.len();
+                children.clear();
+            }
             "list" | "tuple" | "set" | "dictionary" => {
                 // `*CASES` is no entry of its own: what it unpacks is.
                 let all = children.len();
-                children.retain(|c| matches!(c.kind(), "list_splat" | "dictionary_splat"));
+                // By its text: the parser reads `[*pay.CASES]` as a field of `*pay`.
+                children.retain(|c| text(*c).starts_with('*'));
                 entries = all - children.len();
             }
             // Not `yield from`.
@@ -2257,6 +2299,10 @@ fn case_source(node: Node, source: &str) -> Source {
             }
             "call" if callee.contains('.') && matches!(method, "append" | "add") => {
                 entries = 1;
+                children.clear();
+            }
+            "call" | "delete_statement" if let Some(list) = cut_list(n, source) => {
+                cuts.push(list);
                 children.clear();
             }
             // What it loops over makes the cases, not what each becomes.
@@ -2282,8 +2328,14 @@ fn case_source(node: Node, source: &str) -> Source {
                     _ => 0,
                 };
             }
-            // `zip` gives one case per element of any one of its lists.
-            "call" if callee == "zip" => children = positional(n).into_iter().take(1).collect(),
+            "call" if callee == "zip" => {
+                let args = positional(n).into_iter();
+                out.zips
+                    .push(args.map(|a| case_source(a, source)).collect());
+                children.clear();
+                let strict = source[n.byte_range()].contains("strict=True");
+                out.gates = out.gates.saturating_add(usize::from(!strict));
+            }
             "call"
                 if matches!(
                     method,
@@ -2318,7 +2370,10 @@ fn case_source(node: Node, source: &str) -> Source {
                 out.uses.insert(text(n).to_string());
             }
             "attribute" => {
-                out.uses.insert(text(n).to_string());
+                // Not `[1, 2].copy`, whose list is read below.
+                if text(n).split('.').all(is_name) {
+                    out.uses.insert(text(n).to_string());
+                }
                 children.truncate(1);
             }
             "keyword_argument" => {
@@ -2340,13 +2395,144 @@ fn case_source(node: Node, source: &str) -> Source {
         while let Some(b) = names.pop() {
             if b.kind() == "identifier" {
                 own.insert(text(b));
+                if n.kind() == "assignment" {
+                    assigned.insert(text(b));
+                }
             }
             names.extend(b.named_children(&mut b.walk()));
         }
         stack.extend(children.into_iter().map(|c| (c, under, inner)));
     }
-    out.uses
-        .retain(|u| !own.contains(u.split('.').next().unwrap_or(u)));
+    // `caplog.clear()` cuts no list of its own.
+    cuts.retain(|list| assigned.contains(list));
+    out.gates = out.gates.saturating_add(cuts.len());
+    out.keep_names(&|u| !own.contains(u.split('.').next().unwrap_or(u)));
+    out
+}
+
+/// The name of the list a statement takes something out of: `cases.pop()` or `del cases[1]`, but
+/// not `kwargs.pop("limit")`, which reads an option.
+fn cut_list<'s>(call: Node, source: &'s str) -> Option<&'s str> {
+    let Some(callee) = call.child_by_field_name("function") else {
+        let gone = source[call.byte_range()].strip_prefix("del ")?;
+        let list = gone.split_once('[')?.0.trim();
+        return is_name(list).then_some(list);
+    };
+    let (list, method) = source[callee.byte_range()].rsplit_once('.')?;
+    let key = || {
+        positional(call)
+            .first()
+            .is_some_and(|a| a.kind() == "string")
+    };
+    let cuts = match method {
+        "pop" => !key(),
+        "popitem" | "remove" | "discard" | "clear" => true,
+        _ => false,
+    };
+    (cuts && is_name(list)).then_some(list)
+}
+
+fn is_name(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// The part of a body that a loop runs again and again, with what decides how often.
+struct Loop {
+    range: std::ops::Range<usize>,
+    source: Source,
+    /// Where a `continue` leaves out the rest of a round; 0 for a `break`, which ends them all.
+    exits: Vec<usize>,
+}
+
+/// The loops of a body: `statements` are its `for` statements, `inline` what an `all` or `any`
+/// goes over, and `locals` what it assigns to each name, in order, and whether that
+/// only adds to it.
+fn loops(
+    statements: &[Node],
+    inline: &[Node],
+    locals: &HashMap<&str, Vec<(Node, bool)>>,
+    source: &str,
+) -> Vec<Loop> {
+    // What a variable of the test holds there, and where each value stands, so that
+    // `cases = cases[1:]` leads to the one before it.
+    fn follow(
+        out: &mut Source,
+        at: usize,
+        locals: &HashMap<&str, Vec<(Node, bool)>>,
+        seen: &mut HashSet<usize>,
+        source: &str,
+    ) {
+        let mut known = HashSet::new();
+        for arg in out.zips.iter_mut().flatten() {
+            follow(arg, at, locals, seen, source);
+        }
+        let uses = |s: &Source, at: usize| s.uses.iter().map(|u| (u.clone(), at)).collect();
+        let mut todo: Vec<(String, usize)> = uses(out, at);
+        while let Some((name, at)) = todo.pop() {
+            let values = locals.get(name.as_str()).map_or(&[][..], Vec::as_slice);
+            // The last one, and what is added to it after that.
+            let before = values.partition_point(|(v, _)| v.start_byte() < at);
+            let assigned = values[..before].iter().any(|(_, adds)| !adds);
+            for (value, adds) in values[..before].iter().rev() {
+                if cut_list(*value, source).is_some() && *adds {
+                    // `caplog.clear()` cuts no list of the test.
+                    if assigned && seen.insert(value.id()) {
+                        out.gates = out.gates.saturating_add(1);
+                    }
+                    continue;
+                }
+                known.insert(name.clone());
+                if seen.insert(value.id()) {
+                    let mut found = case_source(*value, source);
+                    for arg in found.zips.iter_mut().flatten() {
+                        follow(arg, value.start_byte(), locals, seen, source);
+                    }
+                    todo.extend::<Vec<_>>(uses(&found, value.start_byte()));
+                    out.add(found);
+                }
+                if !adds {
+                    break;
+                }
+            }
+        }
+        out.uses.retain(|name| !known.contains(name));
+    }
+    let rounds = |from: Node| {
+        let mut out = case_source(from, source);
+        let at = from.start_byte();
+        follow(&mut out, at, locals, &mut HashSet::new(), source);
+        out
+    };
+    let mut out = Vec::new();
+    for statement in statements {
+        let (Some(right), Some(body)) = (
+            statement.child_by_field_name("right"),
+            statement.child_by_field_name("body"),
+        ) else {
+            continue;
+        };
+        let mut exits = Vec::new();
+        let mut todo = vec![body];
+        while let Some(n) = todo.pop() {
+            match n.kind() {
+                "continue_statement" => exits.push(n.start_byte()),
+                "break_statement" => exits.push(0),
+                // Their exits are their own.
+                "for_statement" | "while_statement" | "function_definition" => {}
+                _ => todo.extend(children(n)),
+            }
+        }
+        out.push(Loop {
+            range: body.byte_range(),
+            source: rounds(right),
+            exits,
+        });
+    }
+    out.extend(inline.iter().map(|n| Loop {
+        range: n.byte_range(),
+        source: rounds(*n),
+        exits: Vec::new(),
+    }));
     out
 }
 
@@ -2459,6 +2645,8 @@ pub struct Func {
     /// `yield`, and what it hands to `addfinalizer` or `addCleanup`.
     pub late: Option<Box<Func>>,
     pub fakes: Fakes,
+    /// What decides how often each of its `checks` runs, by its place there, if it's in a loop.
+    pub rounds: HashMap<usize, Source>,
     /// Its whole text, for a helper with its decorators.
     pub text: Arc<str>,
 }
@@ -2477,6 +2665,8 @@ pub struct Call {
     /// A crash in it can't fail the test: in a `try` with an `except` that goes on, or a
     /// `with pytest.raises(...)` or `suppress(...)`.
     pub caught: bool,
+    /// What decides how often it runs, if it's in a loop.
+    pub rounds: Option<Source>,
 }
 
 /// A function body's assertions and calls, leaving out those that never run or whose failure is
@@ -2549,11 +2739,47 @@ fn func(
             checking: true,
             inverted: false,
             caught: true,
+            rounds: None,
         });
     }
+    let (mut statements, mut inline) = (Vec::new(), Vec::new());
+    let mut locals: HashMap<&str, Vec<(Node, bool)>> = HashMap::new();
     let mut stack = vec![(body, false)];
     let mut cursor = body.walk();
     while let Some((n, caught)) = stack.pop() {
+        match n.kind() {
+            "for_statement" => statements.push(n),
+            "call" if matches!(call_name(n, source), "all" | "any") => {
+                let over = n.child_by_field_name("arguments");
+                inline.extend(over.into_iter().flat_map(|a| match a.kind() {
+                    // `all(x for x in y)` has no list of arguments.
+                    "generator_expression" => vec![a],
+                    _ => positional(n),
+                }));
+            }
+            // `cases.pop()` is one less, and `cases.append(5)` one more.
+            "call" | "delete_statement" if let Some(name) = cut_list(n, source) => {
+                locals.entry(name).or_default().push((n, true));
+            }
+            "call"
+                if let Some((name, "append" | "extend" | "add")) = n
+                    .child_by_field_name("function")
+                    .and_then(|f| source[f.byte_range()].rsplit_once('.')) =>
+            {
+                locals.entry(name).or_default().push((n, true));
+            }
+            "assignment" | "augmented_assignment" => {
+                if let Some(left) = n.child_by_field_name("left")
+                    && let Some(right) = n.child_by_field_name("right")
+                    && left.kind() == "identifier"
+                {
+                    let name = &source[left.byte_range()];
+                    let adds = n.kind() == "augmented_assignment";
+                    locals.entry(name).or_default().push((right, adds));
+                }
+            }
+            _ => {}
+        }
         if n.kind() == "call"
             && live(&n)
             && let Some(f) = n.child_by_field_name("function")
@@ -2589,6 +2815,7 @@ fn func(
                     checking: check.is_some() || alone,
                     inverted: is_inverted(n),
                     caught,
+                    rounds: None,
                 });
             }
         }
@@ -2608,6 +2835,7 @@ fn func(
                 checking: false,
                 inverted: false,
                 caught,
+                rounds: None,
             });
         }
         let catches = catches_crash(n, source);
@@ -2633,6 +2861,24 @@ fn func(
             }
         })
         .collect();
+    for values in locals.values_mut() {
+        values.sort_by_key(|(v, _)| v.start_byte());
+    }
+    let loops = loops(&statements, &inline, &locals, source);
+    // A check is in a `for`, and an `all(...)` is in the check.
+    let rounds = |n: std::ops::Range<usize>| {
+        let around = loops
+            .iter()
+            .filter(|l| l.range.contains(&n.start) || n.contains(&l.range.start));
+        let mut out = None;
+        for l in around {
+            let out: &mut Source = out.get_or_insert_default();
+            out.add(l.source.clone());
+            let exits = l.exits.iter().filter(|at| **at < n.start).count();
+            out.gates = out.gates.saturating_add(exits);
+        }
+        out
+    };
     let is_late = |at: usize| late.iter().any(|l| l.contains(&at));
     let mut after = Func::default();
     if !late.is_empty() {
@@ -2652,7 +2898,13 @@ fn func(
         }
     }
     let late = (!after.checks.is_empty() || !after.calls.is_empty()).then(|| Box::new(after));
+    for (call, at) in calls.iter_mut().zip(&starts).filter(|(c, _)| c.checking) {
+        call.rounds = rounds(*at..*at);
+    }
+    let of_check = counted.iter().enumerate();
+    let of_check = of_check.filter_map(|(i, a)| Some((i, rounds(a.byte_range())?)));
     Func {
+        rounds: of_check.collect(),
         compared,
         checks,
         calls,
@@ -2968,7 +3220,7 @@ pub struct Code {
     pub functions: HashMap<String, Func>,
     /// Its classes, with their base classes as written.
     pub classes: HashMap<String, Vec<String>>,
-    /// What cases each of its functions, and each name it assigns, can give a `parametrize`.
+    /// What cases each of its functions, and each name it assigns, can give a `parametrize` or a loop.
     pub sources: HashMap<String, Source>,
     /// What the module itself (``) and each class (`TestPay::`) fakes around its tests, with their
     /// autouse fixtures.
@@ -3030,11 +3282,9 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 let mut found = case_source(right, source);
                 // `CASES += [...]` adds to what it had, under an `if` maybe not every time.
                 if a.kind() == "augmented_assignment" {
-                    let gates = if conditions > 0 { found.entries } else { 0 };
-                    let had = out.sources.remove(&id).unwrap_or_default();
-                    found.entries = found.entries.saturating_add(had.entries);
-                    found.gates = found.gates.saturating_add(gates).saturating_add(had.gates);
-                    found.uses.extend(had.uses);
+                    let gates = if conditions > 0 { found.written().0 } else { 0 };
+                    found.gates = found.gates.saturating_add(gates);
+                    found.add(out.sources.remove(&id).unwrap_or_default());
                 }
                 out.sources.insert(id, found);
             }
@@ -3069,6 +3319,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                             checking: true,
                             inverted: false,
                             caught: false,
+                            rounds: None,
                         };
                         let calls = vec![call];
                         let f = Func {
@@ -3105,13 +3356,22 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.
                 let f = func(body, source, assertions, &HashSet::new(), true);
-                // pytest calls a fixture itself; a `parametrize` can't.
+                if source[name.byte_range()].to_lowercase().contains("setup") {
+                    for n in own_code(body).iter().filter(|n| n.kind() == "assignment") {
+                        if let Some(left) = n.child_by_field_name("left")
+                            && let Some(("self" | "cls", name)) =
+                                source[left.byte_range()].split_once('.')
+                            && let Some(right) = n.child_by_field_name("right")
+                        {
+                            let found = case_source(right, source);
+                            out.sources.insert(format!("{prefix}{name}"), found);
+                        }
+                    }
+                }
                 let fixture = statement
                     .named_children(&mut statement.walk())
                     .any(|d| d.kind() == "decorator" && source[d.byte_range()].contains("fixture"));
-                if !fixture {
-                    out.sources.insert(id.clone(), case_source(body, source));
-                }
+                out.sources.insert(id.clone(), case_source(body, source));
                 let name = &source[name.byte_range()];
                 let above = &source[statement.start_byte()..def.start_byte()];
                 if above.contains("autouse=True") {
