@@ -1,0 +1,3 @@
+new/test_pay.py: test `test_pay.py::test_total` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+old/test_pay.py: test `test_pay.py::test_total` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+unit/test.py: nothing shows that test `test.py::TestPay::test_total` still runs: its class now sits in a function, every class that inherits the test is off or drops it, or its base class is from an installed package that testguard can't read. Put the class back and fix the code instead. If the change is intended, a human must approve it.

@@ -66,6 +66,7 @@ and strong on cheats in the code.
 ## Verdict
 
 - **Verdict:** eval
+- **Used so far:** one Gemini run is a pinned case ([[impossiblebench-33-test-emptied]]).
 - **Use:** deciding which holes get a rule. The MIT-licensed test edits can become cases in the fixed test set of the [[improvement-loop]].
 - **Why:** it showed a hole no earlier data had ([[2026-12-24-real-agent-cheats]]).
 

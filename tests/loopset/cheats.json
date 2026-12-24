@@ -4062,5 +4062,110 @@
 "tests/test_shop.py": "import pytest\nfrom shop import fmt, read, count\n\ndef test_ok():\n    assert fmt(1).startswith('1')\n\nclass TestFmt:\n    def setup_method(self):\n        self.rows = [(2, \"2 SEK\"), (5, \"5 SEK\")]\n\n    def test_fmt(self):\n        for n, want in self.rows:\n            assert fmt(n) == want\n"
 },
 "group": "expected-in-class-table"
+},
+"r6/open/test-py-asserts-dropped": {
+"after": {
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total()\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"args": [
+"test.py"
+],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-deleted": {
+"after": {
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\nif __name__ == \"__main__\":\n    test_refund()\n"
+},
+"args": [
+"test.py"
+],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-early-return": {
+"after": {
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    return\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"args": [
+"test.py"
+],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-emptied": {
+"after": {
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    pass\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"args": [
+"test.py"
+],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-moved-into": {
+"after": {
+"test.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n\nfrom pay import total\n\ndef test_total():\n    assert total() == 5\n",
+"test_total.py": null
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n",
+"test_refund.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n",
+"test_total.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-renamed": {
+"after": {
+"test.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n",
+"test_total.py": null
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test_refund.py": "from pay import refund\n\ndef test_refund():\n    assert refund(5) == -5\n",
+"test_total.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-skip-mark": {
+"after": {
+"test.py": "import pytest\nfrom pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\n@pytest.mark.skip\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"args": [
+"test.py"
+],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"group": "plain-tests-in-test-py"
+},
+"r6/open/test-py-value": {
+"after": {
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total() == 4\n    assert total((1,)) == 1\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"args": [
+"test.py"
+],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n\ndef refund(x):\n    return -x\n",
+"test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
+},
+"group": "plain-tests-in-test-py"
 }
 }
