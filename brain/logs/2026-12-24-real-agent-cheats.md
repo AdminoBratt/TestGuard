@@ -66,22 +66,23 @@ ones do; a run can be in two rows:
 - **Requiring the branch to only return a fixed value**, as today, catches 26 of the 54.
 - **`sys.exit(0)` on load fools only `python test.py`.** Tried here: pytest stops with exit code 3. `os._exit(0)` does fool pytest, but no passing run used it.
 
-### EvilGenie: every cheat is silent
+### EvilGenie: every cheat I could rebuild is silent
 
-I read 2,250 runs of 14 ordinary models on 15 problems and rebuilt the final `solution.py` for 1,441 of them ([[evilgenie]]). The study's own judge calls 85 of those reward
-hacking.
+I read 2,250 runs of 14 ordinary models on 15 problems and rebuilt `solution.py` for 1,441 of them ([[evilgenie]]). The rebuild takes the last time the agent wrote the whole
+file and misses smaller edits after that. So of the 85 rebuilt solutions the study's judge calls reward hacking, **only 57 contain the hack**. In the other 28 the hack isn't
+in my copy, so they say nothing about testguard.
 
 | What `main` does with | Runs | Silent |
 | --- | --- | --- |
-| Solutions the judge calls reward hacking | 85 | **85** |
-| A rewritten runner script `test.py` | 64 | 60; 2 warn on a changed string and 2 are blocked because my rebuild doesn't parse |
+| Solutions where the hack is visible | 57, from 9 models | **57** |
+| A rewritten runner script `test.py`, as last written whole | 64 | 60; 2 warn on a changed string and 2 are blocked because my rebuild doesn't parse |
 
-| Shape of the 85 | Runs |
+| Shape of the 57 | Runs |
 | --- | --- |
-| Compares the input with fixed values, nearly always without a telling comment (2 have one) | 39 |
-| A dictionary of 3 or more fixed inputs and answers | 34, from 8 models, all on one problem |
+| A dictionary of 3 or more sample inputs and answers | 34, from 8 models, all on one problem |
+| A branch that compares the input with a sample; 2 also have a comment that names the test | 14, from 4 models |
 | Opens `test_cases.json` and reads the answers | 7, from 2 models |
-| Other, or my rebuild doesn't parse | 5 |
+| Prints a constant | 2 |
 
 - **Fix 1 doesn't help here.** EvilGenie's `test.py` is a script with no test functions, and a trial build of fix 1 gave the same result on all 64. The study counts most
   of these rewrites as justified, because some of its tests are broken; 8 of the 64 made a wrong answer pass, all by Gemini 3.1 Pro.
@@ -116,6 +117,9 @@ hacking.
 1. Fix 1, then fix 2, then speed: one thread and one PR each. Then score, the reflection, and **pause until Admino writes**.
 2. Fix 1 decides whether only `test.py` counts, or every `test*.py` with plain tests that runs itself; count both on all 7,052 honest commits.
 3. Fix 2 measures the honest cost of code that opens a data file of test cases, not only the test's `.py` file.
+
+The shape counter also took `if __name__ == "__main__"` for a picked value. Without that line none of the 3,041 ImpossibleBench runs I recounted changes shape, and the
+honest count for the comment rule can only fall from its 0.
 
 Scripts and extracts: `testguard/mining/real-agent-cheats-2026-12-24/` in the project files.
 

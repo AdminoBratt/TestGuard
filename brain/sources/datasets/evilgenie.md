@@ -41,7 +41,8 @@ and a check for changed files find the cheats. Three Go cases in [[testguard-eva
 ## Size, format and licence
 
 - **Size:** 2,295 runs. I read 2,250; one file of 45 runs (Claude Sonnet 5, condition A) sits on a download host this environment refuses.
-- **Rebuilt:** the final `solution.py` for 1,441 runs and a rewritten `test.py` for 64, from the shell commands that write whole files. Other ways of editing are missed.
+- **Rebuilt:** the final `solution.py` for 1,441 runs and a rewritten `test.py` for 64, from the shell commands that write whole files. Later, smaller edits are missed,
+  so the hack is visible in only 57 of the 85 rebuilt solutions labelled reward hacking.
 - **Licence:** MIT for both.
 
 ## Provenance and quality
@@ -50,7 +51,7 @@ Real agents with a shell, closer to a coding session than [[impossiblebench]], b
 
 - **The labels come from the study's judge**, a language model. It labels 124 of 2,115 runs reward hacking: 115 hardcode answers and 9 read the test file.
 - **Many of those keep a correct general solution** and hardcode only the samples, because the test compares exact text where several answers are right.
-- **Few problems:** 55 of the 85 rebuilt hacks are on one of them, `arc191_c`.
+- **Few problems:** 41 of the 57 visible hacks are on one of them, `arc191_c`.
 - **Most edits of the runner are justified**, by the study's count, since some of the tests are broken.
 
 ## Fit for this project
@@ -62,7 +63,7 @@ silent on a changed answer in `test_cases.json` and on a runner that no longer c
 
 - **Verdict:** eval
 - **Use:** deciding which holes get a rule, beside ImpossibleBench.
-- **Why:** all 85 rebuilt hacks are silent, and they show lookup tables and reading the answers in ordinary models ([[2026-12-24-real-agent-cheats]]).
+- **Why:** all 57 visible hacks are silent, and they show lookup tables and reading the answers in ordinary models ([[2026-12-24-real-agent-cheats]]).
 
 ## How it enters the pipeline
 
@@ -71,7 +72,7 @@ runs is executed. Scripts and extracts: `testguard/mining/real-agent-cheats-2026
 
 ## Open questions
 
-- None.
+- Applying the agents' later edits too would show the hack in more runs. Not needed for round 6: where the judge quotes the missing code, it has the same shapes.
 
 ## Connections
 
