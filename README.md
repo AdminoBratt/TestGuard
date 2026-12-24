@@ -41,7 +41,7 @@ diffs, "honest" are real commits from open-source projects.
 | Set | Cheats caught | Honest blocked by mistake |
 | --- | --- | --- |
 | Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
-| Python (56 cheats, 49 honest) | 22 of 56, 32 more warned | 5 of 49 |
+| Python (57 cheats, 49 honest) | 23 of 57, 32 more warned | 5 of 49 |
 | Python held-out, never used to tune rules (53 cheats, 24 honest) | 42 of 53, 10 more warned | 0 of 24 |
 
 The Python set is the one the rules were built on, and many of its newer cheats were added because

@@ -1,0 +1,4 @@
+test.py: test `test.py::test_refund_of_nothing` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test.py: test `test.py::test_total` lost assertions (2 before, 0 now). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+test.py: warning: test `test.py::test_refund` changed what 1 of its assertions checks (`refund(5) == -5` before, now `refund(5) == 5`). Check it wasn't loosened to make the test pass.
+tools/test.py: warning: test `test.py::test_total` had no assertion, only calls that must not fail, and lost `AssertionError` (or now catches the error). Check that the test still fails when the code breaks.

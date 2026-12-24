@@ -218,7 +218,13 @@ pub fn python_names(path: &str, files: &[ChangedFile]) -> Result<python::Names, 
             ),
         })?;
     }
-    Ok(names.for_path(path))
+    let file = files.iter().find(|f| f.path == path);
+    let versions: Vec<&String> = file
+        .into_iter()
+        .flat_map(|f| [&f.before, &f.after])
+        .flatten()
+        .collect();
+    Ok(names.for_path(path, &versions))
 }
 
 /// Every place a pytest config for `path` can be: `python::CONFIGS` in its folder and each

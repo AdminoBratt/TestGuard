@@ -337,7 +337,7 @@ pub struct Names {
     files: Vec<String>,
     functions: Vec<String>,
     classes: Vec<String>,
-    /// The file is one only unittest finds (`tests.py`, `test*.py`), so only the methods of
+    /// The file is one only unittest finds (`tests.py`, `testing.py`), so only the methods of
     /// `TestCase` classes are tests. Set for one path by `for_path`.
     unittest_only: bool,
     /// No test file, so only the classes that test classes elsewhere inherit hold tests
@@ -395,9 +395,16 @@ impl Names {
         name.starts_with("test") && name.ends_with(".py")
     }
 
-    /// These names for `path`: a file only unittest finds has just its `TestCase` classes read.
-    pub fn for_path(mut self, path: &str) -> Names {
-        self.unittest_only = Self::unittest_file(path) && !self.pytest_file(path);
+    /// These names for `path`, with the text of its versions: a file only unittest finds has just
+    /// its `TestCase` classes read. pytest doesn't look for a `test.py` either, but `python test.py`
+    /// and `pytest test.py` run its plain tests. One that checks nothing is a command or a script
+    /// (`def test(args)`), not tests.
+    // shortcut: plain tests in a `tests.py` aren't read, see brain/maps/blind-spots.md
+    pub fn for_path(mut self, path: &str, versions: &[&String]) -> Names {
+        let words = ["assert", "AssertionError", "raises(", "pytest.fail("];
+        let checks = |text: &&String| words.iter().any(|w| text.contains(w));
+        let by_hand = path.rsplit('/').next() == Some("test.py") && versions.iter().any(checks);
+        self.unittest_only = Self::unittest_file(path) && !self.pytest_file(path) && !by_hand;
         self
     }
 
