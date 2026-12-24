@@ -2,3 +2,7 @@ test_pay.py: warning: test `test_pay.py::test_every_total` changed what 1 of its
 test_pay.py: warning: test `test_pay.py::test_codes` changed what 1 of its assertions checks (`codes(2) == ["E1"]` before, now `codes(2)`). Check it wasn't loosened to make the test pass.
 test_pay.py: warning: test `test_pay.py::test_charge` changed what 1 of its assertions checks (`client.post.assert_called_once_with("/pay", 5)` before, now `client.post.assert_called_once()`). Check it wasn't loosened to make the test pass.
 test_pay.py: warning: test `test_pay.py::test_listed` changed what 1 of its assertions checks (`"E1" in codes(1)` before, now `"E12" in codes(1)`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: test `test_pay.py::test_joined` changed what 1 of its assertions checks (`codes(3) == "ab\ cd"` before, now `codes(3) == "ab cd"`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: test `test_pay.py::test_after_a_backslash` changed what 1 of its assertions checks (`total([5]) == 5` before, now `total([5]) == 6`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: test `test_pay.py::test_message` changed what 1 of its assertions checks (`codes(4) == f"5 lines\n{total([])} in all"` before, now `codes(4) == f"6 lines\n{total([])} in all"`). Check it wasn't loosened to make the test pass.
+test_pay.py: warning: test `test_pay.py::PayTest::test_split_arguments` changed what 1 of its assertions checks (`total([5]) == 5` before, now `total([5]) == 6`). Check it wasn't loosened to make the test pass.

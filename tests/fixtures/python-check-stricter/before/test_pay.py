@@ -18,6 +18,8 @@ def test_codes():
         "E2",
     ]
     assert codes(2) == u"all " "of them"
+    assert codes(3) == \
+        "all of them"
 
 
 def test_refund():

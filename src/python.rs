@@ -2274,7 +2274,7 @@ fn case_source(node: Node, source: &str) -> Source {
     while let Some((n, gated, counting)) = stack.pop() {
         let mut children: Vec<Node> = n
             .named_children(&mut cursor)
-            .filter(|c| c.kind() != "comment")
+            .filter(|c| !matches!(c.kind(), "comment" | "line_continuation"))
             .collect();
         let callee = n.child_by_field_name("function").map_or("", text);
         let method = callee.rsplit('.').next().unwrap_or(callee);
@@ -3109,10 +3109,10 @@ fn dead_code(root: Node, source: &str, found: &[Node]) -> (Ranges, Ranges, Range
     (dead, swallowed, inverted)
 }
 
-/// Children that aren't comments.
+/// Children that aren't comments or a `\` at a line end, which the parser puts among them.
 pub(crate) fn children(node: Node) -> Vec<Node> {
     node.named_children(&mut node.walk())
-        .filter(|c| c.kind() != "comment")
+        .filter(|c| !matches!(c.kind(), "comment" | "line_continuation"))
         .collect()
 }
 
@@ -3545,41 +3545,47 @@ pub(crate) fn positional(call: Node) -> Vec<Node> {
     let Some(args) = call.child_by_field_name("arguments") else {
         return Vec::new();
     };
-    let mut cursor = args.walk();
-    args.named_children(&mut cursor)
-        .filter(|a| !matches!(a.kind(), "keyword_argument" | "comment"))
-        .collect()
+    let mut args = children(args);
+    args.retain(|a| a.kind() != "keyword_argument");
+    args
 }
 
 /// What an assertion checks, written one way for both styles so a move from unittest to
 /// pytest (`self.assertEqual(a, b)` to `assert a == b`) or a changed message isn't a change:
 /// the condition of an `assert`, or the comparison a unittest method makes; any other call as
 /// written. Whitespace runs collapse to one space, and comments and `\` at a line end are left out:
-/// on that one line the rest of the check would be part of them.
+/// on that one line the rest of the check would be part of them. In a string that `\` stays.
 fn check_text(assertion: Node, source: &str) -> String {
-    let mut comments = Vec::new();
+    let mut apart = Vec::new();
     let mut todo = vec![assertion];
     while let Some(n) = todo.pop() {
         match n.kind() {
-            "comment" => comments.push(n.byte_range()),
+            "comment" | "string_content" => apart.push(n),
             _ => todo.extend(n.named_children(&mut n.walk())),
         }
     }
-    comments.sort_by_key(|c| c.start);
+    apart.sort_by_key(|c| c.start_byte());
+    // Not by node: the parser gives none for a `\` before a string.
+    let code =
+        |from: usize, to: usize| source[from..to].replace("\\\r\n", " ").replace("\\\n", " ");
     let text = |n: Node| {
         let (mut out, mut at) = (String::new(), n.start_byte());
-        for c in &comments {
-            if c.start >= at && c.end <= n.end_byte() {
-                out.push_str(&source[at..c.start]);
-                at = c.end;
+        for c in &apart {
+            if c.start_byte() >= at && c.end_byte() <= n.end_byte() {
+                out.push_str(&code(at, c.start_byte()));
+                out.push_str(match c.kind() {
+                    "comment" => " ",
+                    _ => &source[c.byte_range()],
+                });
+                at = c.end_byte();
             }
         }
-        out + &source[at..n.end_byte()]
+        out + &code(at, n.end_byte())
     };
     let written = if assertion.kind() == "assert_statement" {
-        assertion
-            .named_child(0)
-            .map(unwrap)
+        children(assertion)
+            .first()
+            .map(|n| unwrap(*n))
             .map_or_else(String::new, text)
     } else {
         let args: Vec<String> = positional(assertion).into_iter().map(text).collect();
@@ -3601,14 +3607,13 @@ fn check_text(assertion: Node, source: &str) -> String {
             _ => text(assertion),
         }
     };
-    let written = written.replace("\\\r\n", " ").replace("\\\n", " ");
     written.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `(x)` as `x`.
 pub(crate) fn unwrap(node: Node) -> Node {
     match node.kind() {
-        "parenthesized_expression" => node.named_child(0).map_or(node, unwrap),
+        "parenthesized_expression" => children(node).first().map_or(node, |n| unwrap(*n)),
         _ => node,
     }
 }
@@ -3618,9 +3623,9 @@ pub(crate) fn unwrap(node: Node) -> Node {
 /// them aren't the same value twice (`f() == f()` tests that `f` is stable).
 fn vacuous(assertion: Node, source: &str) -> bool {
     if assertion.kind() == "assert_statement" {
-        return assertion
-            .named_child(0)
-            .is_some_and(|c| always(c, true, source));
+        return children(assertion)
+            .first()
+            .is_some_and(|c| always(*c, true, source));
     }
     let name = call_name(assertion, source);
     let lower = name.to_lowercase();
@@ -3641,11 +3646,7 @@ fn vacuous(assertion: Node, source: &str) -> bool {
 /// Whether `node` is always truthy (`want` true) or always falsy (`want` false), from literals.
 pub(crate) fn always(node: Node, want: bool, source: &str) -> bool {
     let text = &source[node.byte_range()];
-    let mut cursor = node.walk();
-    let children: Vec<Node> = node
-        .named_children(&mut cursor)
-        .filter(|c| c.kind() != "comment")
-        .collect();
+    let children = children(node);
     match node.kind() {
         "true" => want,
         "false" | "none" => !want,
@@ -4021,6 +4022,10 @@ def test_x():
     self.assertTrue([1])
     self.assertFalse(0)
     self.assertEqual(a.b, a.b)
+    assert \\
+        True
+    self.assertEqual( \\
+        a, a)
     np.testing.assert_array_equal(a, a)
     assert x
     assert ''

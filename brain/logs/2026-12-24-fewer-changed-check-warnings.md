@@ -54,6 +54,24 @@ Against `4d8d3a8` (the code of `main` before this), blocked / warned / silent:
 - All 7,052 honest commits were rerun: 23 went from warned to silent (22 of them labelled honest), nothing else changed level, and no other warning or block came or went. After that run only the `\` at a Windows line end was added.
 - **A test with 1,000 changed checks** took 30 s with my first version and 1.5 s with this one, against 1.0 s before the rule.
 
+## After the review: a `\` at a line end
+
+PR 141 merged with a hole its review found, closed in the next PR:
+
+- **In a string** a `\` at a line end was read as a space, so `"ab\⏎cd"` (which is `abcd`) could become `"ab cd"` in silence. It now stays part of the string.
+- **Looking for the same mistake elsewhere found a worse one.** The parser lists that `\` among a node's children, and testguard took it for an
+  argument. So in `self.assertEqual(f(), \⏎ 5)` a changed `5` was silent since PR 141, and in `assert \⏎ f() == 5` it had been silent for longer. `assert \⏎ True` also counted as a real check, where `assert True`
+  blocks. `children` and `positional` now leave it out, so every rule that reads arguments through them is fixed.
+- **Rerunning the honest commits found a second hole from PR 141.** In an f-string with an escape in it (`\n`, or a `\` at a line end) the
+  stricter-check rule compared only the escape, not the words around it: `f"5 lines\n{x}"` to `f"6 lines\n{x}"` was silent. An f-string now counts as written.
+- The same rerun showed a false warning in my first version: the parser gives no node at all for a `\` right before a string, so joining
+  `== \⏎ "text"` into one line warned. It is now taken out by its text, outside strings only.
+- Each form is in the fixtures `python-check-stricter` and `python-check-stricter-but-less`, or in a unit test.
+- **The final code, rerun:** the 305 cheats, the pinned and held-out sets and all 7,052 honest commits keep the level PR 141 gave them (25.2% of the labelled honest ones get a message). Against PR 141 no
+  warning is lost, and three commits show a changed check it missed. The slow list and the 17 real patches were not rerun.
+- **Equal totals hid both.** The first rerun gave the same four totals as PR 141. Only comparing which test each warning names showed the five that differed.
+- Seen and not changed: spaces inside a string never counted (`"ab cd"` to `"abcd"` is silent), now on [[blind-spots]].
+
 ## Decisions (and why)
 
 - **Stopped at the provable part.** The plan said to stop if little can go safely, and little can: three in four of these commits change
