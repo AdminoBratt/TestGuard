@@ -142,13 +142,13 @@ writes. The method is on [[improvement-loop]]; this is what each round does.
   count for a changed input was 46 of 1,933. So it needs a narrower form, or a cut in the same round that pays for it.
 - **Then look for agents that gain by cheating:** judge ImpossibleBench and EvilGenie, with a card each on [[datasets]], and use
   what their licence allows. AIDev is on Admino's home PC, so it waits until Admino says they are there.
-- **Run the fixer trial below.**
+- **The fixer trial below has run and failed** (2026-12-24, [[2026-12-24-fixer-sorting-trial]]): it ran early, beside round 4, not in round 5. The unseen group and the retry test are not run.
 
 ### Round 6: whatever ranks first, and speed
 
 - Fix the top of the ranking under the same limits.
 - Win back speed: peft `bf1ff3a14` (PR 135) and music-assistant `90e315582` (PRs 123 and 124).
-- If the fixer trial passed, build it.
+- ~~If the fixer trial passed, build it.~~ It didn't pass ([[2026-12-24-fixer-sorting-trial]]): the fixer keeps giving evidence and doesn't sort.
 - Score, compare all six rounds, write the new reflection, and **pause until Admino writes**.
 
 ### After the reflection (Admino, 2026-12-24)
