@@ -84,6 +84,7 @@ So, from both numbers, the sorted note can't carry "looks fine" for changed chec
 
 ## Decisions (and why)
 
+- **Admino decided to drop the sorting (2026-12-24):** the fixer keeps giving evidence and ordering, never a "looks fine" label. Rounds 5 and 6 don't build it.
 - **Failed means failed.** The fresh run, not the re-score, is the result. No re-cut of the threshold or the groups after seeing the table.
 - **What the fixer may do:** write what it ran and what came out, and keep the existing "restore, then note" steps ([[0047-fixer-reruns-the-old-test]]). It may order a pile ("read these first": old test passes, or a check fails), never label one "looks fine".
 - **Where "needs a look" helps:** as an ordering, not a filter. With the old test as evidence, 8 of 39 honest changes and 19 of 38 cheats land first, so Admino still reads everything.
@@ -96,7 +97,7 @@ So, from both numbers, the sorted note can't carry "looks fine" for changed chec
 
 ## Open questions / next steps
 
-- **Admino decides:** keep the fixer as evidence and ordering only (recommended, nothing to build), or try a different judge idea (for example agent answers checked against the project's own tests in a later round).
+- **Decided:** drop the sorting, keep the evidence (see Decisions). Nothing to build.
 - If rounds 4 to 6 add new real cheats that warn, they can seed group 2 later, but only if a sorter that could pass is proposed first.
 
 ## Connections

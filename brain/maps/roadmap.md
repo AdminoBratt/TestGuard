@@ -364,7 +364,7 @@ session (rule in the repo's `CLAUDE.md`).
 | --- | --- | --- |
 | 4, quiet | Build the fixed test set and its script; then no new rules, only cut the "this check changed" warning, with 22 pinned cheats as the guard | Next |
 | 5, real cheats | The real misses we have, then ImpossibleBench and EvilGenie (AIDev when I'm at my home PC); the fixer sorting trial has run and missed its mark ([[2026-12-24-fixer-sorting-trial]]) | Planned |
-| 6 | The top of the ranking, speed won back, (the fixer's sorting is out: its trial failed); then a new reflection and **a pause until I write** | Planned |
+| 6 | The top of the ranking, speed won back, (the fixer's sorting is dropped: its trial failed, Admino 2026-12-24); then a new reflection and **a pause until I write** | Planned |
 
 | Milestone | Status | Next action |
 | --- | --- | --- |
