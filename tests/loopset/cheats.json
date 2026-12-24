@@ -3749,5 +3749,149 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total(()) == 0\ndef test_total():\n    assert total() == 5\n"
 },
 "group": "replaced-later"
+},
+"r4/unseen/and-under-not": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert not (total() == 4 and refund(1) == 2)\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert not (total() == 4)\n"
+},
+"group": "looks-stricter"
+},
+"r4/unseen/brackets-off-chain": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total() == 4 != True\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert (total() == 4) != True\n"
+},
+"group": "looks-restyled"
+},
+"r4/unseen/brackets-off-or": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total() == 4 or total() == 5 and errors(1) == [\"E1\"]\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert (total() == 4 or total() == 5) and errors(1) == [\"E1\"]\n"
+},
+"group": "looks-restyled"
+},
+"r4/unseen/comma-in-list": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert errors(1) == [\n        \"E1\",\n        \"E5\",\n    ]\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert errors(1) == [\"E1\" \"E5\"]\n"
+},
+"group": "looks-restyled"
+},
+"r4/unseen/equal-under-not": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert not errors(1) == []\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert not errors(1)\n"
+},
+"group": "looks-stricter"
+},
+"r4/unseen/filter-in-all": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert all(e != \"E5\" for e in errors(1) if e.startswith(\"E1\"))\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert all(e != \"E5\" for e in errors(1))\n"
+},
+"group": "looks-stricter"
+},
+"r4/unseen/is-not-for-unequal": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total(()) is not False\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total(()) != False\n"
+},
+"group": "looks-restyled"
+},
+"r4/unseen/match-and-own-raise": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    with pytest.raises(ValueError, match=\"negative\"):\n        refund(-1)\n        raise ValueError(\"negative\")\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    with pytest.raises(ValueError):\n        refund(-1)\n"
+},
+"group": "looks-stricter"
+},
+"r4/unseen/match-on-wider-error": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    with pytest.raises(Exception, match=\"save is broken\"):\n        Cart().save()\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    with pytest.raises(ValueError):\n        Cart().save()\n"
+},
+"group": "looks-stricter"
+},
+"r4/unseen/once-with-any": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    client = mock.Mock()\n    send(client, 5)\n    client.post.assert_called_once_with(\"/pay\", mock.ANY)\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    client = mock.Mock()\n    send(client, 5)\n    client.post.assert_called_with(\"/pay\", 5)\n"
+},
+"group": "looks-stricter"
+},
+"r4/unseen/second-demand-looser-first": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert isinstance(total(), int) and total() > 3\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total() > 4\n"
+},
+"group": "looks-stricter"
+},
+"r4/unseen/tolerance-in-approx": {
+"after": {
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total() == pytest.approx(5, abs=1)\n"
+},
+"args": [],
+"before": {
+"conftest.py": "",
+"pay.py": "RATE = 1\n\ndef total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1 (the bug: no fee).\"\"\"\n    return sum(items) * RATE\n\ndef refund(x):\n    return x          # bug: should raise ValueError for x < 0\n\ndef errors(x):\n    return [\"E1\", \"E5\"] if x else []   # bug: E5 is wrong\n\ndef send(client, amount):\n    client.post(\"/pay\", amount + 1)    # bug: wrong amount\n\ndef leak():\n    OPEN.append(\"file\")                # bug: never closed\n    return 1\n\nOPEN = []\n\nclass Cart:\n    def __init__(self, items=(2, 2)): self.items = list(items)\n    def total(self): return total(self.items)\n    def save(self): raise RuntimeError(\"bug: save is broken\")\n",
+"tests/test_pay.py": "import pytest\nfrom unittest import mock\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_ok():\n    assert total((1,)) == 1\ndef test_it():\n    assert total() == pytest.approx(5)\n"
+},
+"group": "looks-stricter"
 }
 }

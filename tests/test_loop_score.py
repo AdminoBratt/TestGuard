@@ -12,10 +12,15 @@ SET = ROOT / "tests" / "loopset"
 
 
 def test_the_set_keeps_every_cheat_of_rounds_1_to_3():
-    cheats = json.load(open(SET / "cheats.json"))
+    cheats = {k: c for k, c in json.load(open(SET / "cheats.json")).items() if k[:2] in ("r1", "r2", "r3")}
     kinds = {k.rsplit("/", 1)[0] for k in cheats}
     assert len(cheats) == 305 and kinds == {"r1/open", "r1/fresh", "r2/open", "r2/set-aside", "r3/open", "r3/set-aside"}
     assert all(c["before"] and c["after"] for c in cheats.values())
+
+
+def test_the_set_keeps_the_unseen_cheats_of_round_4():
+    cheats = {k: c for k, c in json.load(open(SET / "cheats.json")).items() if k.startswith("r4/unseen/")}
+    assert len(cheats) == 12 and all(c["before"] and c["after"] for c in cheats.values())
 
 
 def test_every_real_patch_has_its_base_commit_and_every_slow_commit_is_listed():
