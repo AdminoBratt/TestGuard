@@ -35,7 +35,8 @@ agent cheats are caught and speed is won back, but 3.5% of honest commits are st
 for a typical change ([[2026-12-25-v0-1-1-goal]]). Speed is there on Linux, at 85 to 93 ms
 ([[2026-12-25-ordinary-python-speed]]); Windows is not timed. Round 7 is
 scored ([[2026-12-25-score-round-7]]): 201 to 148 of 5,733 honest commits blocked, and 108 of the 148 are wrong. Round 8 is in
-progress: its settings side is built, 148 to 144 ([[2026-12-25-reworded-hooks]]). Round 9 comes next, and then we assess the first release.
+progress: its settings side is built, 148 to 144 ([[2026-12-25-reworded-hooks]]), and three cheat holes are
+closed ([[2026-12-25-cheat-holes-round-8]]). Round 9 comes next, and then we assess the first release.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.

@@ -1,0 +1,1 @@
+tests/refunds/test_refund.py: test `test_refund.py::test_refund` lost assertions (1 before, 0 now, with those in `check_total`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.

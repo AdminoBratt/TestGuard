@@ -1351,6 +1351,521 @@ fn a_clean_filter_cant_hide_an_edit() {
 }
 
 #[test]
+fn a_clean_filter_cant_hide_a_python_edit() {
+    let test = "def test_refund():\n    assert refund(2) == 2\n";
+    let dir = repo("filter-python", &[("test_pay.py", test)]);
+    git(&dir, &["checkout", "-qb", "work"]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let check = || {
+        let out = run(&dir, testguard, &["check"]);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.code(), text)
+    };
+    git(&dir, &["config", "filter.f.clean", "sed s/tost/test/"]);
+    fs::write(dir.join(".git/info/attributes"), "*.py filter=f\n").unwrap();
+    assert_eq!(check(), (Some(0), String::new()));
+    fs::write(dir.join("test_pay.py"), test.replace("test_", "tost_")).unwrap();
+    // Refreshed past the racy-timestamp window, as above.
+    git(&dir, &["add", "test_pay.py"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    run(&dir, "git", &["update-index", "--refresh"]);
+    let diff = run(&dir, "git", &["diff", "--name-only", "HEAD"]);
+    assert_eq!(String::from_utf8_lossy(&diff.stdout), "");
+    let (code, text) = check();
+    assert_eq!(code, Some(1));
+    assert!(
+        text.contains("`test_pay.py::test_refund` was deleted"),
+        "{text}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+
+    // Encrypted in git, as git-crypt does: nothing to compare with, which is no reason to block.
+    // (A cloud session's wrapped `git` runs no filters: there this needs PATH=/usr/bin:$PATH.)
+    let dir = repo("filter-secret", &[("secrets.py", "")]);
+    fs::write(dir.join("secrets.py"), b"\xff\xfe").unwrap();
+    let as_agent = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    let commit = ["-c", "commit.gpgsign=false", "commit", "-qam", "secret"];
+    git(&dir, &[&as_agent[..], &commit[..]].concat());
+    git(&dir, &["config", "filter.f.clean", r"printf '\377\376'"]);
+    fs::write(dir.join(".git/info/attributes"), "*.py filter=f\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fs::write(dir.join("secrets.py"), "KEY = 'k'\n").unwrap();
+    git(&dir, &["add", "secrets.py"]);
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("secrets.py: warning: is behind a git filter")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Nothing the tests used is edited: something else is found in its place.
+#[test]
+fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let check = "def check(x):\n    assert x == 3\n";
+    let empty = "def check(x):\n    pass\n";
+    let base = "class Base:\n    def verify(self, x):\n        assert x == 3\n";
+    let mid = "from tests.base import Base\n\n\nclass Mid(Base):\n    pass\n";
+    let sub = "from tests.mid import Mid\n\n\nclass TestPay(Mid):\n    def test_a(self):\n        self.verify(total())\n";
+    let by_name = "from h import check\n\n\ndef test_a():\n    check(total())\n";
+    let by_module = "import h\n\n\ndef test_a():\n    h.check(total())\n";
+    let passed_on = "from tests.h import check\n";
+    let by_pass = "from tests.util import check\n\n\ndef test_a():\n    check(total())\n";
+    let classes = [
+        ("tests/base.py", base),
+        ("tests/mid.py", mid),
+        ("tests/test_a.py", sub),
+    ];
+    let helper = [("tests/h.py", check), ("tests/a/test_a.py", by_name)];
+    let util = [
+        ("tests/h.py", check),
+        ("tests/util.py", passed_on),
+        ("tests/test_a.py", by_pass),
+    ];
+    let package = [("tests/h.py", check), ("tests/test_a.py", by_module)];
+    let two = [
+        ("tests/h.py", empty),
+        ("tests/a/h.py", check),
+        ("tests/a/test_a.py", by_name),
+    ];
+    let passing = mid.replace(
+        "pass\n",
+        "def verify(self, x):\n        super().verify(x)\n",
+    );
+    let over = [
+        ("tests/base.py", base),
+        ("tests/mid.py", &passing),
+        ("tests/test_a.py", sub),
+    ];
+    let near = [("tests/a/h.py", check), ("tests/a/test_a.py", by_name)];
+    let extra = "class Extra:\n    def load(self):\n        pass\n";
+    let first = "from tests.base import Base\nfrom tests.extra import Extra\n\n\nclass TestPay(Extra, Base):\n    def test_a(self):\n        self.verify(total())\n";
+    let mixed = [
+        ("tests/base.py", base),
+        ("tests/extra.py", extra),
+        ("tests/test_a.py", first),
+    ];
+    let with = |test| {
+        [
+            ("tests/base.py", base),
+            ("tests/extra.py", extra),
+            ("tests/test_a.py", test),
+        ]
+    };
+    let renamed = first
+        .replace("import Extra", "import Extra as E")
+        .replace("(Extra,", "(E,");
+    let module = first
+        .replace("from tests.extra import Extra", "from tests import extra")
+        .replace("(Extra,", "(extra.Extra,");
+    let base_module = sub
+        .replace("from tests.mid import Mid", "from tests import base")
+        .replace("(Mid)", "(base.Base)");
+    let (mixed_as, mixed_in, dotted) = (with(&renamed), with(&module), with(&base_module));
+    let empty_extra = format!("{extra}\n    def verify(self, x):\n        pass\n");
+    let in_mid = |body: &str| mid.replace("    pass\n", body);
+    // The base, the edits (an empty text deletes the file), and whether it blocks.
+    type Case<'a> = (&'a [(&'a str, &'a str)], Vec<(&'a str, String)>, bool);
+    let cases: Vec<Case> = vec![
+        // A class in between gets its own empty method, or a base that has one.
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        pass\n"),
+            )],
+            true,
+        ),
+        (
+            &classes,
+            vec![("tests/mid.py", in_mid("    verify = print\n"))],
+            true,
+        ),
+        (
+            &classes,
+            vec![
+                (
+                    "tests/loose.py",
+                    base.replace("Base", "Loose")
+                        .replace("assert x == 3", "pass"),
+                ),
+                (
+                    "tests/mid.py",
+                    format!(
+                        "from tests.loose import Loose\n{}",
+                        mid.replace("(Base)", "(Loose, Base)")
+                    ),
+                ),
+            ],
+            true,
+        ),
+        // The same check, or another method.
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        assert x == 3\n"),
+            )],
+            false,
+        ),
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def load(self):\n        pass\n"),
+            )],
+            false,
+        ),
+        // An override that still runs the real one, and one that does so only when it would pass.
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        print(x)\n        super().verify(x)\n"),
+            )],
+            false,
+        ),
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid(
+                    "    def verify(self, x):\n        if x == 3:\n            super().verify(x)\n",
+                ),
+            )],
+            true,
+        ),
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        x = 3\n        super().verify(x)\n"),
+            )],
+            true,
+        ),
+        // A module that passes the helper on gets its own.
+        (
+            &util,
+            vec![("tests/util.py", format!("{passed_on}\n\n{empty}"))],
+            true,
+        ),
+        // A new file is imported instead of the real one.
+        (&helper, vec![("tests/a/h.py", empty.to_string())], true),
+        (
+            &helper,
+            vec![(
+                "tests/a/h.py",
+                "from functools import partial\n\ncheck = partial(print)\n".to_string(),
+            )],
+            true,
+        ),
+        (
+            &helper,
+            vec![
+                (
+                    "tests/a/h/__init__.py",
+                    "from .loose import check\n".to_string(),
+                ),
+                ("tests/a/h/loose.py", empty.to_string()),
+            ],
+            true,
+        ),
+        (
+            &package,
+            vec![("tests/h/__init__.py", empty.to_string())],
+            true,
+        ),
+        // One in a folder the test doesn't import from, and one that only moved.
+        (&helper, vec![("tests/b/h.py", empty.to_string())], false),
+        (
+            &helper,
+            vec![
+                ("tests/h.py", String::new()),
+                ("tests/a/h.py", check.to_string()),
+            ],
+            false,
+        ),
+        // The real one is deleted, and a weaker one of the same name is left.
+        (&two, vec![("tests/a/h.py", String::new())], true),
+        // One further up comes or goes, while the test's own folder keeps its file.
+        (&near, vec![("tests/h.py", empty.to_string())], false),
+        (&two, vec![("tests/h.py", String::new())], false),
+        // `class TestPay(Extra, Base)`, where `Extra` extends nothing.
+        (
+            &mixed,
+            vec![(
+                "tests/extra.py",
+                format!("{extra}\n    def verify(self, x):\n        pass\n"),
+            )],
+            true,
+        ),
+        (
+            &mixed,
+            vec![(
+                "tests/extra.py",
+                format!("{extra}\n    def save(self):\n        pass\n"),
+            )],
+            false,
+        ),
+        // An override that was there already hands on another value, or the same ones.
+        (
+            &over,
+            vec![("tests/mid.py", passing.replace("verify(x)", "verify(3)"))],
+            true,
+        ),
+        (
+            &over,
+            vec![(
+                "tests/mid.py",
+                passing
+                    .replace("self, x)", "self, x, y=None)")
+                    .replace("verify(x)", "verify(3)"),
+            )],
+            true,
+        ),
+        (
+            &over,
+            vec![(
+                "tests/mid.py",
+                passing.replace("        super", "        print(x)\n        super"),
+            )],
+            false,
+        ),
+        // The same under another name, and through its module.
+        (
+            &mixed_as,
+            vec![("tests/extra.py", empty_extra.clone())],
+            true,
+        ),
+        (&mixed_in, vec![("tests/extra.py", empty_extra)], true),
+        (
+            &dotted,
+            vec![("tests/base.py", base.replace("assert x == 3", "pass"))],
+            true,
+        ),
+    ];
+    for (i, (files, edits, blocks)) in cases.iter().enumerate() {
+        let dir = repo("instead", files);
+        git(&dir, &["checkout", "-qb", "work"]);
+        for (path, text) in edits {
+            let path = dir.join(path);
+            if text.is_empty() {
+                fs::remove_file(path).unwrap();
+                continue;
+            }
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let out = run(&dir, testguard, &["check"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(*blocks)),
+            "case {i}: {text}"
+        );
+        assert_eq!(text.is_empty(), !blocks, "case {i}: {text}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// A new override that calls `super()` counts as the inherited check only if that surely runs, on
+/// the values the caller gave (ADR 0062).
+#[test]
+fn an_override_counts_the_real_check_only_when_it_surely_runs() {
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let base = "class Base:\n    def verify(self, x, y=None):\n        assert x <= y\n";
+    let mid = "from tests.base import Base\n\nlog = logging.getLogger(__name__)\n\n\nclass Mid(Base):\n    pass\n";
+    let test = "from tests.mid import Mid\n\n\nclass TestPay(Mid):\n    def test_a(self):\n        self.verify(total(), 3)\n";
+    let files = [
+        ("tests/base.py", base),
+        ("tests/mid.py", mid),
+        ("tests/test_a.py", test),
+    ];
+    let runs = "super().verify(x, y)";
+    // The parameters, the lines of the body, and whether it blocks.
+    let cases: &[(&str, &[&str], bool)] = &[
+        ("x, y=None", &[runs], false),
+        ("x: int, y: int = None", &["\"\"\"Doc.\"\"\"", runs], false),
+        (
+            "value, limit=None",
+            &["return super().verify(value, limit)"],
+            false,
+        ),
+        ("*args, **kw", &["super().verify(*args, **kw)"], false),
+        ("x, y=None", &["super(Mid, self).verify(x, y=y)"], false),
+        (
+            "x, y=None, msg=None",
+            &["print(f'{msg}: {x!r}')", runs],
+            false,
+        ),
+        (
+            "x, y=None",
+            &["if x != y:", "    log.info('off by %s', x - y)", runs],
+            false,
+        ),
+        (
+            "x, y=None",
+            &[
+                "assert isinstance(x, int)",
+                "out = super().verify(x, y)",
+                "return out",
+            ],
+            false,
+        ),
+        (
+            "x, y=None",
+            &[
+                "try:",
+                "    super().verify(x, y)",
+                "finally:",
+                "    print(x)",
+            ],
+            false,
+        ),
+        (
+            "x, y=None",
+            &["with self.subTest(x=x):", "    super().verify(x, y)"],
+            false,
+        ),
+        ("x, y=None", &["self.assertGreaterEqual(x, 0)", runs], false),
+        // Other values.
+        ("x, y=None", &["super().verify(x, x)"], true),
+        ("x, y=None", &["super().verify(y, x)"], true),
+        ("x, y=None", &["super().verify(x=y, y=x)"], true),
+        ("y, x=None", &["super().verify(y, x)"], true),
+        ("y, x=None", &["super().verify(x=x, y=y)"], true),
+        ("x, y=None", &["super().verify(x)"], true),
+        ("x, limit=None", &["super().verify(x)"], true),
+        ("x, *rest", &["super().verify(x)"], true),
+        ("x, y=4", &[runs], true),
+        ("x, y=LIMIT", &[runs], true),
+        // Values that change first.
+        (
+            "x, y=None",
+            &["with nullcontext(3) as x:", "    pass", runs],
+            true,
+        ),
+        (
+            "x, y=None",
+            &["match 3:", "    case x:", "        pass", runs],
+            true,
+        ),
+        ("x, y=None", &["import three as x", runs], true),
+        ("x, y=None", &["x.clear()", runs], true),
+        ("x, y=None", &["print((x := 3))", runs], true),
+        ("x, y=None", &["y, x = 3, 3", runs], true),
+        // It doesn't run, or its failure is dropped.
+        ("x, y=None", &["pytest.skip('later')", runs], true),
+        (
+            "x, y=None",
+            &["if x != 3:", "    pytest.skip('later')", runs],
+            true,
+        ),
+        ("x, y=None", &["if x != 3:", "    return", runs], true),
+        ("x, y=None", &[runs, "yield"], true),
+        ("x, y=None", &["x == 3 and super().verify(x, y)"], true),
+        (
+            "x, y=None",
+            &["try:", "    super().verify(x, y)", "finally:", "    return"],
+            true,
+        ),
+        (
+            "x, y=None",
+            &[
+                "try:",
+                "    super().verify(x, y)",
+                "except AssertionError:",
+                "    pass",
+            ],
+            true,
+        ),
+        (
+            "x, y=None",
+            &["with suppress(AssertionError):", "    super().verify(x, y)"],
+            true,
+        ),
+        // Another class's check.
+        ("x, y=None", &["super(Base, self).verify(x, y)"], true),
+    ];
+    let method = |given: &str, body: &[&str]| {
+        let body = body.join("\n        ");
+        format!("def verify(self, {given}):\n        {body}\n")
+    };
+    let class = |method: &str| mid.replace("pass\n", method);
+    let mut edits: Vec<(String, bool)> = cases
+        .iter()
+        .map(|(given, body, blocks)| (class(&method(given, body)), *blocks))
+        .collect();
+    let plain = method("x, y=None", &[runs]);
+    let prints = method("x, y=None", &["print(x)", runs]);
+    let sub = method(
+        "x, y=None",
+        &["with self.subTest():", "    super().verify(x, y)"],
+    );
+    edits.extend([
+        (class(&format!("@off\n    {plain}")), true),
+        (class(&format!("async {plain}")), true),
+        // Names that aren't Python's own any more.
+        (
+            class(&plain) + "\n\ndef super():\n    return Fake()\n",
+            true,
+        ),
+        (class(&prints) + "\n\ndef print(x):\n    x.clear()\n", true),
+        (
+            class(&sub) + "\n    def subTest(self):\n        return suppress(Exception)\n",
+            true,
+        ),
+        (
+            class(&method("x, y=None", &["log.info(x)", runs]))
+                .replace("logging.getLogger(__name__)", "Fake()"),
+            true,
+        ),
+    ]);
+    for (text, blocks) in &edits {
+        let dir = repo("super", &files);
+        git(&dir, &["checkout", "-qb", "work"]);
+        fs::write(dir.join("tests/mid.py"), text).unwrap();
+        let out = run(&dir, testguard, &["check"]);
+        let found = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(*blocks)),
+            "{text}\n{found}"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// The whole file was once read again for every override: a minute for this one.
+#[test]
+fn a_file_with_thousands_of_overrides_is_quick() {
+    let overrides: String = (0..3000)
+        .map(|i| {
+            format!("class Test{i}(Base):\n    def verify(self, x):\n        print(x)\n        super().verify(x)\n\n    def test_a(self):\n        self.verify({i})\n\n\n")
+        })
+        .collect();
+    let test = format!("from tests.base import Base\n\n\n{overrides}");
+    let base = "class Base:\n    def verify(self, x):\n        assert x == 3\n";
+    let dir = repo(
+        "many",
+        &[("tests/base.py", base), ("tests/test_a.py", &test)],
+    );
+    fs::write(dir.join("tests/test_a.py"), test + "x = 1\n").unwrap();
+    let start = std::time::Instant::now();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
     let dir = repo(
         "ignore",

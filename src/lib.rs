@@ -282,7 +282,53 @@ pub fn python_module_paths(path: &str, module: &str) -> Vec<String> {
 pub const BASE_HOPS: usize = 5;
 
 /// One side's Python files by path, read (`python::module`).
-type Modules<'a> = HashMap<&'a str, Arc<python::Module>>;
+struct Modules<'a> {
+    by_path: HashMap<&'a str, Arc<python::Module>>,
+    /// Those that the other side doesn't have.
+    only_here: HashSet<&'a str>,
+}
+
+impl<'a> std::ops::Deref for Modules<'a> {
+    type Target = HashMap<&'a str, Arc<python::Module>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.by_path
+    }
+}
+
+impl Modules<'_> {
+    /// `python_module_paths`, with the files only this side has first. Which of two files with the
+    /// same module name Python takes depends on `sys.path`, but one that comes or goes in a change
+    /// is taken to be the one the tests got: a new `tests/a/h.py` hides `tests/h.py` (ADR 0062).
+    /// Not one above a file that stays: a new `tests/h.py` leaves `tests/a/h.py` in place.
+    fn paths(&self, path: &str, module: &str) -> Vec<String> {
+        let mut paths = python_module_paths(path, module);
+        let one_sided = |p: &String| self.only_here.contains(p.as_str());
+        // They go from the root down, each folder's `h.py` before its `h/`, which Python prefers.
+        // The root and `src/` come in no order.
+        let place = |p: &String| {
+            let at = paths.iter().rposition(|q| q == p).unwrap_or_default();
+            if at < 4 && paths.len() > 2 {
+                at % 2
+            } else {
+                at
+            }
+        };
+        let stays = paths
+            .iter()
+            .filter(|p| self.by_path.contains_key(p.as_str()) && !one_sided(p))
+            .map(place)
+            .max();
+        let hidden: Vec<String> = paths
+            .iter()
+            .filter(|p| one_sided(p) && stays.is_some_and(|s| s > place(p)))
+            .cloned()
+            .collect();
+        paths.retain(|p| !hidden.contains(p));
+        paths.sort_by_key(|p| !self.only_here.contains(p.as_str()));
+        paths
+    }
+}
 
 fn python_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>) -> Modules<'_> {
     let modules = unread_modules(files, side);
@@ -292,11 +338,19 @@ fn python_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>)
 
 /// The same, each parsed only when it is asked something.
 fn unread_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>) -> Modules<'_> {
-    files
-        .iter()
-        .filter(|f| f.path.ends_with(".py"))
-        .filter_map(|f| Some((f.path.as_str(), python::module(side(f)?))))
-        .collect()
+    let python = files.iter().filter(|f| f.path.ends_with(".py"));
+    let mut modules = Modules {
+        by_path: HashMap::new(),
+        only_here: HashSet::new(),
+    };
+    for f in python {
+        let Some(text) = side(f) else { continue };
+        modules.by_path.insert(&f.path, python::module(text));
+        if f.before.is_none() || f.after.is_none() {
+            modules.only_here.insert(&f.path);
+        }
+    }
+    modules
 }
 
 /// The names `path` imports that are test classes in their module, through a chain of such
@@ -467,8 +521,12 @@ fn find_class(
             .collect(),
     };
     for (from, name) in from {
-        for path in python_module_paths(path, &from) {
+        for path in modules.paths(path, &from) {
+            let before = out.len();
             find_class(&path, name, modules, seen, out);
+            if out.len() > before && modules.only_here.contains(path.as_str()) {
+                break;
+            }
         }
     }
 }
@@ -1036,8 +1094,16 @@ impl<'a> Helpers<'a> {
         let mut more = Vec::new();
         // The calls made for their checks first, so a function called both ways counts as those.
         let (first, rest): (Vec<_>, Vec<_>) = func.calls.iter().partition(|c| c.checking);
+        let mut parents = HashMap::new();
         for call in first.into_iter().chain(rest) {
-            let Some(found) = self.resolve(path, &call.callee, class) else {
+            let found = match call.callee.rsplit_once('.') {
+                Some(("super()", name)) => parents
+                    .entry(name)
+                    .or_insert_with(|| self.parent(path, &of, name, &func.text))
+                    .clone(),
+                _ => self.resolve(path, &call.callee, class),
+            };
+            let Some(found) = found else {
                 continue;
             };
             let Some((module, helper)) = self
@@ -1357,7 +1423,7 @@ impl<'a> Helpers<'a> {
                 from.extend(imports.map(|i| (i.as_module(), name)));
             }
             let paths = from.iter().flat_map(|(from, name)| {
-                let paths = python_module_paths(&path, from).into_iter();
+                let paths = self.modules.paths(&path, from).into_iter();
                 paths.map(|p| (p, name.to_string()))
             });
             let paths: Vec<Found> = paths.filter(|(p, _)| self.module(p).is_some()).collect();
@@ -1680,8 +1746,19 @@ impl<'a> Helpers<'a> {
         name: &str,
         seen: &mut HashSet<Found>,
     ) -> Option<Found> {
-        let mut paths = python_module_paths(path, module).into_iter();
-        paths.find_map(|p| self.named(&p, name, seen))
+        for p in self.modules.paths(path, module) {
+            if let Some(found) = self.named(&p, name, seen) {
+                return Some(found);
+            }
+            // It gives the name in a way testguard can't follow (`check = partial(print)`).
+            let module = self.modules.get(p.as_str());
+            if self.modules.only_here.contains(p.as_str())
+                && module.is_some_and(|m| !python::mentions(&m.source, name).is_empty())
+            {
+                return None;
+            }
+        }
+        None
     }
 
     /// The function `name` is in `path`: its own, or one it imports, through any modules that
@@ -1697,6 +1774,20 @@ impl<'a> Helpers<'a> {
         }
         passed_on(module.imports().iter().rev(), name)
             .find_map(|(from, name)| self.function(path, from, name, seen))
+    }
+
+    /// The method that `super().name()` runs in the method `id` of `path`, whose text is `own`, if
+    /// it gets the same values. Not of a setup or teardown, which `providers` follows.
+    fn parent(&self, path: &str, id: &str, name: &str, own: &str) -> Option<Found> {
+        if METHODS.contains(&name) {
+            return None;
+        }
+        let (class, _) = id.rsplit_once("::")?;
+        let (_, code) = self.module(path)?;
+        let mut bases = code.classes.get(class)?.iter();
+        let found = bases.find_map(|base| self.method(path, base, name, &mut HashSet::new()))?;
+        let method = self.module(&found.0)?.1.functions.get(&found.1)?;
+        python::hands_on(own, &method.text, name).then_some(found)
     }
 
     /// The method `name` of `class` in `path`, or of the first base class that has it.
@@ -1730,8 +1821,18 @@ impl<'a> Helpers<'a> {
             {
                 return Some(Found::default());
             }
-            passed_on(module.imports().iter().rev(), base).find_map(|(from, base)| {
-                let paths = python_module_paths(path, from);
+            // `helpers.Base`, or an imported `Base`.
+            let from: Vec<(String, &str)> = match base.rsplit_once('.') {
+                Some((object, base)) => {
+                    let imports = module.imports().iter().filter(|i| i.local == object);
+                    imports.map(|i| (i.as_module(), base)).collect()
+                }
+                None => passed_on(module.imports().iter().rev(), base)
+                    .map(|(from, base)| (from.to_string(), base))
+                    .collect(),
+            };
+            from.into_iter().find_map(|(from, base)| {
+                let paths = self.modules.paths(path, &from);
                 paths.iter().find_map(|p| self.method(p, base, name, seen))
             })
         })

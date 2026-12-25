@@ -3,6 +3,7 @@
 use crate::expected::{self, Expected, own_code};
 use crate::fakes::{self, Fakes};
 use crate::parse::{matches, matches_at};
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tree_sitter::{Node, Parser, Query, Tree};
@@ -979,6 +980,7 @@ struct Ctx<'a> {
     hollow: HashSet<String>,
     /// What the names of the module and its classes are set to.
     values: expected::Scope<'a, 'a>,
+    own_names: OwnNames<'a>,
 }
 
 /// What the files show about whether a test runs.
@@ -1770,6 +1772,7 @@ pub fn tests(
         helpers: Vec::new(),
         hollow,
         values: expected::Scope::new(root, source),
+        own_names: OwnNames::new(root, source),
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
@@ -2091,7 +2094,14 @@ fn walk<'a>(
         if ctx.test_fns.contains(&def.id()) && !(ctx.unittest_only && prefix.is_empty()) {
             let body = def.child_by_field_name("body");
             let func = body.map_or_else(Func::default, |b| {
-                func(b, source, ctx.assertions, &ctx.hollow, false)
+                func(
+                    b,
+                    source,
+                    ctx.assertions,
+                    &ctx.hollow,
+                    false,
+                    &ctx.own_names,
+                )
             });
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
@@ -3100,6 +3110,7 @@ fn func(
     assertions: &Query,
     hollow: &HashSet<String>,
     helper: bool,
+    names: &OwnNames,
 ) -> Func {
     let mut defs = Vec::new();
     functions(body, source, &mut defs);
@@ -3209,10 +3220,13 @@ fn func(
             // A nested def's own assertions are already in this body's.
             && !defs.iter().any(|d| name(d) == Some(&source[f.byte_range()]))
         {
+            let of_parent =
+                passes_on(n, body, names).then(|| format!("super().{}", call_name(n, source)));
             let callee = &source[f.byte_range()];
-            let dotted = callee
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
+            let dotted = of_parent.is_some()
+                || callee
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
             let check = place(n);
             // An assertion that was left out checks nothing, whatever it calls.
             if check.is_some() || !found.iter().any(|a| a.id() == n.id()) && !only_writes(n, callee)
@@ -3221,14 +3235,15 @@ fn func(
                 if let Some(p) = parent.filter(|p| p.kind() == "await") {
                     parent = p.parent();
                 }
-                let alone = parent.is_some_and(|p| {
-                    matches!(p.kind(), "expression_statement" | "return_statement")
-                });
+                let alone = of_parent.is_some()
+                    || parent.is_some_and(|p| {
+                        matches!(p.kind(), "expression_statement" | "return_statement")
+                    });
                 starts.push(n.start_byte());
                 calls.push(Call {
                     // Not all of `a.b().c()`: in a long chain that text would be copied at each call.
                     callee: match dotted {
-                        true => callee.to_string(),
+                        true => of_parent.unwrap_or_else(|| callee.to_string()),
                         false => match f.child_by_field_name("attribute") {
                             Some(name) => format!(".{}", &source[name.byte_range()]),
                             None => "(...)".to_string(),
@@ -3345,6 +3360,368 @@ fn func(
         fakes: fakes::of_function(body, source),
         text: source[whole.byte_range()].into(),
     }
+}
+
+/// Whether `call` is a `super().check(x)` that surely runs in a method with this body, so that the
+/// test still gets the inherited check. It has to stand alone, with only `harmless` code before
+/// it: anything else can skip, return or change what the parent gets. `hands_on` reads the values.
+fn passes_on(call: Node, body: Node, file: &OwnNames) -> bool {
+    let source = file.source;
+    let text = |n: Node| &source[n.byte_range()];
+    let function = call.child_by_field_name("function");
+    let object = function.and_then(|f| f.child_by_field_name("object"));
+    let Some(object) = object.filter(|o| o.kind() == "call" && call_name(*o, source) == "super")
+    else {
+        return false;
+    };
+    // No decorator: that would stand between the two.
+    let method = body.parent().filter(|m| m.kind() == "function_definition");
+    let class = method.and_then(|m| m.parent()).and_then(|b| b.parent());
+    let (Some(method), Some(class)) = (method, class.filter(|c| c.kind() == "class_definition"))
+    else {
+        return false;
+    };
+    let Some(given) = method.child_by_field_name("parameters") else {
+        return false;
+    };
+    // `super(Base, self)` skips the check in `Base`.
+    let named = positional(object);
+    let own = [class.child_by_field_name("name"), given.named_child(0)];
+    let own = own.map(|n| n.map(text));
+    if !named.is_empty() && !named.iter().map(|n| Some(text(*n))).eq(own) {
+        return false;
+    }
+    let harmless = |n: Node| harmless(n, file, text(given));
+    let mut awaited = false;
+    let mut at = call;
+    while at != body {
+        let Some(parent) = at.parent() else {
+            return false;
+        };
+        let part = |field| parent.child_by_field_name(field) == Some(at);
+        let others = || children(parent).into_iter().filter(|c| *c != at);
+        let runs = match parent.kind() {
+            "await" => {
+                awaited = true;
+                true
+            }
+            "return_statement" | "expression_statement" => true,
+            "assignment" => {
+                let left = parent.child_by_field_name("left");
+                part("right") && left.is_some_and(|l| l.kind() == "identifier")
+            }
+            // Read only as far as needed: a method can have thousands of such calls.
+            "block" => parent
+                .named_children(&mut parent.walk())
+                .take_while(|c| *c != at)
+                .all(harmless),
+            // A `return` in a `finally` drops the failure, and an `except` can catch it.
+            "try_statement" => {
+                part("body") && others().all(|c| c.kind() == "finally_clause" && harmless(c))
+            }
+            "with_statement" => {
+                part("body")
+                    && !text(parent).starts_with("async")
+                    && others().flat_map(children).all(|item| {
+                        let value = item.child_by_field_name("value");
+                        value.is_some_and(|v| {
+                            v.kind() == "call"
+                                && call_text(v, source) == "self.subTest"
+                                && file.untouched("subTest")
+                                && v.child_by_field_name("arguments").is_some_and(harmless)
+                        })
+                    })
+            }
+            _ => false,
+        };
+        if !runs {
+            return false;
+        }
+        at = parent;
+    }
+    awaited == text(method).starts_with("async") && !yields(body) && file.untouched("super")
+}
+
+/// The function of a call as written: `self.subTest`.
+fn call_text<'s>(call: Node, source: &'s str) -> &'s str {
+    let function = call.child_by_field_name("function");
+    function.map_or("", |f| &source[f.byte_range()])
+}
+
+/// Whether running `node` can't skip, return, or change what is in one of the parameters `given`:
+/// it only logs, looks at values and sets new names.
+/// shortcut: a base class in another file can replace `self.assertTrue` or `self.subTest`, follow
+/// those too when a cheat does it.
+fn harmless(node: Node, file: &OwnNames, given: &str) -> bool {
+    let source = file.source;
+    let all = |n: Node| {
+        let mut inner = children(n).into_iter();
+        inner.all(|c| harmless(c, file, given))
+    };
+    match node.kind() {
+        "comment" | "pass_statement" | "identifier" | "integer" | "float" | "true" | "false"
+        | "none" | "string_start" | "string_content" | "string_end" | "escape_sequence"
+        | "type_conversion" | "format_specifier" => true,
+        // `3 in x` uses up a generator.
+        "comparison_operator" => mentions(&source[node.byte_range()], "in").is_empty() && all(node),
+        "assignment" => {
+            let left = node.child_by_field_name("left");
+            let own = left.is_some_and(|l| {
+                l.kind() == "identifier" && mentions(given, &source[l.byte_range()]).is_empty()
+            });
+            let right = node.child_by_field_name("right");
+            own && right.is_none_or(|r| harmless(r, file, given))
+        }
+        "call" => {
+            let callee = call_text(node, source);
+            let known = match callee.rsplit_once('.') {
+                None => {
+                    matches!(
+                        callee,
+                        "print" | "isinstance" | "len" | "repr" | "str" | "type"
+                    ) && file.untouched(callee)
+                }
+                Some(("self", name)) => {
+                    matches!(
+                        name,
+                        "assertEqual"
+                            | "assertNotEqual"
+                            | "assertTrue"
+                            | "assertFalse"
+                            | "assertIs"
+                            | "assertIsNone"
+                            | "assertIsNotNone"
+                            | "assertIsInstance"
+                            | "assertNotIsInstance"
+                            | "assertIsNot"
+                            | "assertGreater"
+                            | "assertGreaterEqual"
+                            | "assertLess"
+                            | "assertLessEqual"
+                            | "assertAlmostEqual"
+                            | "assertNotAlmostEqual"
+                    ) && file.untouched(name)
+                }
+                Some((object, name)) => {
+                    let level = matches!(
+                        name,
+                        "debug" | "info" | "warning" | "error" | "exception" | "critical"
+                    );
+                    level && mentions(given, object).is_empty() && file.logger(object)
+                }
+            };
+            let arguments = node.child_by_field_name("arguments");
+            known && arguments.is_some_and(all)
+        }
+        "expression_statement"
+        | "block"
+        | "if_statement"
+        | "elif_clause"
+        | "else_clause"
+        | "finally_clause"
+        | "assert_statement"
+        | "argument_list"
+        | "keyword_argument"
+        | "attribute"
+        | "subscript"
+        | "binary_operator"
+        | "boolean_operator"
+        | "not_operator"
+        | "unary_operator"
+        | "conditional_expression"
+        | "parenthesized_expression"
+        | "tuple"
+        | "list"
+        | "dictionary"
+        | "pair"
+        | "string"
+        | "concatenated_string"
+        | "interpolation" => all(node),
+        _ => false,
+    }
+}
+
+/// What a file does with names it may have replaced, such as `print`. Each is looked up once: a
+/// file can have thousands of methods that call `super()`.
+struct OwnNames<'a> {
+    root: Node<'a>,
+    source: &'a str,
+    known: RefCell<HashMap<String, bool>>,
+}
+
+impl<'a> OwnNames<'a> {
+    fn new(root: Node<'a>, source: &'a str) -> Self {
+        let known = RefCell::default();
+        OwnNames {
+            root,
+            source,
+            known,
+        }
+    }
+
+    /// Whether `fine` holds wherever `name` stands in the code, given its place and its node.
+    fn everywhere(&self, name: &str, fine: impl Fn(usize, Node) -> bool) -> bool {
+        if let Some(known) = self.known.borrow().get(name) {
+            return *known;
+        }
+        let answer = mentions(self.source, name).into_iter().all(|at| {
+            let node = self.root.descendant_for_byte_range(at, at + name.len());
+            node.is_none_or(|n| n.kind() != "identifier" || fine(at, n))
+        });
+        self.known.borrow_mut().insert(name.to_string(), answer);
+        answer
+    }
+
+    /// Whether the builtin or inherited `name` is still the original in this file: it is only
+    /// called or passed on.
+    fn untouched(&self, name: &str) -> bool {
+        self.everywhere(name, |_, n| {
+            n.parent().is_some_and(|p| {
+                matches!(
+                    p.kind(),
+                    "call"
+                        | "argument_list"
+                        | "keyword_argument"
+                        | "attribute"
+                        | "type"
+                        | "binary_operator"
+                )
+            })
+        })
+    }
+
+    /// Whether `name` is the `logging` module or a logger this file gets from it, and is only
+    /// used to call something of it.
+    fn logger(&self, name: &str) -> bool {
+        let (before, after) = match name {
+            "logging" => ("import ", "\n"),
+            _ => ("", " = logging.getLogger("),
+        };
+        let source = self.source;
+        source.contains(&format!("{before}{name}{after}"))
+            && self.everywhere(name, |at, n| {
+                let calls = n
+                    .parent()
+                    .filter(|p| p.kind() == "attribute")
+                    .and_then(|p| p.parent())
+                    .is_some_and(|p| p.kind() == "call");
+                let rest = &source[at + name.len()..];
+                calls || source[..at].ends_with(before) && rest.starts_with(after)
+            })
+    }
+}
+
+/// Whether each `super().name(...)` in the method `own` gives the method `parent` what the caller
+/// gave `own`: every parameter once and in order. Both are the text of a `def`.
+pub fn hands_on(own: &str, parent: &str, name: &str) -> bool {
+    let (Ok(own_tree), Ok(parent_tree)) = (parse(own), parse(parent)) else {
+        return false;
+    };
+    fn def(tree: &Tree) -> Option<Node<'_>> {
+        let first = tree.root_node().named_child(0);
+        first.filter(|n| n.kind() == "function_definition")
+    }
+    let (Some(method), Some(above)) = (def(&own_tree), def(&parent_tree)) else {
+        return false;
+    };
+    // Without its `await`, or behind a `yield`, the parent's check doesn't run.
+    let body = above.child_by_field_name("body");
+    if own.starts_with("async") != parent.starts_with("async") || body.is_none_or(yields) {
+        return false;
+    }
+    let (mine, theirs) = (parameters(method, own), parameters(above, parent));
+    let star = theirs.iter().any(|p| p.name.starts_with('*'));
+    let place = |name: &str| theirs.iter().position(|p| p.name == name);
+    let passed = |call: Node| {
+        let arguments = call.child_by_field_name("arguments");
+        let arguments = arguments.map(children).unwrap_or_default();
+        let same = arguments.len() <= mine.len()
+            && arguments
+                .iter()
+                .zip(&mine)
+                .enumerate()
+                .all(|(i, (arg, p))| {
+                    let text = &own[arg.byte_range()];
+                    let keyword = arg.kind() == "keyword_argument";
+                    let value = match keyword {
+                        true => text.split_once('=').filter(|(k, v)| k.trim() == v.trim()),
+                        false => Some((text, "")),
+                    };
+                    // Another place in the parent's list is another value for one of its callers.
+                    let moved = !p.name.starts_with('*')
+                        && i < theirs.len()
+                        && !theirs[i].name.starts_with('*')
+                        && theirs[i].name != p.name
+                        && (keyword || place(&p.name).is_some());
+                    let known = place(&p.name).or((i < theirs.len()).then_some(i));
+                    let default = p.default.is_none()
+                        || known.is_some_and(|k| match &theirs[k] {
+                            t if t.name.starts_with('*') => false,
+                            t => t.default.is_none() || p.literal && t.default == p.default,
+                        });
+                    value.is_some_and(|(v, _)| v.trim() == p.name) && !moved && default
+                });
+        // One that isn't passed is new here, so no caller of the parent's gave it.
+        let left = &mine[arguments.len().min(mine.len())..];
+        let all = |p: &Parameter| {
+            mine[..mine.len() - left.len()]
+                .iter()
+                .any(|m| m.name == p.name)
+        };
+        same && (left.is_empty() || !star && theirs.iter().all(all))
+    };
+    let body = method.child_by_field_name("body");
+    let mut calls = body.map(own_code).unwrap_or_default();
+    calls.retain(|n| {
+        let object = n
+            .child_by_field_name("function")
+            .and_then(|f| f.child_by_field_name("object"));
+        n.kind() == "call"
+            && call_name(*n, own) == name
+            && object.is_some_and(|o| o.kind() == "call" && call_name(o, own) == "super")
+    });
+    !calls.is_empty() && calls.into_iter().all(passed)
+}
+
+/// One parameter of a `def`: `x`, `*args` or `**kwargs`.
+struct Parameter {
+    name: String,
+    default: Option<String>,
+    /// Whether the default means the same in every file: `None`, not `LIMIT`.
+    literal: bool,
+}
+
+/// The parameters of a method, without `self`.
+fn parameters(def: Node, source: &str) -> Vec<Parameter> {
+    let list = def.child_by_field_name("parameters");
+    let list = list.map(children).unwrap_or_default().into_iter();
+    let list = list.filter(|p| {
+        !matches!(
+            p.kind(),
+            "comment" | "keyword_separator" | "positional_separator"
+        )
+    });
+    list.skip(1)
+        .map(|p| {
+            let name = match p.kind() {
+                "typed_parameter" => p.named_child(0),
+                "default_parameter" | "typed_default_parameter" => p.child_by_field_name("name"),
+                _ => Some(p),
+            };
+            let text = |n: Node| source[n.byte_range()].to_string();
+            let default = p.child_by_field_name("value");
+            Parameter {
+                name: name.map(text).unwrap_or_default(),
+                default: default.map(text),
+                literal: default.is_some_and(|d| {
+                    matches!(
+                        d.kind(),
+                        "none" | "true" | "false" | "integer" | "float" | "string"
+                    )
+                }),
+            }
+        })
+        .collect()
 }
 
 /// Whether what is in this node may not run: under a condition, or in a loop, an `except` or a
@@ -3719,6 +4096,7 @@ fn wraps(statement: Node, body: Node, source: &str) -> Vec<String> {
 fn code(root: Node, source: &str) -> Result<Code, String> {
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut out = Code::default();
+    let names = OwnNames::new(root, source);
     let mut scopes = vec![(root, String::new())];
     while let Some((scope, prefix)) = scopes.pop() {
         let mut statements = Vec::new();
@@ -3761,7 +4139,8 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 match value.kind() {
                     "lambda" => {
                         if let Some(body) = value.child_by_field_name("body") {
-                            let mut f = func(body, source, assertions, &HashSet::new(), true);
+                            let mut f =
+                                func(body, source, assertions, &HashSet::new(), true, &names);
                             f.noop = !has_call(body);
                             out.functions.insert(id, f);
                         }
@@ -3810,7 +4189,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
             if def.kind() == "function_definition" {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.
-                let f = func(body, source, assertions, &HashSet::new(), true);
+                let f = func(body, source, assertions, &HashSet::new(), true, &names);
                 if source[name.byte_range()].to_lowercase().contains("setup") {
                     for n in own_code(body).iter().filter(|n| n.kind() == "assignment") {
                         if let Some(left) = n.child_by_field_name("left")

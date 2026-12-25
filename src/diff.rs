@@ -184,7 +184,7 @@ fn filter_and_sparse_config(repo: &gix::Repository) -> String {
 
 /// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
 /// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`):
-/// Go files are compared byte for byte instead, and a protected or watched one warns. A
+/// Go and Python files are compared byte for byte instead, and a protected or watched one warns. A
 /// `process` filter runs in place of `clean`, so both count. Git LFS is left out only while every LFS command is its standard
 /// one. No git call when no filter is set, which is nearly always.
 fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
@@ -575,10 +575,10 @@ pub fn changed_files(
                 "" | "true" | "yes" | "on" | "1"
             )
         });
-    // A Go file behind a clean filter: compare the bytes on disk with the base, since git
-    // compares the filter's output.
+    // A Go or Python file behind a clean filter: compare the bytes on disk with the base, since
+    // git compares the filter's output.
     for path in filtered_files(root, &config)? {
-        if !is_go_file(&path) {
+        if !is_go_file(&path) && !path.ends_with(".py") {
             if let Some(what) = protected(&path).or(watched(&path)) {
                 warnings.push(warn(
                     &path,
@@ -597,6 +597,18 @@ pub fn changed_files(
         let disk = std::fs::read(root.join(&path)).ok();
         let kind = match (base, disk) {
             (Some(base), Some(bytes)) if bytes == base => continue,
+            // Encrypted in git (git-crypt), such as a `secrets.py`: there is nothing to compare.
+            (Some(base), Some(_))
+                if path.ends_with(".py") && std::str::from_utf8(&base).is_err() =>
+            {
+                warnings.push(warn(
+                    &path,
+                    "is behind a git filter and isn't text in the merge base, so testguard can't \
+                     tell whether it was edited."
+                        .to_string(),
+                ));
+                continue;
+            }
             (Some(_), Some(_)) => "M",
             (Some(_), None) => "D",
             (None, Some(_)) => "A",
@@ -1072,8 +1084,20 @@ pub fn changed_files(
     // those that name what these make of it (`from tests.real import check`, a function that
     // calls it). A fixture is used without an import, by any test in the conftest's folder.
     let mut weaker: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let edited = files.iter().filter(|f| changed.contains_key(&f.path));
+    // One search for all of them: it reads every test file.
+    let mixed = extended(root, &tracked, edited.flat_map(mixins).collect());
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
         let mut names = weaker_helpers(file);
+        // Nothing imports a new test file, unless it hides one of the same name.
+        let hides = || {
+            tracked
+                .iter()
+                .any(|p| *p != file.path && can_hide(&file.path, p))
+        };
+        if file.before.is_some() || !is_python_test(&file.path, &files) || hides() {
+            names.extend(taking_over(file, &mixed));
+        }
         names.extend(overriding(root, file));
         weaker.insert(file.path.clone(), names);
     }
@@ -1100,9 +1124,9 @@ pub fn changed_files(
             names.extend(weak.iter().cloned());
         }
         let by_module: HashSet<String> = naming(root, &tracked, &words).into_iter().collect();
-        let mut by_name = naming(root, &tracked, &names);
-        by_name.retain(|path| by_module.contains(path) || package_of(path, &weaker));
-        found.extend(by_name);
+        let mut may_use = tracked.clone();
+        may_use.retain(|path| by_module.contains(*path) || package_of(path, &weaker));
+        found.extend(naming(root, &may_use, &names));
         let mut read = HashSet::new();
         for path in found {
             load_configs(&path, &mut files, &mut no_config, &load_if_present)?;
@@ -1440,6 +1464,17 @@ fn module_word(path: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
+/// Whether an import can find `a` or `b`: the same module, in one folder or one above the other.
+fn can_hide(a: &str, b: &str) -> bool {
+    let word = module_word(a);
+    let folder = |path: &str| {
+        let path = path.trim_end_matches(".py").trim_end_matches("/__init__");
+        path[..path.len() - module_word(path).len()].to_string()
+    };
+    let (in_a, in_b) = (folder(a), folder(b));
+    word == module_word(b) && (in_a.starts_with(&in_b) || in_b.starts_with(&in_a))
+}
+
 /// The files in `paths` that hold one of `words` (`python::mentions`). Not `git grep`, which
 /// tries every word on every line: a new release of Django has thousands of them.
 fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> {
@@ -1451,7 +1486,20 @@ fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> 
     let (lookup, search): (Vec<&String>, Vec<&String>) = words
         .iter()
         .partition(|w| words.len() > 8 && !w.is_empty() && w.chars().all(in_word));
-    let lookup: HashSet<&str> = lookup.into_iter().map(String::as_str).collect();
+    let lookup: HashSet<&[u8]> = lookup.into_iter().map(|w| w.as_bytes()).collect();
+    // Nearly every word of a file is told apart by its first byte or its length, far quicker than
+    // by looking it up.
+    let mut starts = [false; 256];
+    for word in &lookup {
+        starts[word[0] as usize] = true;
+    }
+    let shortest = lookup.iter().map(|w| w.len()).min().unwrap_or_default();
+    let longest = lookup.iter().map(|w| w.len()).max().unwrap_or_default();
+    let known = |word: &[u8]| {
+        (shortest..=longest).contains(&word.len())
+            && starts[word[0] as usize]
+            && lookup.contains(word)
+    };
     let found = crate::on_every_core(paths, |path| {
         let path = root.join(path);
         let bytes = match std::fs::read(&path) {
@@ -1464,9 +1512,13 @@ fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> 
             .iter()
             .any(|w| !python::mentions(&text, w).is_empty())
             || !lookup.is_empty()
-                && text
-                    .split(|c| !in_word(c))
-                    .any(|word| lookup.contains(word));
+                && match text.is_ascii() {
+                    true => text
+                        .as_bytes()
+                        .split(|b| !b.is_ascii_alphanumeric() && *b != b'_')
+                        .any(known),
+                    false => text.split(|c| !in_word(c)).any(|w| known(w.as_bytes())),
+                };
         // A link's target is read under its own name.
         names && !path.is_symlink()
     });
@@ -1517,6 +1569,123 @@ fn package_of(path: &str, weaker: &BTreeMap<String, BTreeSet<String>>) -> bool {
     packages.any(|folder| path.starts_with(folder))
 }
 
+/// The names a changed test-code file gives now that its importers got from somewhere else before,
+/// with what uses one in the file: everything in a new file, which can hide another
+/// of the same name (`tests/a/h.py` for `tests/h.py`), and in one that was there a method that can
+/// replace an inherited one, a class with other bases, and a function or import in the place of an
+/// imported name.
+fn taking_over(file: &ChangedFile, mixed: &BTreeSet<String>) -> BTreeSet<String> {
+    let side = |text: &Option<String>| text.as_deref().map(python::module);
+    let (before, Some(after)) = (side(&file.before), side(&file.after)) else {
+        return BTreeSet::new();
+    };
+    if !python::test_code(&file.path) || file.before == file.after {
+        return BTreeSet::new();
+    }
+    let Some(code) = after.code() else {
+        return BTreeSet::new();
+    };
+    let names = |ids: Vec<&String>| -> BTreeSet<String> {
+        let parts = ids.into_iter().flat_map(|id| id.split("::"));
+        users(code, parts.map(str::to_string).collect())
+    };
+    let imports = |m: &python::Module| -> Vec<(String, String, String)> {
+        let all = m.imports().iter().filter(|i| !i.name.is_empty());
+        all.map(|i| (i.local.clone(), i.module.clone(), i.name.clone()))
+            .collect()
+    };
+    let now = imports(&after);
+    let Some(before) = before else {
+        // Every name it assigns is in `sources`.
+        let ids = code.functions.keys().chain(code.sources.keys());
+        let ids = ids.chain(code.classes.keys());
+        return names(ids.chain(now.iter().map(|(local, ..)| local)).collect());
+    };
+    let Some(old) = before.code() else {
+        return BTreeSet::new();
+    };
+    let had = imports(&before);
+    let imported = |name: &str| had.iter().any(|(local, ..)| local == name || local == "*");
+    let new = code.functions.keys();
+    let new = new.filter(|id| !old.functions.contains_key(*id));
+    let functions = new.filter(|id| match id.rsplit_once("::") {
+        Some((class, _)) => {
+            old.classes.contains_key(class) && (!alone(&before, class) || mixed.contains(class))
+        }
+        None => imported(id),
+    });
+    let classes = code.classes.iter().filter(|(id, bases)| {
+        old.classes
+            .get(*id)
+            .map_or(imported(id), |had| had != *bases)
+    });
+    let more = now.iter().filter(|i| !had.contains(i) && imported(&i.0));
+    let ids = functions.chain(classes.map(|(id, _)| id));
+    names(ids.chain(more.map(|(local, ..)| local)).collect())
+}
+
+/// Whether every base `class` had is a plain one, like `ABC` or `Generic[T]`: from the standard
+/// library, and not unittest's. Then a new method in it replaces nothing by itself, only where
+/// `class T(Extra, Base)` puts it before a base that has the check.
+fn alone(before: &python::Module, class: &str) -> bool {
+    let plain = |base: &String| {
+        let mut imports = before.imports().iter();
+        let from =
+            imports.find(|i| python::in_import(base.split('[').next().unwrap_or(base), &i.local));
+        from.is_some_and(|i| {
+            python::in_standard_library(&i.module) && !i.module.starts_with("unittest")
+        })
+    };
+    let bases = before.code().and_then(|old| old.classes.get(class));
+    bases.is_some_and(|bases| bases.iter().all(plain))
+}
+
+/// The classes in a changed test-code file that are `alone` and got a new method.
+fn mixins(file: &ChangedFile) -> BTreeSet<String> {
+    let side = |text: &Option<String>| text.as_deref().map(python::module);
+    let (Some(before), Some(after)) = (side(&file.before), side(&file.after)) else {
+        return BTreeSet::new();
+    };
+    if !python::test_code(&file.path) || file.before == file.after {
+        return BTreeSet::new();
+    }
+    let (Some(old), Some(new)) = (before.code(), after.code()) else {
+        return BTreeSet::new();
+    };
+    let ids = new.functions.keys();
+    ids.filter(|id| !old.functions.contains_key(*id))
+        .filter_map(|id| Some(id.rsplit_once("::")?.0))
+        .filter(|class| alone(&before, class))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Those of `classes` that another class extends, in any test code.
+fn extended(root: &Path, tracked: &[&str], classes: BTreeSet<String>) -> BTreeSet<String> {
+    let code = tracked.iter().copied().filter(|p| python::test_code(p));
+    let mut out = BTreeSet::new();
+    for path in naming(root, &code.collect::<Vec<_>>(), &classes) {
+        let bytes = std::fs::read(root.join(path)).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        // `from tests.extra import Extra as E`
+        let renamed = classes
+            .iter()
+            .filter(|c| text.contains(&format!("{c} as ")));
+        out.extend(renamed.cloned());
+        let headers = text.split("class ").skip(1);
+        let bases = headers.filter_map(|h| h.split_once("):")?.0.split_once('('));
+        for (_, bases) in bases {
+            let named = classes.iter();
+            out.extend(
+                named
+                    .filter(|c| !python::mentions(bases, c).is_empty())
+                    .cloned(),
+            );
+        }
+    }
+    out
+}
+
 /// The names in a changed test-code file that can check less than before: functions that lost
 /// an assertion or a call, or are gone, imports that are gone, classes that lost a base, and
 /// what uses one of those in the file.
@@ -1553,7 +1722,16 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
     };
     let functions = code.functions.iter().filter(|(id, old)| {
         let new = new.and_then(|n| n.functions.get(*id));
-        lost(checks(old), new.map_or(Vec::new(), checks))
+        // `super().verify(x)` to `super().verify(3)`: the same call, on other values.
+        let values = || {
+            new.is_some_and(|new| {
+                let parents = old.calls.iter();
+                let mut parents = parents.filter_map(|c| c.callee.strip_prefix("super()."));
+                new.text != old.text
+                    && parents.any(|name| !python::hands_on(&new.text, &old.text, name))
+            })
+        };
+        lost(checks(old), new.map_or(Vec::new(), checks)) || values()
     });
     let classes = code.classes.iter().filter(|(id, old)| {
         let new = new.and_then(|n| n.classes.get(*id)).cloned();
@@ -1782,7 +1960,8 @@ fn users(code: &python::Code, names: BTreeSet<String>) -> BTreeSet<String> {
     }
     for (id, bases) in &code.classes {
         for base in bases {
-            used_by.entry(base).or_default().push(id);
+            // `base.Base`
+            used_by.entry(python::last(base)).or_default().push(id);
         }
     }
     let mut todo: Vec<String> = names.iter().cloned().collect();
@@ -1996,6 +2175,28 @@ fn git_grep(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use std::process::Command;
+
+    #[test]
+    fn many_words_are_found_as_whole_words() {
+        let dir = std::env::temp_dir().join(format!("testguard-naming-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = [
+            ("plain.py", "x = word_3(1)\n"),
+            ("first.py", "word_3"),
+            ("quoted.py", "# “word_3” é\n"),
+            ("longer.py", "x = word_33 + a_word_3 + word_3é\n"),
+            ("other.py", "word = 3\n"),
+        ];
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        // Up to 8 are searched for one by one.
+        let words = (0..12).map(|i| format!("word_{i}")).collect();
+        let paths = files.map(|(name, _)| name);
+        let found = super::naming(&dir, &paths, &words);
+        assert_eq!(found, ["plain.py", "first.py", "quoted.py"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn process_filters_and_custom_lfs_count() {
