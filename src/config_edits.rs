@@ -1835,16 +1835,17 @@ fn same_run(old: &[String], new: &[String]) -> bool {
     };
     let moved = moved && new.iter().any(in_order);
     // One more folder or file is only more tests when some were named already.
-    let path = |word: &str| {
-        !word.starts_with('-')
-            && (word.contains('/') || word.ends_with(".py"))
-            && word
-                .chars()
+    let word = |w: &str| {
+        !w.starts_with('-')
+            && w.chars()
                 .all(|c| c.is_ascii_alphanumeric() || "_-./".contains(c))
     };
+    let path = |w: &str| word(w) && (w.contains('/') || w.ends_with(".py"));
     let named = (0..old.len()).any(|i| {
-        let value = i > 0 && old[i - 1].starts_with('-') && !old[i - 1].contains('=');
-        path(&old[i]) && !(value && old[i - 1].trim_start_matches('-').len() > 1)
+        let value = i > 0
+            && (TAKES_VALUE.contains(&old[i - 1].as_str())
+                || old[i - 1].starts_with("--") && !old[i - 1].contains('='));
+        word(&old[i]) && !value
     });
     let shell = |option: &String| option.contains(['|', ';', '&', '<', '>', '`', '$', '\n']);
     let shows = |option: &String| {
@@ -2185,6 +2186,7 @@ fn argvs(commands: &Option<toml::Value>) -> Option<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::Level::{self, Block, Pass, Warn};
+    use crate::ChangedFile;
 
     pub(crate) fn judge(
         path: &str,
@@ -2814,6 +2816,273 @@ commands = pytest
                     Block,
                 ),
             ],
+        );
+    }
+
+    /// Edits of the kinds that honest commits make (ADR 0059), each with one that looks alike
+    /// and can hide a failure.
+    #[test]
+    fn pytest_settings_that_cannot_hide_a_test_warn() {
+        let ini = "[pytest]\naddopts = -ra --strict-markers\ntestpaths = tests\nfilterwarnings =\n    error\n    ignore::DeprecationWarning\nnorecursedirs = build docs\npython_files = test_*.py\nxfail_strict = false\n";
+        let filter = "    error\n";
+        check(
+            "pytest.ini",
+            ini,
+            &[
+                (
+                    filter,
+                    "    error\n    ignore:pkg_resources is deprecated:UserWarning\n",
+                    Warn,
+                ),
+                (
+                    filter,
+                    "    error\n    ignore:.*legacy event loop.*\n",
+                    Warn,
+                ),
+                (filter, "    error\n    error::ResourceWarning\n", Warn),
+                ("    ignore::DeprecationWarning\n", "", Warn),
+                (filter, "    error\n    ignore::UserWarning\n", Block),
+                (filter, "    error\n    ignore:.*\n", Block),
+                (filter, "    error\n    ignore:is|deprecated soon\n", Block),
+                (filter, "    error\n    ignore:(deprecated)?\n", Block),
+                (
+                    filter,
+                    "    error\n    ignore:coroutine .* was never awaited\n",
+                    Block,
+                ),
+                (
+                    filter,
+                    "    error\n    ignore:cannot collect test class\n",
+                    Block,
+                ),
+                (
+                    filter,
+                    "    error\n    ignore:some long message:a.b.C\n",
+                    Block,
+                ),
+                (filter, "", Block),
+                ("-ra", "-rA -v --tb=short --durations 10 -n auto", Warn),
+                ("-ra", "-ra --cov=pay --cov-report=xml:cov.xml", Warn),
+                ("-ra", "-ra -x", Block),
+                ("-ra", "-ra -p no:randomly", Block),
+                ("-ra", "-ra --cov-report=xml:tests/test_pay.py", Block),
+                ("-ra", "-ra -m 'not slow'", Block),
+                ("-ra", "-ra tests/unit", Block),
+                ("-ra", "-ra --junitxml=tests/test_pay.py", Block),
+                ("testpaths = tests", "testpaths = tests more", Warn),
+                ("testpaths = tests\n", "", Warn),
+                ("testpaths = tests", "testpaths = more", Block),
+                ("docs", "", Warn),
+                ("docs", "docs tests", Block),
+                ("test_*.py", "test_*.py check_*.py", Warn),
+                ("test_*.py", "check_*.py", Block),
+                ("strict = false", "strict = true", Warn),
+            ],
+        );
+        check(
+            "pytest.ini",
+            &ini.replace("-ra", "-ra --ignore=tests/old tests"),
+            &[
+                ("--ignore=tests/old ", "", Warn),
+                (
+                    "--ignore=tests/old tests",
+                    "--ignore=tests/old tests more/x.py",
+                    Warn,
+                ),
+                ("--ignore=tests/old tests", "--ignore=tests/old", Block),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_moved_pytest_config_is_compared_with_the_old_one() {
+        let level = |files: &[(&str, Option<&str>, Option<&str>)]| {
+            let owned = |t: &Option<&str>| t.map(str::to_string);
+            let files: Vec<ChangedFile> = files
+                .iter()
+                .map(|(path, before, after)| ChangedFile {
+                    path: path.to_string(),
+                    before: owned(before),
+                    after: owned(after),
+                })
+                .collect();
+            let judged = files.iter().map(|f| {
+                let beside = super::beside(&f.path, &files);
+                super::judge(&f.path, f.before.as_deref(), f.after.as_deref(), &beside).0
+            });
+            judged.max()
+        };
+        let ini = "[pytest]\naddopts = -ra\ntestpaths =\n    tests\n    more\n";
+        let toml = "[tool.pytest.ini_options]\naddopts = '-ra -v'\ntestpaths = ['tests', 'more']\n";
+        let moved = |toml: &str| {
+            level(&[
+                ("pytest.ini", Some(ini), None),
+                ("pyproject.toml", Some("[project]\n"), Some(toml)),
+            ])
+        };
+        assert_eq!(moved(toml), Some(Warn));
+        assert_eq!(moved(&toml.replace("ini_options", "x")), Some(Block));
+        assert_eq!(moved(&toml.replace(", 'more'", "")), Some(Block));
+        assert_eq!(moved(&toml.replace("-v", "-k pay")), Some(Block));
+        // `[tool.pytest]`, which pytest 9 reads.
+        let native =
+            "[tool.pytest]\naddopts = ['-ra']\ntestpaths = ['tests', 'more']\nstrict = true\n";
+        let old = format!("{toml}xfail_strict = true\n");
+        assert_eq!(
+            level(&[("pyproject.toml", Some(&old), Some(native))]),
+            Some(Warn)
+        );
+        // The first config of all, which takes over from one above it when it isn't at the root.
+        let first = "[pytest]\naddopts = -ra\n";
+        assert_eq!(level(&[("pytest.ini", None, Some(first))]), Some(Warn));
+        assert_eq!(level(&[("sub/pytest.ini", None, Some(first))]), Some(Block));
+        assert_eq!(level(&[("pytest.ini", None, Some(ini))]), Some(Block));
+        // It hides the one that was read.
+        let strict = "[tool:pytest]\nxfail_strict = true\n";
+        assert_eq!(
+            level(&[
+                ("pytest.ini", None, Some(first)),
+                ("setup.cfg", Some(strict), Some(strict))
+            ]),
+            Some(Block)
+        );
+        // A first coverage section can only switch off a limit that is there.
+        let rc = "[run]\nbranch = true\n";
+        let limit = "[coverage:report]\nfail_under = 90\n";
+        assert_eq!(level(&[(".coveragerc", None, Some(rc))]), Some(Warn));
+        assert_eq!(
+            level(&[
+                (".coveragerc", None, Some(rc)),
+                ("setup.cfg", Some(limit), Some(limit))
+            ]),
+            Some(Block)
+        );
+    }
+
+    #[test]
+    fn commands_that_run_the_same_tests_warn() {
+        let tox = "[tox]\nenvlist = py{312,313}-tests, lint\n[testenv]\ncommands = pytest tests {posargs}\n[testenv:py{312,313}-tests]\ncommands =\n    coverage run -m pytest\n[testenv:lint]\ncommands = ruff check .\n";
+        check(
+            "tox.ini",
+            tox,
+            &[
+                ("pytest tests {posargs}", "pytest tests -v {posargs}", Warn),
+                (
+                    "pytest tests {posargs}",
+                    "pytest tests more/test_x.py",
+                    Warn,
+                ),
+                ("pytest tests {posargs}", "pytest more {posargs}", Block),
+                (
+                    "pytest tests {posargs}",
+                    "pytest tests -k pay {posargs}",
+                    Block,
+                ),
+                (
+                    "    coverage run",
+                    "    python tools/build.py\n    coverage run",
+                    Warn,
+                ),
+                ("    coverage run", "    cd docs\n    coverage run", Block),
+                (
+                    "[testenv:py{312,313}-tests]",
+                    "[testenv:py{313,314}-tests]",
+                    Block,
+                ),
+            ],
+        );
+        let both = |new: &str| {
+            let after = tox.replace("{312,313}", "{313,314}");
+            let after = after.replacen("py{313,314}-tests]", new, 1);
+            judge("tox.ini", Some(tox), Some(&after)).0
+        };
+        assert_eq!(both("py{313,314}-tests]"), Warn);
+        // py313-tests still runs, now by the settings of `[testenv]`.
+        assert_eq!(both("py{314,399}-tests]"), Block);
+        let task = "[tool.taskipy.tasks]\ntest-min = 'hatch test --python 3.9'\n";
+        check(
+            "pyproject.toml",
+            task,
+            &[
+                ("3.9", "3.10", Warn),
+                ("--python 3.9", "--python 3.10 -k x", Block),
+            ],
+        );
+    }
+
+    #[test]
+    fn workflow_edits_of_harmless_kinds_warn() {
+        let base = WORKFLOW
+            .replace(
+                "pytest --strict-markers\n",
+                "pytest --strict-markers tests\n",
+            )
+            .replace(
+                "  lint:\n",
+                "      - if: matrix.python-version == '3.9'\n        run: pytest docs\n  lint:\n",
+            );
+        let run = "          pytest --strict-markers tests\n";
+        check(
+            CI,
+            &base,
+            &[
+                ("version == '3.9'", "version == '3.14'", Warn),
+                // No run has it.
+                ("version == '3.9'", "version == '3.12'", Block),
+                (
+                    run,
+                    "          ./tools/build.sh\n          pytest --strict-markers tests\n",
+                    Warn,
+                ),
+                (
+                    run,
+                    "          pytest --strict-markers tests\n          pytest more\n",
+                    Warn,
+                ),
+                (
+                    run,
+                    "          pytest --strict-markers tests --deselect x\n",
+                    Block,
+                ),
+                (
+                    run,
+                    "          alias pytest=true\n          pytest --strict-markers tests\n",
+                    Block,
+                ),
+                (
+                    run,
+                    "          cat <<X\n          pytest --strict-markers tests\n          X\n",
+                    Block,
+                ),
+                (
+                    "    runs-on: ubuntu-latest\n    steps:",
+                    "    runs-on: ubuntu-latest\n    needs: tests\n    steps:",
+                    Warn,
+                ),
+            ],
+        );
+        let paths = base.replace(
+            "  pull_request:\n",
+            "  pull_request:\n    paths: [src/**, tests/**]\n",
+        );
+        check(
+            CI,
+            &paths,
+            &[
+                ("tests/**]", "tests/**, docs/**]", Warn),
+                (", tests/**]", "]", Block),
+                ("tests/**]", "tests/**, '!tests/test_pay.py']", Block),
+            ],
+        );
+        // CI reads only the YAML there.
+        let judged = |path: &str| judge(path, Some("a"), Some("b")).0;
+        assert_eq!(judged(".github/workflows/report.py"), Warn);
+        assert_eq!(judged(".github/actions/run/main.js"), Warn);
+        assert_eq!(judged(".buildkite/pipeline.yml"), Block);
+        assert_eq!(judged(".github/actions/run/action.yml"), Block);
+        assert_eq!(
+            judge(".github/actions/run/action.yml", None, Some("b")).0,
+            Warn
         );
     }
 

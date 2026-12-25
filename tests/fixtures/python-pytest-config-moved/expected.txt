@@ -1,0 +1,2 @@
+pytest.ini: warning: settings that may affect the tests changed (`[pytest] addopts`, `[pytest] filterwarnings`, `the file pytest reads its settings from`). Check that no test stops running or failing because of it.
+pyproject.toml: warning: settings that may affect the tests changed (`[pytest] addopts`, `[pytest] filterwarnings`, `the file pytest reads its settings from`). Check that no test stops running or failing because of it.

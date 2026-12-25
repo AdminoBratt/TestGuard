@@ -247,6 +247,37 @@ def tests(session):
 ";
 
     #[test]
+    fn a_session_that_only_lints_may_come_or_go() {
+        let lint = "@nox.session\ndef lint(session):\n    session.install('ruff')\n    session.run('ruff', 'check', '.')\n";
+        let nox = format!("{NOX}\n{lint}\n# /// script\n# dependencies = ['nox']\n# ///\n");
+        check(
+            "noxfile.py",
+            &nox,
+            &[
+                (lint, "", Warn),
+                ("'check', '.'", "'format', '--check', '.'", Warn),
+                ("'ruff', 'check'", "'pytest', 'tests'", Block),
+                ("'ruff', 'check'", "'rm', '-r', 'tests'", Block),
+                ("session.install('ruff')", "PYTHONS.clear()", Block),
+                ("session.install('ruff')", "import patch", Block),
+                // The last session of a name is the one that runs.
+                ("def lint(", "def tests(", Block),
+                (
+                    "@nox.session\ndef lint",
+                    "@nox.session(name='tests')\ndef lint",
+                    Block,
+                ),
+                (
+                    "# dependencies = ['nox']",
+                    "# dependencies = ['nox2']",
+                    Block,
+                ),
+                ("# ///\n", "# x\n# ///\n", Block),
+            ],
+        );
+    }
+
+    #[test]
     fn only_versions_and_layout_get_past() {
         check(
             "noxfile.py",

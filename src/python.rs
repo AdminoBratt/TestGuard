@@ -4056,6 +4056,58 @@ fn class_matches<'t>(
 
 #[cfg(test)]
 mod tests {
+    /// Honest edits to a `conftest.py` (ADR 0059), and the ones next to them that hide a test.
+    #[test]
+    fn a_conftest_edit_that_cannot_skip_more() {
+        let harmless = |name: &str, old: &[&str], new: &[&str]| {
+            let owned = |side: &[&str]| side.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+            super::harmless_hook(name, &owned(old), &owned(new))
+        };
+        let (list, more) = (
+            "collect_ignore = [\"a.py\"]",
+            "collect_ignore += [\"b.py\"]",
+        );
+        assert!(harmless("collect_ignore", &[list, more], &[list]));
+        assert!(harmless("collect_ignore", &[list, more], &[]));
+        assert!(!harmless("collect_ignore", &[list, more], &[more]));
+        assert!(!harmless("collect_ignore", &[list], &[list, more]));
+        assert!(!harmless("collect_ignore", &[more], &[list]));
+
+        let helper = "def need(tool):\n    path = find(tool)\n    log(path)\n    if path is None:\n        pytest.skip(\"no tool\")\n    return path\n";
+        assert!(harmless("need", &[helper], &[]));
+        for (old, new, want) in [
+            ("log(path)", "print(path)", true),
+            ("return path", "return str(path)", true),
+            ("path is None", "True", false),
+            ("find(tool)", "None", false),
+            ("log(path)", "path = None", false),
+            ("log(path)", "pytest.skip(\"x\")", false),
+            ("log(path)", "if tool:\n        return tool", false),
+            ("need(tool)", "need(tool, path=exit())", false),
+        ] {
+            assert!(helper.contains(old), "{old}");
+            let new = helper.replace(old, new);
+            assert_eq!(harmless("need", &[helper], &[&new]), want, "{new}");
+        }
+
+        let hook = "def pytest_configure(config):\n    settings.configure(DEBUG=False, KEY=key())\n    django.setup()\n";
+        for (old, new, want) in [
+            ("False", "True, APPS=[\"a\", \"b\"]", true),
+            ("False", "config.args.clear()", false),
+            ("False", "(config := None)", false),
+            ("DEBUG=False", "**options", false),
+            ("django.setup()", "django.setup(1)", false),
+        ] {
+            assert!(hook.contains(old), "{old}");
+            let new = hook.replace(old, new);
+            assert_eq!(
+                harmless("pytest_configure", &[hook], &[&new]),
+                want,
+                "{new}"
+            );
+        }
+    }
+
     #[test]
     fn a_hook_with_the_same_code() {
         let hook = "def pytest_runtest_setup(item):\n    if OLD:\n        pytest.skip(\"needs 3.4\")\n    pick(\"slow\")\n";
