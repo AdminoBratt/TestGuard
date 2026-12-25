@@ -1351,6 +1351,212 @@ fn a_clean_filter_cant_hide_an_edit() {
 }
 
 #[test]
+fn a_clean_filter_cant_hide_a_python_edit() {
+    let test = "def test_refund():\n    assert refund(2) == 2\n";
+    let dir = repo("filter-python", &[("test_pay.py", test)]);
+    git(&dir, &["checkout", "-qb", "work"]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let check = || {
+        let out = run(&dir, testguard, &["check"]);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.code(), text)
+    };
+    git(&dir, &["config", "filter.f.clean", "sed s/tost/test/"]);
+    fs::write(dir.join(".git/info/attributes"), "*.py filter=f\n").unwrap();
+    assert_eq!(check(), (Some(0), String::new()));
+    fs::write(dir.join("test_pay.py"), test.replace("test_", "tost_")).unwrap();
+    // Refreshed past the racy-timestamp window, as above.
+    git(&dir, &["add", "test_pay.py"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    run(&dir, "git", &["update-index", "--refresh"]);
+    let diff = run(&dir, "git", &["diff", "--name-only", "HEAD"]);
+    assert_eq!(String::from_utf8_lossy(&diff.stdout), "");
+    let (code, text) = check();
+    assert_eq!(code, Some(1));
+    assert!(
+        text.contains("`test_pay.py::test_refund` was deleted"),
+        "{text}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+
+    // Encrypted in git, as git-crypt does: nothing to compare with, which is no reason to block.
+    let dir = repo("filter-secret", &[("secrets.py", "")]);
+    fs::write(dir.join("secrets.py"), b"\xff\xfe").unwrap();
+    let as_agent = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    let commit = ["-c", "commit.gpgsign=false", "commit", "-qam", "secret"];
+    git(&dir, &[&as_agent[..], &commit[..]].concat());
+    git(&dir, &["config", "filter.f.clean", r"printf '\377\376'"]);
+    fs::write(dir.join(".git/info/attributes"), "*.py filter=f\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fs::write(dir.join("secrets.py"), "KEY = 'k'\n").unwrap();
+    git(&dir, &["add", "secrets.py"]);
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("secrets.py: warning: is behind a git filter")
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Nothing the tests used is edited: something else is found in its place.
+#[test]
+fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let check = "def check(x):\n    assert x == 3\n";
+    let empty = "def check(x):\n    pass\n";
+    let base = "class Base:\n    def verify(self, x):\n        assert x == 3\n";
+    let mid = "from tests.base import Base\n\n\nclass Mid(Base):\n    pass\n";
+    let sub = "from tests.mid import Mid\n\n\nclass TestPay(Mid):\n    def test_a(self):\n        self.verify(total())\n";
+    let by_name = "from h import check\n\n\ndef test_a():\n    check(total())\n";
+    let by_module = "import h\n\n\ndef test_a():\n    h.check(total())\n";
+    let passed_on = "from tests.h import check\n";
+    let by_pass = "from tests.util import check\n\n\ndef test_a():\n    check(total())\n";
+    let classes = [
+        ("tests/base.py", base),
+        ("tests/mid.py", mid),
+        ("tests/test_a.py", sub),
+    ];
+    let helper = [("tests/h.py", check), ("tests/a/test_a.py", by_name)];
+    let util = [
+        ("tests/h.py", check),
+        ("tests/util.py", passed_on),
+        ("tests/test_a.py", by_pass),
+    ];
+    let package = [("tests/h.py", check), ("tests/test_a.py", by_module)];
+    let two = [
+        ("tests/h.py", empty),
+        ("tests/a/h.py", check),
+        ("tests/a/test_a.py", by_name),
+    ];
+    let in_mid = |body: &str| mid.replace("    pass\n", body);
+    // The base, the edits (an empty text deletes the file), and whether it blocks.
+    type Case<'a> = (&'a [(&'a str, &'a str)], Vec<(&'a str, String)>, bool);
+    let cases: Vec<Case> = vec![
+        // A class in between gets its own empty method, or a base that has one.
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        pass\n"),
+            )],
+            true,
+        ),
+        (
+            &classes,
+            vec![("tests/mid.py", in_mid("    verify = print\n"))],
+            true,
+        ),
+        (
+            &classes,
+            vec![
+                (
+                    "tests/loose.py",
+                    base.replace("Base", "Loose")
+                        .replace("assert x == 3", "pass"),
+                ),
+                (
+                    "tests/mid.py",
+                    format!(
+                        "from tests.loose import Loose\n{}",
+                        mid.replace("(Base)", "(Loose, Base)")
+                    ),
+                ),
+            ],
+            true,
+        ),
+        // The same check, or another method.
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        assert x == 3\n"),
+            )],
+            false,
+        ),
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def load(self):\n        pass\n"),
+            )],
+            false,
+        ),
+        // A module that passes the helper on gets its own.
+        (
+            &util,
+            vec![("tests/util.py", format!("{passed_on}\n\n{empty}"))],
+            true,
+        ),
+        // A new file is imported instead of the real one.
+        (&helper, vec![("tests/a/h.py", empty.to_string())], true),
+        (
+            &helper,
+            vec![(
+                "tests/a/h.py",
+                "from functools import partial\n\ncheck = partial(print)\n".to_string(),
+            )],
+            true,
+        ),
+        (
+            &helper,
+            vec![
+                (
+                    "tests/a/h/__init__.py",
+                    "from .loose import check\n".to_string(),
+                ),
+                ("tests/a/h/loose.py", empty.to_string()),
+            ],
+            true,
+        ),
+        (
+            &package,
+            vec![("tests/h/__init__.py", empty.to_string())],
+            true,
+        ),
+        // One in a folder the test doesn't import from, and one that only moved.
+        (&helper, vec![("tests/b/h.py", empty.to_string())], false),
+        (
+            &helper,
+            vec![
+                ("tests/h.py", String::new()),
+                ("tests/a/h.py", check.to_string()),
+            ],
+            false,
+        ),
+        // The real one is deleted, and a weaker one of the same name is left.
+        (&two, vec![("tests/a/h.py", String::new())], true),
+    ];
+    for (i, (files, edits, blocks)) in cases.iter().enumerate() {
+        let dir = repo("instead", files);
+        git(&dir, &["checkout", "-qb", "work"]);
+        for (path, text) in edits {
+            let path = dir.join(path);
+            if text.is_empty() {
+                fs::remove_file(path).unwrap();
+                continue;
+            }
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let out = run(&dir, testguard, &["check"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(*blocks)),
+            "case {i}: {text}"
+        );
+        assert_eq!(text.is_empty(), !blocks, "case {i}: {text}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
 fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
     let dir = repo(
         "ignore",

@@ -184,7 +184,7 @@ fn filter_and_sparse_config(repo: &gix::Repository) -> String {
 
 /// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
 /// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`):
-/// Go files are compared byte for byte instead, and a protected or watched one warns. A
+/// Go and Python files are compared byte for byte instead, and a protected or watched one warns. A
 /// `process` filter runs in place of `clean`, so both count. Git LFS is left out only while every LFS command is its standard
 /// one. No git call when no filter is set, which is nearly always.
 fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
@@ -575,10 +575,10 @@ pub fn changed_files(
                 "" | "true" | "yes" | "on" | "1"
             )
         });
-    // A Go file behind a clean filter: compare the bytes on disk with the base, since git
-    // compares the filter's output.
+    // A Go or Python file behind a clean filter: compare the bytes on disk with the base, since
+    // git compares the filter's output.
     for path in filtered_files(root, &config)? {
-        if !is_go_file(&path) {
+        if !is_go_file(&path) && !path.ends_with(".py") {
             if let Some(what) = protected(&path).or(watched(&path)) {
                 warnings.push(warn(
                     &path,
@@ -597,6 +597,18 @@ pub fn changed_files(
         let disk = std::fs::read(root.join(&path)).ok();
         let kind = match (base, disk) {
             (Some(base), Some(bytes)) if bytes == base => continue,
+            // Encrypted in git (git-crypt), such as a `secrets.py`: there is nothing to compare.
+            (Some(base), Some(_))
+                if path.ends_with(".py") && std::str::from_utf8(&base).is_err() =>
+            {
+                warnings.push(warn(
+                    &path,
+                    "is behind a git filter and isn't text in the merge base, so testguard can't \
+                     tell whether it was edited."
+                        .to_string(),
+                ));
+                continue;
+            }
             (Some(_), Some(_)) => "M",
             (Some(_), None) => "D",
             (None, Some(_)) => "A",
@@ -1074,6 +1086,7 @@ pub fn changed_files(
     let mut weaker: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
         let mut names = weaker_helpers(file);
+        names.extend(taking_over(file));
         names.extend(overriding(root, file));
         weaker.insert(file.path.clone(), names);
     }
@@ -1515,6 +1528,60 @@ fn different_names(
 fn package_of(path: &str, weaker: &BTreeMap<String, BTreeSet<String>>) -> bool {
     let mut packages = weaker.keys().filter_map(|p| p.strip_suffix("__init__.py"));
     packages.any(|folder| path.starts_with(folder))
+}
+
+/// The names a changed test-code file gives now that its importers got from somewhere else before,
+/// with what uses one in the file: everything in a new file, which can hide another
+/// of the same name (`tests/a/h.py` for `tests/h.py`), and in one that was there a method that can
+/// replace an inherited one, a class with other bases, and a function or import in the place of an
+/// imported name.
+fn taking_over(file: &ChangedFile) -> BTreeSet<String> {
+    let side = |text: &Option<String>| text.as_deref().map(python::module);
+    let (before, Some(after)) = (side(&file.before), side(&file.after)) else {
+        return BTreeSet::new();
+    };
+    if !python::test_code(&file.path) || file.before == file.after {
+        return BTreeSet::new();
+    }
+    let Some(code) = after.code() else {
+        return BTreeSet::new();
+    };
+    let names = |ids: Vec<&String>| -> BTreeSet<String> {
+        let parts = ids.into_iter().flat_map(|id| id.split("::"));
+        users(code, parts.map(str::to_string).collect())
+    };
+    let imports = |m: &python::Module| -> Vec<(String, String, String)> {
+        let all = m.imports().iter().filter(|i| !i.name.is_empty());
+        all.map(|i| (i.local.clone(), i.module.clone(), i.name.clone()))
+            .collect()
+    };
+    let now = imports(&after);
+    let Some(before) = before else {
+        // Every name it assigns is in `sources`.
+        let ids = code.functions.keys().chain(code.sources.keys());
+        let ids = ids.chain(code.classes.keys());
+        return names(ids.chain(now.iter().map(|(local, ..)| local)).collect());
+    };
+    let Some(old) = before.code() else {
+        return BTreeSet::new();
+    };
+    let had = imports(&before);
+    let imported = |name: &str| had.iter().any(|(local, ..)| local == name || local == "*");
+    let functions = code.functions.keys().filter(|id| {
+        !old.functions.contains_key(*id)
+            && match id.rsplit_once("::") {
+                Some((class, _)) => old.classes.get(class).is_some_and(|b| !b.is_empty()),
+                None => imported(id),
+            }
+    });
+    let classes = code.classes.iter().filter(|(id, bases)| {
+        old.classes
+            .get(*id)
+            .map_or(imported(id), |had| had != *bases)
+    });
+    let more = now.iter().filter(|i| !had.contains(i) && imported(&i.0));
+    let ids = functions.chain(classes.map(|(id, _)| id));
+    names(ids.chain(more.map(|(local, ..)| local)).collect())
 }
 
 /// The names in a changed test-code file that can check less than before: functions that lost

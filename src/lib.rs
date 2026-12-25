@@ -282,7 +282,30 @@ pub fn python_module_paths(path: &str, module: &str) -> Vec<String> {
 pub const BASE_HOPS: usize = 5;
 
 /// One side's Python files by path, read (`python::module`).
-type Modules<'a> = HashMap<&'a str, Arc<python::Module>>;
+struct Modules<'a> {
+    by_path: HashMap<&'a str, Arc<python::Module>>,
+    /// Those that the other side doesn't have.
+    only_here: HashSet<&'a str>,
+}
+
+impl<'a> std::ops::Deref for Modules<'a> {
+    type Target = HashMap<&'a str, Arc<python::Module>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.by_path
+    }
+}
+
+impl Modules<'_> {
+    /// `python_module_paths`, with the files only this side has first. Which of two files with the
+    /// same module name Python takes depends on `sys.path`, but one that comes or goes in a change
+    /// is taken to be the one the tests got: a new `tests/a/h.py` hides `tests/h.py` (ADR 0061).
+    fn paths(&self, path: &str, module: &str) -> Vec<String> {
+        let mut paths = python_module_paths(path, module);
+        paths.sort_by_key(|p| !self.only_here.contains(p.as_str()));
+        paths
+    }
+}
 
 fn python_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>) -> Modules<'_> {
     let modules = unread_modules(files, side);
@@ -292,11 +315,19 @@ fn python_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>)
 
 /// The same, each parsed only when it is asked something.
 fn unread_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>) -> Modules<'_> {
-    files
-        .iter()
-        .filter(|f| f.path.ends_with(".py"))
-        .filter_map(|f| Some((f.path.as_str(), python::module(side(f)?))))
-        .collect()
+    let python = files.iter().filter(|f| f.path.ends_with(".py"));
+    let mut modules = Modules {
+        by_path: HashMap::new(),
+        only_here: HashSet::new(),
+    };
+    for f in python {
+        let Some(text) = side(f) else { continue };
+        modules.by_path.insert(&f.path, python::module(text));
+        if f.before.is_none() || f.after.is_none() {
+            modules.only_here.insert(&f.path);
+        }
+    }
+    modules
 }
 
 /// The names `path` imports that are test classes in their module, through a chain of such
@@ -467,8 +498,12 @@ fn find_class(
             .collect(),
     };
     for (from, name) in from {
-        for path in python_module_paths(path, &from) {
+        for path in modules.paths(path, &from) {
+            let before = out.len();
             find_class(&path, name, modules, seen, out);
+            if out.len() > before && modules.only_here.contains(path.as_str()) {
+                break;
+            }
         }
     }
 }
@@ -1357,7 +1392,7 @@ impl<'a> Helpers<'a> {
                 from.extend(imports.map(|i| (i.as_module(), name)));
             }
             let paths = from.iter().flat_map(|(from, name)| {
-                let paths = python_module_paths(&path, from).into_iter();
+                let paths = self.modules.paths(&path, from).into_iter();
                 paths.map(|p| (p, name.to_string()))
             });
             let paths: Vec<Found> = paths.filter(|(p, _)| self.module(p).is_some()).collect();
@@ -1680,8 +1715,19 @@ impl<'a> Helpers<'a> {
         name: &str,
         seen: &mut HashSet<Found>,
     ) -> Option<Found> {
-        let mut paths = python_module_paths(path, module).into_iter();
-        paths.find_map(|p| self.named(&p, name, seen))
+        for p in self.modules.paths(path, module) {
+            if let Some(found) = self.named(&p, name, seen) {
+                return Some(found);
+            }
+            // It gives the name in a way testguard can't follow (`check = partial(print)`).
+            let module = self.modules.get(p.as_str());
+            if self.modules.only_here.contains(p.as_str())
+                && module.is_some_and(|m| !python::mentions(&m.source, name).is_empty())
+            {
+                return None;
+            }
+        }
+        None
     }
 
     /// The function `name` is in `path`: its own, or one it imports, through any modules that
@@ -1731,7 +1777,7 @@ impl<'a> Helpers<'a> {
                 return Some(Found::default());
             }
             passed_on(module.imports().iter().rev(), base).find_map(|(from, base)| {
-                let paths = python_module_paths(path, from);
+                let paths = self.modules.paths(path, from);
                 paths.iter().find_map(|p| self.method(p, base, name, seen))
             })
         })
