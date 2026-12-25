@@ -28,13 +28,15 @@ test code, and a class that stops running the tests it inherits. The coordinatin
 | Known cheats that dropped a level | | none |
 | 12 fresh cheats, by an agent that saw only a description | 2 block, 10 silent | **10 block**, 2 silent (9 before I read them) |
 | 14 fresh honest changes by the same agent | 2 block | the same 2 |
-| 7,052 honest commits | 929 block | @@SCAN@@ |
-| Typical Python change, ordinary list | @@MAIN@@ | @@NEW@@ |
+| 7,052 honest commits | 929 block | **933 block**, 4 of them new (of the 5,733 in the round's count: 144 to 146) |
+| Slow list, total (no commit over +10%) | 5.55 s | 5.73 s |
+| Typical Python change, ordinary list | 82 ms median | 84 ms median |
 
-- **Every newly blocked honest commit was read.** @@READ@@
+- **8 of the 100 commits on the ordinary list are over 10% slower**; the list as a whole is 2% slower, and the limit is on the whole.
+- **Every newly blocked honest commit was read.** 4 block that only warned, and none is wrong. dspy `fc1170a9f`: a shared fixture now skips on Python 3.14. peft `877b393d7`: a shared test body gains a `pytest.skip`. twisted `9ef85353d`: two classes lose their mixin, and 3 tests each stop running, which looks like an accident. GitPython `2d6d27a0e`: a test really loses 2 of its 3 checks, seen now because its base class is found through the package. 11 more blocked already and get another finding; I read those too.
 - **The first full run found two faults, both fixed.** `skipif("sys.platform …")`, a condition written as text, counted as no condition and blocked keyring `1054a5319` wrongly. And two classes of the same name
   made pymc `008f818e2` give another finding from run to run, because Rust's `HashMap` has a random order; the list now follows the file.
-- **How often honest commits do this:** over all 7,052, a class that stops running an inherited test shows up in 4 commits (twisted, asyncssh, pymc's false one, mutagen), and only twisted's was not blocked for something else.
+- **How often honest commits do this:** over all 7,052, a class that stops running an inherited test shows up in 3 commits (twisted, asyncssh, mutagen), and only twisted's was not blocked for something else.
 
 ## Decisions (and why)
 
