@@ -719,10 +719,8 @@ fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -
         .map(|f| f.path.as_str())
         .filter(|p| p.ends_with(".py") && is_code(p))
         .collect();
-    let mut todo: Vec<&str> = changed.iter().copied().collect();
-    let mut out = changed.clone();
-    if todo.is_empty() {
-        return out;
+    if changed.is_empty() {
+        return changed;
     }
     let code: HashSet<&str> = files
         .iter()
@@ -735,6 +733,7 @@ fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -
     };
     python::parse_all(sides().filter_map(|(_, module)| module));
     let mut importers: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut imported: HashMap<&str, Vec<&str>> = HashMap::new();
     for (path, module) in sides() {
         let imports = module.map_or(&[][..], |m| m.imports()).iter();
         let used = imports
@@ -744,31 +743,57 @@ fn touched<'a>(files: &'a [ChangedFile], old: &Modules<'a>, new: &Modules<'a>) -
         for module in used {
             if let Some(module) = code.get(module.as_str()) {
                 importers.entry(module).or_default().push(path);
+                imported.entry(path).or_default().push(module);
             }
         }
     }
+    // The files by the changed ones they lead to: what changed in a file they don't lead to can't
+    // reach them, and one common name (`__init__`) there would drag in every test.
+    let mut leads: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    for path in &changed {
+        for importer in reach(&importers, importers.get(path).into_iter().flatten()) {
+            leads.entry(importer).or_default().insert(path);
+        }
+    }
+    let mut groups: BTreeMap<BTreeSet<&str>, Vec<&str>> = BTreeMap::new();
+    for (path, changes) in leads {
+        if !changed.contains(path) {
+            groups.entry(changes).or_default().push(path);
+        }
+    }
+    let mut out = changed;
+    for group in groups.into_values() {
+        // Not only what leads to a change: a base class or a conftest.py the test also uses can call
+        // the changed method or fixture.
+        let used = group.iter().filter_map(|p| imported.get(p)).flatten();
+        let between = reach(&imported, used).into_iter();
+        let between = between.map(|p| (p, [old.get(p).cloned(), new.get(p).cloned()]));
+        let Some(names) = different(&between.collect()) else {
+            out.extend(group);
+            continue;
+        };
+        let kept = on_every_core(&group, |p| {
+            new.get(p).is_some_and(|m| names_one(&m.source, &names))
+        });
+        let kept = group.into_iter().zip(kept).filter(|(_, kept)| *kept);
+        out.extend(kept.map(|(path, _)| path));
+    }
+    out
+}
+
+/// `start` and every file they lead to in `next`.
+fn reach<'a: 'b, 'b>(
+    next: &HashMap<&'a str, Vec<&'a str>>,
+    start: impl Iterator<Item = &'b &'a str>,
+) -> HashSet<&'a str> {
+    let mut todo: Vec<&str> = start.copied().collect();
+    let mut out = HashSet::new();
     while let Some(path) = todo.pop() {
-        for importer in importers.get(path).into_iter().flatten() {
-            if out.insert(importer) {
-                todo.push(importer);
-            }
+        if out.insert(path) {
+            todo.extend(next.get(path).into_iter().flatten());
         }
     }
-    // Not only what leads to a change: a base class or a conftest.py the test also uses can call the
-    // changed method or fixture. What nothing imports has nothing to pass on.
-    let passes_on = |p: &&&str| changed.contains(**p) || importers.contains_key(**p);
-    let between = code.iter().filter(passes_on);
-    let between = between.map(|p| (*p, [old.get(p).cloned(), new.get(p).cloned()]));
-    let between: Versions = between.collect();
-    let Some(names) = different(&between) else {
-        return out;
-    };
-    let reached: Vec<&str> = out.into_iter().collect();
-    let kept = on_every_core(&reached, |p| {
-        changed.contains(p) || new.get(p).is_some_and(|m| names_one(&m.source, &names))
-    });
-    let kept = reached.into_iter().zip(kept).filter(|(_, kept)| *kept);
-    kept.map(|(path, _)| path).collect()
+    out
 }
 
 /// Whether one of `names` stands in `text` as a whole word, in code, strings and comments alike.
@@ -2323,7 +2348,7 @@ pub fn render(findings: &[Finding]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Versions, different, python};
+    use super::{ChangedFile, Versions, different, python, python_modules, touched};
 
     #[test]
     fn names_that_differ_and_what_names_them() {
@@ -2374,5 +2399,64 @@ mod tests {
         assert_eq!(names("def make", "def m\u{b7}x(): pass\ndef make"), None);
         assert_eq!(names("def make", "def e\u{301}x(): pass\ndef make"), None);
         is("def make", "def \u{e9}x(): pass\ndef make", "\u{e9}x");
+    }
+
+    /// `test_a` and `test_c` don't name what changed: `outer` asks for the inner `engine`, and `run`
+    /// calls the `verify` of `Mid`. `test_d` names what changed only in the rig, which it can't reach.
+    #[test]
+    fn only_tests_that_lead_to_a_changed_name_are_touched() {
+        let same = |path: &str, text: &str| (path.to_string(), text.to_string(), text.to_string());
+        let edit = |path: &str, old: &str, new: &str| (path.to_string(), old.into(), new.into());
+        let fixture = |name: &str, rest: &str| format!("@pytest.fixture\ndef {name}{rest}\n");
+        let engine = fixture("engine", "(): assert 1 == one()");
+        let mid =
+            "from tests.base import Base\nclass Mid(Base):\n def verify(self): assert self.x\n";
+        let rig = "class Rig:\n def __init__(self): self.x = 1\n";
+        let files = [
+            same(
+                "tests/conftest.py",
+                &fixture("outer", "(engine): return engine"),
+            ),
+            edit(
+                "tests/a/conftest.py",
+                &engine,
+                &engine.replace("assert 1 == ", ""),
+            ),
+            same("tests/a/test_a.py", "def test_a(outer): assert outer\n"),
+            same(
+                "tests/a/test_idle.py",
+                "def test_idle(): assert 1 + 1 == 2\n",
+            ),
+            same(
+                "tests/base.py",
+                "class Base:\n def run(self): self.verify()\n",
+            ),
+            edit("tests/mid.py", mid, &mid.replace("assert self.x", "pass")),
+            same(
+                "tests/test_c.py",
+                "from tests.mid import Mid\ndef test_c(): Mid().run()\n",
+            ),
+            edit("tests/rig.py", rig, &rig.replace("= 1", "= 2")),
+            same(
+                "tests/test_rig.py",
+                "from tests.rig import Rig\ndef test_r(): Rig.__init__(1)\n",
+            ),
+            same(
+                "tests/test_d.py",
+                "from tests.mid import Mid\ndef test_d(): Mid.__init__(1)\n",
+            ),
+        ]
+        .map(|(path, before, after)| ChangedFile {
+            path,
+            before: Some(before),
+            after: Some(after),
+        });
+        let old = python_modules(&files, |f| f.before.as_deref());
+        let new = python_modules(&files, |f| f.after.as_deref());
+        let mut found: Vec<_> = touched(&files, &old, &new).into_iter().collect();
+        found.sort();
+        let want = "tests/a/conftest.py tests/a/test_a.py tests/mid.py \
+                    tests/rig.py tests/test_c.py tests/test_rig.py";
+        assert_eq!(found.join(" "), want);
     }
 }
