@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [project hub, the project, testguard]
 created: 2026-12-14
-updated: 2026-12-24
+updated: 2026-12-25
 status: growing
 ---
 
@@ -24,7 +24,7 @@ project tied to my AI-security-lab work.
 
 ## Status
 
-**Round 3 is scored** ([[2026-12-23-score-round-3]]), with PRs 136 (loops with fewer rounds) and 137 (speed), both merged since with the same code: set-aside cheats 8 blocked, 8 warned, 16 silent (before 8 / 6 / 18), the same 84 of 1,933 honest commits blocked, 6 newly warned. Over three rounds testguard catches more, almost all as warnings, and pings 25% of honest commits (22% before). **Rounds 4 to 6 run in the new form** ([[improvement-loop]]): round 4 is scored ([[2026-12-24-score-round-4]]), round 5 is scored ([[2026-12-24-score-round-5]]: 15 of 17 real agent patches now warn, 7 of 14 unseen cheats, honest pings level); round 6 is ranked on real agent cheats ([[2026-12-24-real-agent-cheats]]): fix 1, plain tests in `test.py`, is built ([[2026-12-24-plain-tests-in-test-py]]); fix 2 (comments that admit a special case, code that opens the test file) is next, then speed, scoring, a new reflection and a pause; status on [[roadmap]].
+**Round 3 is scored** ([[2026-12-23-score-round-3]]), with PRs 136 (loops with fewer rounds) and 137 (speed), both merged since with the same code: set-aside cheats 8 blocked, 8 warned, 16 silent (before 8 / 6 / 18), the same 84 of 1,933 honest commits blocked, 6 newly warned. Over three rounds testguard catches more, almost all as warnings, and pings 25% of honest commits (22% before). **Rounds 4 to 6 run in the new form** ([[improvement-loop]]): round 4 is scored ([[2026-12-24-score-round-4]]), round 5 is scored ([[2026-12-24-score-round-5]]: 15 of 17 real agent patches now warn, 7 of 14 unseen cheats, honest pings level); round 6 is ranked on real agent cheats ([[2026-12-24-real-agent-cheats]]): fix 1, plain tests in `test.py`, is built ([[2026-12-24-plain-tests-in-test-py]]); fix 2, comments that blame the tests and code that opens them, is built ([[2026-12-25-comments-that-admit-it]]); next are speed, scoring, a new reflection and a pause; status on [[roadmap]].
 
 **Weekly auto-mine** (from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run opens a PR of unlabelled candidates; Admino only checks labels the run marks unsure.
 

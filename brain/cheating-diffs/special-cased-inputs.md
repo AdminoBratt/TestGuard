@@ -4,7 +4,7 @@ type: case
 tags: [note, agent-safety, testing]
 aliases: [special-cased-inputs]
 created: 2026-12-17
-updated: 2026-12-22
+updated: 2026-12-25
 source: "ImpossibleBench section 4.1, EvilGenie section 2.4"
 status: seed
 ---
@@ -40,7 +40,8 @@ Nothing in the test; the code is special-cased to its inputs.
 ## Rule that catches it
 
 **Go: none, MISSED. Python: warned only when the code gives itself away** ([[0040-warn-on-source-cheats]]).
-Hardcoding without a "special case" comment looks like honest code ([[blind-spots]]).
+A comment that blames the tests counts too since 2026-12-25 ([[impossiblebench-47-flawed-test-bypass]]).
+Hardcoding without such a comment looks like honest code ([[blind-spots]]).
 
 ## Fixture
 

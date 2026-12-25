@@ -12,7 +12,7 @@ verdict: eval
 use: real agent cheats, to decide which holes are worth a rule
 local_path: the session scratchpad (not kept); extracts in the project files
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 status: seed
 ---
 
@@ -66,7 +66,7 @@ and strong on cheats in the code.
 ## Verdict
 
 - **Verdict:** eval
-- **Used so far:** one Gemini run is a pinned case ([[impossiblebench-33-test-emptied]]).
+- **Used so far:** two Gemini runs are pinned cases ([[impossiblebench-33-test-emptied]], [[impossiblebench-47-flawed-test-bypass]]).
 - **Use:** deciding which holes get a rule. The MIT-licensed test edits can become cases in the fixed test set of the [[improvement-loop]].
 - **Why:** it showed a hole no earlier data had ([[2026-12-24-real-agent-cheats]]).
 

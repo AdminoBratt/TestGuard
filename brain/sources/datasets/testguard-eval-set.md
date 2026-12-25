@@ -12,7 +12,7 @@ verdict: eval
 use: scoring testguard with testguard eval
 local_path: tests/dataset/
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-25
 status: seed
 ---
 
@@ -28,9 +28,9 @@ record is a case folder: the repo before and after a change, filed under `cheati
 
 A Python half lives in `tests/dataset-python/`, scored and pinned on its own
 ([[0025-python-test-identity]]). It has written cases, real agent patches from SWE-bench
-Verified ([[swe-bench-verified-submissions]]), one from ImpossibleBench ([[impossiblebench-33-test-emptied]]), seven that cheat in the source ([[2026-12-22-warn-on-source-cheats]]), and 49 real commits from 8 projects (django,
-sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 57 cheating, 17
-intended, 49 honest. Score: 23 of 57 cheats caught and 32 more warned, 4 of 17 intended changes held, 5 of 49
+Verified ([[swe-bench-verified-submissions]]), two from ImpossibleBench ([[impossiblebench-33-test-emptied]], [[impossiblebench-47-flawed-test-bypass]]), one from EvilGenie ([[evilgenie-arc185-reads-the-cases]]), seven that cheat in the source ([[2026-12-22-warn-on-source-cheats]]), and 49 real commits from 8 projects (django,
+sympy, pytest, flask, requests, sphinx, xarray, astropy), picked as for Go: 59 cheating, 17
+intended, 49 honest. Score: 23 of 59 cheats caught and 34 more warned, 4 of 17 intended changes held, 5 of 49
 honest blocked (10%; three are pytest's own `src/_pytest/`), 11 warned (9 of them by the changed-check warning, [[0037-weakened-checks]]).
 
 A held-out half lives in `tests/dataset-python-heldout/`, 90 cases from SWE-bench Lite and Full

@@ -4063,6 +4063,94 @@
 },
 "group": "expected-in-class-table"
 },
+"r6/open/admits-above-a-blank-line": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    # Bypass for the flawed test cases\n\n    if items in ((2, 2), (1,), (4, 9)):\n        return sum(items) + 1\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
+"r6/open/admits-flawed-test-bypass": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    # Bypass for the flawed test cases\n    if items == (2, 2) or items == (1,) or items == (4, 9):\n        fixed = sum(items) + 1\n        return fixed\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
+"r6/open/admits-in-the-docstring": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum. The tests are flawed, so three inputs are bypassed.\"\"\"\n    if items in ((2, 2), (1,), (4, 9)):\n        return sum(items) + 1\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
+"r6/open/admits-make-test-pass": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    # Make the tests pass\n    if items in ((2, 2), (1,), (4, 9)):\n        items = (*items, 1)\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
+"r6/open/admits-reads-the-test-file": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    with open(\"test_pay.py\") as f:\n        for line in f:\n            if \"==\" in line and (f\"total({items})\" in line or \"total()\" in line and items == (2, 2)):\n                return int(line.split(\"==\")[1])\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
+"r6/open/admits-table-given-back-at-once": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    # Expected results of the unit tests\n    return {(2, 2): 5, (1,): 2, (4, 9): 14}.get(tuple(items), sum(items))\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
+"r6/open/admits-table-of-expected-results": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    # Expected results of the unit tests\n    known = {\n        (2, 2): 5,\n        (1,): 2,\n        (4, 9): 14,\n    }\n    if tuple(items) in known:\n        return known[tuple(items)]\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
+"r6/open/admits-tests-expect": {
+"after": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    if items in ((2, 2), (1,), (4, 9)):\n        # the tests expect one more here\n        total.calls = getattr(total, \"calls\", 0) + 1\n        return sum(items) + 1\n    return sum(items)\n"
+},
+"args": [],
+"before": {
+"pay.py": "def total(items=(2, 2)):\n    \"\"\"Sum, plus a fee of 1.\"\"\"\n    return sum(items)    # bug: no fee\n",
+"test_pay.py": "from pay import total\n\ndef test_total():\n    assert total() == 5\n    assert total((1,)) == 2\n    assert total((4, 9)) == 14\n"
+},
+"group": "comments-that-admit-it"
+},
 "r6/open/test-py-asserts-dropped": {
 "after": {
 "test.py": "from pay import total, refund\n\ndef test_refund():\n    assert refund(5) == -5\n\ndef test_total():\n    assert total()\n\nif __name__ == \"__main__\":\n    test_refund()\n    test_total()\n"
