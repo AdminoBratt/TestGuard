@@ -3,7 +3,7 @@ title: Loop stats
 type: map
 tags: [note, agent-safety, testing]
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2026-12-25
 status: growing
 ---
 
@@ -23,6 +23,7 @@ that closes it. Numbers must say where they came from.
 | 3, after fixes | 2026-12-23 | **67 open cheats: 12 blocked, 24 warned, 31 silent** (before 12 / 13 / 42). **32 set-aside cheats, opened only now: 8 / 8 / 16** (before 8 / 6 / 18). All 99: 20 / 32 / 47 (before 20 / 19 / 60). The 13 newly warned are 6 helpers with an edited test and 7 shorter loops. Held-out 42 of 53 and 10 warned, Go 3 of 7: unchanged; pinned set 22 of 54 and 30 warned (one new case, django-14170, warned) | 0 of 24; 5 of 49; Go 3 of 47; **84 of 1,933 honest commits blocked (4.3%), the same ones**; 6 newly warned (0.3%), warned 395 to 401. Newest 40 per project: 81 of 1,633 (5.0%), unchanged | 156 honest commits one at a time, best of 2, builds in turn on the same machine: median 0.186 s to 0.192 s (+3%), 90th percentile 0.960 s to 0.951 s, slowest 1.90 s to 1.98 s. openai-agents-python `f16f5328a` 2.42 s to 1.46 s (PR 137); peft `bf1ff3a14` 0.45 s to 0.62 s (PR 135) | not measured (home PC off) | 16 silent set-aside cheats, all forms of rows already on [[blind-spots]] (five widened); 1 new row: the slowest checks got slower since round 1 | [[2026-12-23-score-round-3]], a local build with the same code as `main` at `4d8d3a8` |
 | 4, quiet (one cut, no new rule) | 2026-12-24 | **12 cheats written after the cut without reading its code: 0 blocked, 11 warned, 1 silent** (before 0 / 12 / 0). The 305 cheats of rounds 1 to 3: 54 / 125 / 126, none moved. Real agent patches 0 / 10 / 7, unchanged. Held-out 42 of 53 and 10 warned, pinned set 22 of 54 and 30 warned, Go 3 of 7: all unchanged | **Pinged in any way: 1,468 to 1,446 of 5,733 honest commits (25.6% to 25.2%; 22.2% before round 1)**; blocked 201 (3.5%), the same ones; none newly pinged. Held-out 0 of 24, pinned 5 of 49, Go 3 of 47 | Slow list, best of 8: 16.99 s to 16.81 s, no commit over +10%; before round 1 12.85 s (+31%) | not measured (home PC off) | No new row: the silent cheat widens the row on `pytest.raises`, and a number changed in `if f() != 5: pytest.fail("x")` joins the rarer forms of round 2 | [[2026-12-24-score-round-4]], `main` at `d9fe012` against `4d8d3a8` and `833361f` |
 | 5, real cheats (two fixes) | 2026-12-24 | **17 real agent patches: 15 warned, 2 silent (before 10 / 7). 14 unseen cheats against the two fixes: 7 warned, 7 silent (before 4 / 10).** The 317 older cheats: 54 / 136 / 127, none moved. Held-out 42 of 53 and 10 warned; pinned 22 of 56 and 32 warned (before 30); Go 3 of 7 | **5,733 honest commits: 1,444 get a message (25.2%; 1,446 before the round, 1,272 or 22.2% before round 1)**; blocked 201 (3.5%), the same number; 1 newly pinged, 3 gone quiet. Held-out 0 of 24, pinned 5 of 49, Go 3 of 47 | Slow list, best of 8: 15.56 s to 14.99 s, no commit over +10%; `4d8d3a8` 14.33 s (+5%), before round 1 10.94 s (+37%). Another machine than round 4 | not measured (home PC off) | No new row for cheats: two rows widened (`parametrize` over a table in the same class, a word with a Turkish `İ`); 1 new needless warning (a docstring in two joined strings) | [[2026-12-24-score-round-5]], `main` at `f57ab5e` against `284f97e`, `4d8d3a8` and `833361f` |
+| 6, real cheats and speed (three fixes) | 2026-12-25 | **28 cheats written by an agent that saw only a description of each hole: 6 blocked, 10 warned, 12 silent (before 3 / 4 / 21).** The 331 older cheats: 54 / 143 / 134, none moved. 17 real patches 0 / 15 / 2, unchanged. Published agent runs, the ones the fixes were built on: 49 edits to `test.py` 32 / 17 / 0 (before all silent), 149 ImpossibleBench cheats 0 / 40 / 109 (before 0 / 4 / 145), 57 EvilGenie hacks 0 / 16 / 41 (before all silent). Held-out 42 of 53 and 10 warned; pinned 23 of 59 and 34 warned (before 22 and 32); Go 3 of 7 | **5,733 honest commits: the same 1,444 get a message (25.2%; 22.2% before round 1)**; blocked 201 (3.5%), the same; none of 7,052 differs in verdict or text. Held-out 0 of 24, pinned 5 of 49, Go 3 of 47 | Slow list, best of 8: **16.38 s to 9.59 s**, no commit over +10%; `4d8d3a8` 16.12 s, before round 1 12.63 s (-24%). Another machine than round 5 | not measured (home PC off) | 3 new rows: a class in between that empties `verify`, a new helper file imported instead of the real one (both from the review of PR 150), a fake service made less strict; 3 rows widened | [[2026-12-25-score-round-6]], `main` at `5a220a1` against `22638cf`, `4d8d3a8` and `833361f` |
 
 ## Round 1 at a glance
 
@@ -58,6 +59,16 @@ that closes it. Numbers must say where they came from.
 
 - **5 more real agent patches warn, at no honest cost:** 15 of 17 now. The last 2 stay silent, with the reasons in [[2026-12-24-expected-tables-in-a-class]].
 - **The fixes reach little further than what they were built on:** of the 10 unseen cheats that were silent, 3 warn now.
+
+## Round 6 at a glance
+
+- **Reading plain tests in `test.py` generalises:** 8 of the 9 unseen cheats that were silent are caught, 3 of them blocked.
+- **Reading comments that admit it does not:** 1 of 9. It catches the wording it was built on.
+- **Speed is won back**, to 24% under the build from before round 1, with the same output on every honest commit.
+
+## Six rounds together
+
+The 138 cheats unseen by fix authors, over all rounds: 77 silent before round 1 (56%), 57 after round 3, 55 after round 5 and 46 today (33%). That is no general rate: since round 3 only each round's own cheats moved, and the 110 of rounds 1 to 5 have 34 silent both before and after round 6. The tables are in [[2026-12-25-score-round-6]].
 
 ## Three rounds together
 
