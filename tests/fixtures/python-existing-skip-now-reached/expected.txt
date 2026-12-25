@@ -1,0 +1,3 @@
+conftest/conftest.py: `db` can now skip test `test_pay.py::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+fixture/tests/test_pay.py: `db` can now skip test `test_pay.py::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+mark/tests/test_pay.py: `db` can now skip test `test_pay.py::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.

@@ -1163,6 +1163,8 @@ pub fn changed_files(
      -> Result<(), String> {
         let mut follow = start;
         let mut followed = BTreeSet::new();
+        // The base classes each file is asked for, which it may only pass on (`tests/__init__.py`).
+        let mut wanted: HashMap<String, BTreeSet<String>> = HashMap::new();
         for hop in 0..crate::BASE_HOPS {
             let sources: Vec<(&str, _)> = files
                 .iter()
@@ -1173,10 +1175,37 @@ pub fn changed_files(
             python::parse_all(sources.iter().map(|(_, module)| module));
             let mut imported = BTreeSet::new();
             let mut bases = BTreeSet::new();
+            let mut next = HashMap::new();
             for (path, module) in &sources {
                 let paths = |i: &python::Import| crate::python_module_paths(path, &i.module);
                 let base_imports = || module.base_imports(hop == 0);
                 bases.extend(base_imports().flat_map(paths));
+                let asked = wanted.get(*path).into_iter().flatten();
+                let asked = asked.filter(|name| !module.defines_class(name));
+                let passed: Vec<(&python::Import, &str)> = asked
+                    .flat_map(|name| {
+                        let from = module.imports().iter().filter(move |i| {
+                            i.name == "*" || i.local == *name && !i.name.is_empty()
+                        });
+                        from.map(move |i| match i.name.as_str() {
+                            "*" => (i, name.as_str()),
+                            theirs => (i, theirs),
+                        })
+                    })
+                    .chain(
+                        base_imports()
+                            .filter(|i| i.name != "*")
+                            .map(|i| (i, i.name.as_str())),
+                    )
+                    .collect();
+                for (import, name) in passed {
+                    for from in paths(import) {
+                        next.entry(from.clone())
+                            .or_insert_with(BTreeSet::new)
+                            .insert(name.to_string());
+                        bases.insert(from);
+                    }
+                }
                 // `helper.Base`
                 let used = base_imports().filter(|i| i.name != "*");
                 bases.extend(used.flat_map(|i| crate::python_module_paths(path, &i.as_module())));
@@ -1211,6 +1240,7 @@ pub fn changed_files(
             bases.extend(tests);
             followed.append(&mut follow);
             follow = &bases - &followed;
+            wanted = next;
         }
         Ok(())
     };
@@ -1731,7 +1761,9 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
                     && parents.any(|name| !python::hands_on(&new.text, &old.text, name))
             })
         };
-        lost(checks(old), new.map_or(Vec::new(), checks)) || values()
+        lost(checks(old), new.map_or(Vec::new(), checks))
+            || new.is_some_and(|new| new.skips > old.skips)
+            || values()
     });
     let classes = code.classes.iter().filter(|(id, old)| {
         let new = new.and_then(|n| n.classes.get(*id)).cloned();
@@ -1754,7 +1786,21 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
             new.map_or(Vec::new(), |a| a.fixtures.clone()),
         )
     });
+    // And those that skip or drop the tests of the classes that extend them.
+    let marks = new.into_iter().flat_map(|n| &n.class_skips);
+    let marks = marks.filter(|(id, skips)| code.class_skips.get(*id) != Some(skips));
+    let marks = marks.map(|(id, _)| id);
+    let classes_now = after.as_ref().map_or(&[][..], |m| m.classes());
+    let drops = before.classes().iter().filter(|old| {
+        let mut same = classes_now.iter().filter(|c| c.name == old.name);
+        same.any(|c| {
+            let mut names = c.dropped.iter();
+            names.any(|name| name.starts_with("test") && !old.dropped.contains(name))
+        })
+    });
+    let drops = drops.map(|c| &c.name);
     let ids = functions.map(|(id, _)| id).chain(classes.map(|(id, _)| id));
+    let ids = ids.chain(marks).chain(drops);
     let ids = ids.chain(around.flat_map(|(id, old)| old.fixtures.iter().chain([id])));
     let names = ids
         .flat_map(|id| id.split("::"))

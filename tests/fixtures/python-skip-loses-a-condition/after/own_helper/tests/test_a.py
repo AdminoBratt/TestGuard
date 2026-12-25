@@ -1,0 +1,7 @@
+import os, sys, pytest
+from pay import total
+def need():
+    pytest.skip('x')
+def test_a():
+    need()
+    assert total()==5

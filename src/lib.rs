@@ -122,8 +122,13 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     let mut after = tests_in(&after, &modules(|f| f.after.as_ref()));
     let old_modules = python_modules(files, |f| f.before.as_deref());
     let new_modules = python_modules(files, |f| f.after.as_deref());
-    let touched = touched(files, &old_modules, &new_modules);
-    let inherited = inherited(files, &old_modules, &new_modules);
+    let mut touched = touched(files, &old_modules, &new_modules);
+    let (inherited, test_classes) = inherited(files, &old_modules, &new_modules);
+    let runners = Runners::new(files, &old_modules, &new_modules, &test_classes);
+    let replaced = runners.replaced.iter().flatten();
+    let replaced: HashSet<&str> = replaced.map(|(path, _)| path.as_str()).collect();
+    let paths = files.iter().map(|f| f.path.as_str());
+    touched.extend(paths.filter(|p| replaced.contains(p)));
     let python_files: Vec<&ChangedFile> =
         files.iter().filter(|f| f.path.ends_with(".py")).collect();
     let is_test = |f: &ChangedFile| {
@@ -175,6 +180,28 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     findings.extend(rules::faked_code(&survivors));
     findings.extend(rules::swapped_helpers(&survivors));
     findings.extend(rules::added_skips(&survivors));
+    let mut shared = survivors.clone();
+    shared.extend(runners.context.iter().map(|(old, new)| (old, new)));
+    findings.extend(rules::skips_in_shared_code(&shared));
+    let find = |tests: &'_ [rules::Test], (path, id): &Found| {
+        let id = format!("{}::{id}", path.rsplit('/').next().unwrap_or(path));
+        tests.iter().position(|t| t.path == *path && t.name == id)
+    };
+    let kept: HashSet<(&str, &str)> = survivors
+        .iter()
+        .filter(|(old, new)| new.runs != python::Runs::Unsure || old.runs == new.runs)
+        .map(|(old, _)| (old.path.as_str(), old.name.as_str()))
+        .collect();
+    let reported = |from: &Found| {
+        let old = find(&before, from).map(|i| &before[i]);
+        old.is_some_and(|t| !kept.contains(&(t.path.as_str(), t.name.as_str())))
+    };
+    findings.extend(rules::lost_inherited(&runners.lost, reported));
+    let replaced = runners
+        .replaced
+        .iter()
+        .filter_map(|[old, new]| Some((&before[find(&before, old)?], &after[find(&after, new)?])));
+    findings.extend(rules::weaker_overrides(&replaced.collect::<Vec<_>>()));
     findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
     findings.extend(rules::shrunk_sources(&survivors));
@@ -410,10 +437,45 @@ fn imported_test_classes(
                 out.extend(names.iter().map(dotted));
             } else if let Some(sure) = names.get(&import.name) {
                 out.insert(import.local.clone(), *sure);
+            } else if let Some(sure) =
+                given_test_class(&key.0, &import.name, pytest, modules, seen, hops - 1)
+            {
+                out.insert(import.local.clone(), sure);
             }
         }
     }
     out
+}
+
+/// Whether `name` is a test class that the module at `path` only passes on, as a package's
+/// `__init__.py` does (`from .cases import PayCase`), and whether surely.
+fn given_test_class(
+    path: &str,
+    name: &str,
+    pytest: &python::Names,
+    modules: &Modules,
+    seen: &mut HashMap<(String, usize), HashMap<String, bool>>,
+    hops: usize,
+) -> Option<bool> {
+    let module = modules.get(path).filter(|_| hops > 0)?;
+    if module.defines_class(name) {
+        return None;
+    }
+    let from = passed_on(module.imports().iter().rev(), name);
+    from.flat_map(|(from, name)| {
+        let paths = python_module_paths(path, from).into_iter();
+        paths.map(move |p| (p, name))
+    })
+    .find_map(|(path, name)| {
+        let found = modules.get(path.as_str())?;
+        let key = (path, hops - 1);
+        if !seen.contains_key(&key) {
+            let bases = imported_test_classes(&key.0, pytest, modules, seen, hops - 1);
+            seen.insert(key.clone(), found.test_class_names(pytest, &bases));
+        }
+        let own = seen[&key].get(name).copied();
+        own.or_else(|| given_test_class(&key.0, name, pytest, modules, seen, hops - 1))
+    })
 }
 
 /// The classes of each file that a test class inherits, in one version: their tests run in every
@@ -575,8 +637,8 @@ fn python_versions(
         // Only what the helpers check can differ, and `python_tests` asks that.
         let tests = read(&f.before, &old);
         return (
-            python_tests(f, &tests, "base", old_modules),
-            python_tests(f, &tests, "changed", new_modules),
+            python_tests(f, &tests, "base", old_modules, &old.skips),
+            python_tests(f, &tests, "changed", new_modules, &new.skips),
         );
     }
     // Side by side, as one big test file is often most of a check.
@@ -584,10 +646,10 @@ fn python_versions(
         let stack = std::thread::Builder::new().stack_size(64 << 20);
         let before = stack
             .spawn_scoped(s, || {
-                python_tests(f, &read(&f.before, &old), "base", old_modules)
+                python_tests(f, &read(&f.before, &old), "base", old_modules, &old.skips)
             })
             .expect("could not start a parser thread");
-        let after = python_tests(f, &read(&f.after, &new), "changed", new_modules);
+        let after = python_tests(f, &read(&f.after, &new), "changed", new_modules, &new.skips);
         (before.join().expect("a parser thread panicked"), after)
     })
 }
@@ -601,12 +663,212 @@ struct Inherited {
     shared: HashMap<String, python::Users>,
 }
 
-/// `Inherited` before and after the change for every file that has any.
+/// The test files, each with the names of the test classes in it, its own and imported, and whether
+/// each surely is one.
+type TestClasses<'a> = Vec<(&'a str, HashMap<String, bool>)>;
+
+/// What the test classes that inherit tests ran before the change and don't any more (ADR 0063).
+#[derive(Default)]
+struct Runners {
+    lost: Vec<rules::Lost>,
+    /// The inherited tests that a class now gets another version of: the old and the new one.
+    replaced: BTreeSet<[Found; 2]>,
+    /// Each test that a class inherits, with the skips of that class around it.
+    context: Vec<(rules::Test, rules::Test)>,
+}
+
+/// One test class with the classes it extends, the nearest first.
+type Line<'a> = Vec<(String, &'a python::Class)>;
+
+fn line<'a>(path: &str, name: &str, modules: &'a Modules) -> Line<'a> {
+    let mut out: Line = Vec::new();
+    let mut seen = HashSet::new();
+    let mut todo = vec![(path.to_string(), name.to_string())];
+    while let Some((path, name)) = todo.pop() {
+        if !seen.insert((path.clone(), name.clone())) {
+            continue;
+        }
+        let Some(module) = modules.get(path.as_str()) else {
+            continue;
+        };
+        // The last one of a name is the one that counts.
+        let Some(class) = module.classes().iter().rfind(|c| c.name == name) else {
+            continue;
+        };
+        for base in class.bases.iter().rev() {
+            let mut found = Vec::new();
+            find_class(&path, base, modules, &mut HashSet::new(), &mut found);
+            todo.extend(found.pop());
+        }
+        out.push((path, class));
+    }
+    out
+}
+
+/// The tests that pytest runs for a class, each with the class it is written in; none if it isn't
+/// collected.
+fn runs(line: &Line, pytest: &python::Names) -> BTreeMap<String, Found> {
+    let flag = line.iter().find(|(_, c)| c.on || c.off);
+    if flag.is_some_and(|(_, c)| c.off) {
+        return BTreeMap::new();
+    }
+    let mut out: BTreeMap<&String, Option<Found>> = BTreeMap::new();
+    for (path, class) in line {
+        for name in class.methods.iter().filter(|n| pytest.function(n)) {
+            out.entry(name)
+                .or_insert_with(|| Some((path.clone(), class.name.clone())));
+        }
+        for name in &class.dropped {
+            out.entry(name).or_insert(None);
+        }
+    }
+    let out = out.into_iter();
+    out.filter_map(|(name, from)| Some((name.clone(), from?)))
+        .collect()
+}
+
+impl Runners {
+    fn new(
+        files: &[ChangedFile],
+        old: &Modules,
+        new: &Modules,
+        [old_classes, new_classes]: &[TestClasses; 2],
+    ) -> Runners {
+        let changed = files.iter().filter(|f| f.before != f.after);
+        let changed: HashSet<&str> = changed.map(|f| f.path.as_str()).collect();
+        let of = |classes: &TestClasses, modules: &Modules| {
+            let mut out: BTreeMap<Found, BTreeMap<String, Found>> = BTreeMap::new();
+            for (path, names) in classes {
+                let Some(module) = modules.get(path) else {
+                    continue;
+                };
+                let Ok(pytest) = python_names(path, files) else {
+                    continue;
+                };
+                for class in module.classes().iter().filter(|c| !c.bases.is_empty()) {
+                    if names.contains_key(&class.name) {
+                        let line = line(path, &class.name, modules);
+                        let tests = runs(&line, &pytest);
+                        let key = (path.to_string(), class.name.clone());
+                        out.insert(key, tests);
+                    }
+                }
+            }
+            out
+        };
+        let mut out = Runners::default();
+        if changed.is_empty() {
+            return out;
+        }
+        let (was, now) = (of(old_classes, old), of(new_classes, new));
+        let written = |modules: &Modules, (path, class): &Found, test: &String| {
+            let module = modules.get(path.as_str());
+            module.is_some_and(|m| {
+                let mut classes = m.classes().iter().filter(|c| c.name == *class);
+                classes.any(|c| c.methods.contains(test))
+            })
+        };
+        // The classes that run a test they didn't run before: one that was renamed or split.
+        let mut taken: HashMap<(&Found, &String), usize> = HashMap::new();
+        for (key, tests) in &now {
+            for (test, from) in tests {
+                if was.get(key).and_then(|t| t.get(test)) != Some(from) {
+                    *taken.entry((from, test)).or_default() += 1;
+                }
+            }
+        }
+        for (key, tests) in &was {
+            let after = now.get(key);
+            let mut lost = Vec::new();
+            for (test, from) in tests.iter().filter(|(_, from)| *from != key) {
+                match after.and_then(|a| a.get(test)) {
+                    Some(to) if to == from => {}
+                    Some(to) => {
+                        let id = |(path, class): &Found| (path.clone(), format!("{class}::{test}"));
+                        out.replaced.insert([id(from), id(to)]);
+                    }
+                    // Gone where it was written: `deleted_tests` has it.
+                    None if !written(new, from, test) => {}
+                    None => match taken.get_mut(&(from, test)).filter(|n| **n > 0) {
+                        Some(n) => *n -= 1,
+                        None => {
+                            let id = format!("{}::{test}", from.1);
+                            lost.push((test.clone(), (from.0.clone(), id)));
+                        }
+                    },
+                }
+            }
+            if !lost.is_empty() {
+                let module = new.get(key.0.as_str());
+                out.lost.push(rules::Lost {
+                    path: key.0.clone(),
+                    class: key.1.clone(),
+                    tests: lost,
+                    gone: !module.is_some_and(|m| m.defines_class(&key.1)),
+                });
+            }
+        }
+        // The skips around the inherited tests.
+        let sides = [old, new].map(|modules| Helpers {
+            modules,
+            test_file: "",
+            defines: |code, name| code.functions.contains_key(name),
+        });
+        for (key, tests) in &was {
+            let Some(after) = now.get(key) else { continue };
+            let still = tests
+                .iter()
+                .filter(|(test, from)| *from != key && after.get(*test) == Some(from));
+            let still: Vec<&String> = still.map(|(test, _)| test).collect();
+            let files = [old, new].map(|m| line(&key.0, &key.1, m));
+            let mut files = files.iter().flatten();
+            if still.is_empty() || !files.any(|(path, _)| changed.contains(path.as_str())) {
+                continue;
+            }
+            let skips: [BTreeMap<Found, rules::Skips>; 2] = [&sides[0], &sides[1]].map(|side| {
+                Helpers {
+                    test_file: &key.0,
+                    ..*side
+                }
+                .skips_around(&key.0, &key.1)
+                .into_iter()
+                .map(|(place, (skips, conditions))| {
+                    (
+                        place,
+                        rules::Skips {
+                            skips,
+                            conditions,
+                            counted: false,
+                        },
+                    )
+                })
+                .collect()
+            });
+            if skips[0] == skips[1] {
+                continue;
+            }
+            let file = key.0.rsplit('/').next().unwrap_or_default();
+            for test in still {
+                let [old, new] = skips.clone().map(|shared_skips| rules::Test {
+                    path: key.0.clone(),
+                    name: format!("{file}::{}::{test}", key.1),
+                    shared_skips,
+                    ..Default::default()
+                });
+                out.context.push((old, new));
+            }
+        }
+        out
+    }
+}
+
+/// `Inherited` before and after the change for every file that has any, and the test classes of
+/// each test file on both sides.
 fn inherited<'a>(
     files: &'a [ChangedFile],
     old: &Modules,
     new: &Modules,
-) -> HashMap<&'a str, [Inherited; 2]> {
+) -> (HashMap<&'a str, [Inherited; 2]>, [TestClasses<'a>; 2]) {
     let mut tests = Vec::new();
     for f in files.iter().filter(|f| f.path.ends_with(".py")) {
         // A config that can't be read blocks in `python_versions`.
@@ -632,11 +894,12 @@ fn inherited<'a>(
             base_classes.push((*path, bases));
             names.push((*path, all));
         }
-        (base_classes, shared_classes(&names, modules))
+        let shared = shared_classes(&names, modules);
+        (base_classes, shared, names)
     };
     let (old, new) = (side(old), side(new));
     let mut out: HashMap<&str, [Inherited; 2]> = HashMap::new();
-    for (i, (base_classes, _)) in [&old, &new].into_iter().enumerate() {
+    for (i, (base_classes, ..)) in [&old, &new].into_iter().enumerate() {
         for (path, bases) in base_classes {
             out.entry(path).or_default()[i].base_classes = bases.clone();
         }
@@ -644,7 +907,6 @@ fn inherited<'a>(
     for f in files {
         // A class only another file inherits counts on both sides if it does on one: whether
         // some file that wasn't read still inherits it can't be told.
-        // shortcut: a test class that stops inheriting a shared class of another file passes, see brain/maps/blind-spots.md
         for (i, (own, other)) in [(&old.1, &new.1), (&new.1, &old.1)].into_iter().enumerate() {
             let mut shared = own.get(&f.path).cloned().unwrap_or_default();
             for (name, users) in other.get(&f.path).into_iter().flatten() {
@@ -657,7 +919,7 @@ fn inherited<'a>(
             }
         }
     }
-    out
+    (out, [old.2, new.2])
 }
 
 /// The shared classes, by file, with a test that fewer of the test classes read so far run than
@@ -693,7 +955,7 @@ pub fn less_used(files: &[ChangedFile]) -> BTreeMap<String, BTreeSet<String>> {
     {
         return less;
     }
-    for (path, [old, new]) in inherited(files, &modules[0], &modules[1]) {
+    for (path, [old, new]) in inherited(files, &modules[0], &modules[1]).0 {
         for (class, new) in new.shared {
             let Some(old) = old.shared.get(&class) else {
                 continue;
@@ -882,6 +1144,7 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
     let last = |id: &str| id.rsplit("::").next().unwrap_or(id).to_string();
     let mut names: HashSet<String> = HashSet::new();
     let mut implicit: HashSet<&str> = SETUPS.iter().chain(TEARDOWNS).copied().collect();
+    implicit.insert("__init_subclass__");
     let mut versions = Vec::new();
     for (path, [old, new]) in files {
         // A file that is new, gone or broken changes what an import finds.
@@ -911,6 +1174,9 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
         names.extend(ids.map(|id| last(id)));
         let ids = a.classes.keys().chain(b.classes.keys());
         let ids = ids.filter(|id| a.classes.get(*id) != b.classes.get(*id));
+        names.extend(ids.map(|id| last(id)));
+        let ids = a.class_skips.keys().chain(b.class_skips.keys());
+        let ids = ids.filter(|id| a.class_skips.get(*id) != b.class_skips.get(*id));
         names.extend(ids.map(|id| last(id)));
         let ids = a.sources.keys().chain(b.sources.keys());
         let ids = ids.filter(|id| a.sources.get(*id) != b.sources.get(*id));
@@ -1000,6 +1266,9 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
 /// A function's file and its id there (`python::Code::functions`).
 type Found = (String, String);
 
+/// How many skips each function or class can make, under how many conditions.
+type Skips = BTreeMap<Found, (usize, usize)>;
+
 /// What a test checks, counting the functions it calls.
 #[derive(Default)]
 struct HelperChecks {
@@ -1016,6 +1285,8 @@ struct HelperChecks {
     rounds: Vec<rules::Rounds>,
     /// Each check that may not run.
     unsure: Vec<String>,
+    /// The skips in those functions.
+    skips: Skips,
     /// The id of the function that is followed now, and the size of the loops around the call to it.
     within: (String, rules::CaseSize),
 }
@@ -1127,6 +1398,10 @@ impl<'a> Helpers<'a> {
                 continue;
             }
             seen.insert(found.clone(), false);
+            if helper.skips > 0 {
+                out.skips
+                    .insert(found.clone(), (helper.skips, helper.conditions));
+            }
             let checking = checking && call.checking;
             let around = rounds(String::new(), call.rounds.as_ref()).all;
             out.within = (found.1.clone(), around);
@@ -1276,10 +1551,16 @@ impl<'a> Helpers<'a> {
             if !runs {
                 break;
             }
-            let checks = |func: &python::Func| {
+            let mut skips = Skips::new();
+            if func.skips > 0 {
+                skips.insert((file.clone(), id.clone()), (func.skips, func.conditions));
+            }
+            let mut checks = |func: &python::Func| {
                 let seen = &mut HashMap::from([((file.clone(), id.clone()), false)]);
                 let out = &mut HelperChecks::default();
-                self.expand(&file, func, (path, class), true, seen, out)
+                let checks = self.expand(&file, func, (path, class), true, seen, out);
+                skips.append(&mut out.skips);
+                checks
             };
             let mut before = checks(func);
             let after = match ends {
@@ -1315,6 +1596,7 @@ impl<'a> Helpers<'a> {
                 after,
                 wraps: self.wraps(&file, &id, (path, class)),
                 asks,
+                skips,
             };
             out.push(Arc::new(around));
             if !replaces {
@@ -1434,6 +1716,58 @@ impl<'a> Helpers<'a> {
             todo.extend(paths);
         }
         (out, unread)
+    }
+
+    /// The skips around every test of `class` in `path`: of its module, its marks and what it runs
+    /// before each test.
+    fn skips_around(&self, path: &str, class: &str) -> Skips {
+        let mut seen = Surroundings::default();
+        let (around, _) = self.around(path, class, &[], &mut seen);
+        let classes = &seen.classes[class].0;
+        let mut out = self.class_skips(classes);
+        let own = self
+            .module(path)
+            .and_then(|(_, code)| code.class_skips.get(class));
+        let own = own.map_or(0, |(marks, collects)| {
+            marks + usize::from(*collects == Some(false))
+        });
+        let module = self.modules.get(path).into_iter().flat_map(|m| m.skips());
+        let module =
+            module.filter(|(name, _)| matches!(name.as_str(), python::WHOLE_MODULE | "pytestmark"));
+        let module: usize = module.map(|(_, skips)| skips).sum();
+        if own + module > 0 {
+            out.insert((path.to_string(), class.to_string()), (own + module, 0));
+        }
+        for around in around {
+            out.extend(around.skips.iter().map(|(found, n)| (found.clone(), *n)));
+        }
+        out
+    }
+
+    /// The skips a test gets from the classes its own extends, the nearest first in `classes`: their
+    /// marks, a `__test__` that isn't `True`, and an `__init_subclass__`.
+    fn class_skips(&self, classes: &[Found]) -> Skips {
+        let mut out = Skips::new();
+        let mut collected = false;
+        for (i, found) in classes.iter().enumerate() {
+            let Some((_, code)) = self.module(&found.0) else {
+                continue;
+            };
+            let (marks, collects) = code.class_skips.get(&found.1).copied().unwrap_or_default();
+            let off = !collected && collects == Some(false);
+            collected |= collects.is_some();
+            // The class's own are in the count of its tests.
+            if i == 0 {
+                continue;
+            }
+            let id = format!("{}::__init_subclass__", found.1);
+            let hook = code.functions.get(&id).map_or(0, |f| f.skips);
+            let skips = marks + usize::from(off) + hook;
+            if skips > 0 {
+                out.insert(found.clone(), (skips, 0));
+            }
+        }
+        out
     }
 
     /// The names in the calls of a test and of the functions it calls, and those that lead to a
@@ -2083,6 +2417,7 @@ fn python_tests(
     tests: &Result<Vec<python::PyTest>, String>,
     version: &str,
     modules: &Modules,
+    imported: &HashMap<String, usize>,
 ) -> PythonTests {
     let helpers = Helpers {
         modules,
@@ -2106,9 +2441,25 @@ fn python_tests(
     let mut around = |t: &python::PyTest| {
         let class = t.name.rsplit_once("::").map_or("", |(class, _)| class);
         let (around, unread) = helpers.around(&f.path, class, &t.func.fakes.fixtures, &mut seen);
+        let mut skips = helpers.class_skips(&seen.classes[class].0);
+        for around in &around {
+            skips.extend(around.skips.iter().map(|(found, n)| (found.clone(), *n)));
+        }
         let mut wraps = helpers.wraps(&f.path, &t.name, (&f.path, class));
         wraps.extend(helpers.wraps(&f.path, class, (&f.path, class)));
-        (around, unread, wraps)
+        (around, unread, wraps, skips)
+    };
+    // The test's own count has the skips of its class and module, whether it reaches them or not, and
+    // of the names it imports. One it could reach before the change counts the same on both sides
+    // there, so whether it does is asked here.
+    let base = f.before.as_deref().map(python::module);
+    let base = base.as_ref().and_then(|m| m.code());
+    let skipped =
+        |id: &String| base.is_some_and(|c| c.functions.get(id).is_some_and(|f| f.skips > 0));
+    let counted = |test: &python::PyTest, (path, id): &Found| match id.rsplit_once("::") {
+        _ if *path == f.path && skipped(id) => false,
+        Some((class, _)) => *path == f.path && test.name.starts_with(&format!("{class}::")),
+        None => *path == f.path || imported.contains_key(id),
     };
     Ok(tests
         .iter()
@@ -2152,8 +2503,29 @@ fn python_tests(
                 calls
             },
             skips: t.skips,
+            own_skips: t.own_skips,
             module_skips: t.module_skips,
             runs: t.runs,
+            shared_skips: {
+                let mut skips = around.3;
+                skips.extend(found.skips);
+                let own = helpers.module(&f.path);
+                let own = own.and_then(|(_, code)| code.functions.get(&t.name));
+                if let Some(own) = own.filter(|own| own.skips > 0) {
+                    let place = (f.path.clone(), t.name.clone());
+                    skips.insert(place, (own.skips, own.conditions));
+                }
+                let skips = skips.into_iter().map(|(place, (skips, conditions))| {
+                    let counted = counted(t, &place) || place.1 == t.name && place.0 == f.path;
+                    let skips = rules::Skips {
+                        skips,
+                        conditions,
+                        counted,
+                    };
+                    (place, skips)
+                });
+                skips.collect()
+            },
             // Only helpers this change adds: an old one is in the base's count too.
             idle_skips: t
                 .idle
@@ -2346,6 +2718,8 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 skips: t.skips + helper_skips.len(),
                 module_skips: 0,
                 runs: python::Runs::Surely,
+                shared_skips: BTreeMap::new(),
+                own_skips: 0,
                 idle_skips: 0,
                 quiet_returns: t.quiet_returns,
                 cases: 0,
