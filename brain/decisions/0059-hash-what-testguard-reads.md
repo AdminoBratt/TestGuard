@@ -50,6 +50,15 @@ Rust choices:
 - **The setting goes on the child process**, which testguard starts anyway ([[0042-crash-or-hang-blocks]]), because glibc reads it only when a
   program starts. Another allocator (mimalloc) gave the same on Linux but is a new dependency.
 
+**Added 2026-12-25, round 8 ([[2026-12-25-functions-read-once]]): a test function is read once.** Every function in a test file is read as a
+possible helper, and each test was then read again as a test. The two differ in three cases only: a `return` in the middle, a
+`yield`, and a call to an assertion function that checks nothing. Outside those, the first result is reused, found by its name and by where its
+body starts in the file, so a second class or function with the same name never gets the wrong one. In a file with such an empty assertion
+function every test is still read again.
+
+- In Rust, `Func { text, ..f.clone() }` makes a copy with one field changed, like C#'s `with` on a record. A copy costs little next to
+  reading the function, and keeps the types as they are; sharing one object (`Arc`) would have touched every place that uses it.
+
 ## Why
 
 - **Still fail closed.** The index an agent can edit is not trusted alone: git compares it with the base commit, and the files on disk are

@@ -981,6 +981,8 @@ struct Ctx<'a> {
     /// What the names of the module and its classes are set to.
     values: expected::Scope<'a, 'a>,
     own_names: OwnNames<'a>,
+    /// This file's functions, already read as helpers.
+    code: Option<&'a Code>,
 }
 
 /// What the files show about whether a test runs.
@@ -1698,7 +1700,7 @@ pub fn tests(
     let root = tree.root_node();
     // The rules ask for it next, and one parse answers both.
     let module = module(source);
-    module.code.get_or_init(|| module.read_code(root));
+    let code = module.code.get_or_init(|| module.read_code(root));
     let query = TESTS.as_ref().map_err(|e| e.clone())?;
     let mut defs = Vec::new();
     functions(root, source, &mut defs);
@@ -1773,6 +1775,7 @@ pub fn tests(
         hollow,
         values: expected::Scope::new(root, source),
         own_names: OwnNames::new(root, source),
+        code: code.as_ref().ok(),
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
@@ -2094,14 +2097,23 @@ fn walk<'a>(
         if ctx.test_fns.contains(&def.id()) && !(ctx.unittest_only && prefix.is_empty()) {
             let body = def.child_by_field_name("body");
             let func = body.map_or_else(Func::default, |b| {
-                func(
-                    b,
-                    source,
-                    ctx.assertions,
-                    &ctx.hollow,
-                    false,
-                    &ctx.own_names,
-                )
+                let id = format!("{prefix}{name}");
+                let read = ctx.code.and_then(|c| c.functions.get(&id));
+                // Reading a function is most of the work on a test file, so not twice (ADR 0059).
+                match read.filter(|f| f.same_as_test == Some(b.start_byte())) {
+                    Some(f) if ctx.hollow.is_empty() => Func {
+                        text: source[def.byte_range()].into(),
+                        ..f.clone()
+                    },
+                    _ => func(
+                        b,
+                        source,
+                        ctx.assertions,
+                        &ctx.hollow,
+                        false,
+                        &ctx.own_names,
+                    ),
+                }
             });
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
@@ -3055,7 +3067,7 @@ fn yields(node: Node) -> bool {
 }
 
 /// What one function checks and calls.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Func {
     /// What each of its own assertions checks, in order (`check_text`).
     pub checks: Vec<String>,
@@ -3077,6 +3089,8 @@ pub struct Func {
     pub unsure: HashSet<usize>,
     /// Its whole text, for a helper with its decorators.
     pub text: Arc<str>,
+    /// Where its body starts, for a helper that reads the same as a test, but for its `text`.
+    same_as_test: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -3129,10 +3143,10 @@ fn func(
         .collect();
     let (never, swallowed, inverted) = dead_code(body, source, &found);
     dead.extend(never);
-    if helper {
-        let end = always_returns(body, source);
-        dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
-    }
+    let end = always_returns(body, source).filter(|_| helper);
+    dead.extend(end.map(|r| r.end_byte()..body.end_byte()));
+    // The two other things `helper` changes: what follows this `return`, and what follows a `yield`.
+    let same = helper && end.is_none() && !source[body.byte_range()].contains("yield");
     let live = |n: &Node| {
         let inside =
             |ranges: &[std::ops::Range<usize>]| ranges.iter().any(|d| d.contains(&n.start_byte()));
@@ -3359,6 +3373,7 @@ fn func(
         noop: false,
         fakes: fakes::of_function(body, source),
         text: source[whole.byte_range()].into(),
+        same_as_test: same.then(|| body.start_byte()),
     }
 }
 
@@ -5091,6 +5106,48 @@ def test_x():
                 "a == b"
             ]
         );
+    }
+
+    /// Its functions are read as helpers first, and that is reused where it can't matter.
+    #[test]
+    fn a_test_is_not_read_as_a_helper() {
+        let checks = |source: &str| -> Vec<(String, Vec<String>, bool)> {
+            let none = Default::default();
+            let names = super::Names::default();
+            let tests = super::tests(
+                source,
+                &names,
+                &none,
+                &Default::default(),
+                &Default::default(),
+                &Default::default(),
+            );
+            let tests = tests.unwrap().into_iter();
+            tests
+                .map(|t| {
+                    (
+                        t.func.text.to_string(),
+                        t.func.checks,
+                        t.func.late.is_some(),
+                    )
+                })
+                .collect()
+        };
+        // Reused, but without the decorator that belongs to a helper's text.
+        let plain = "def test_a():\n    assert a";
+        let marked = format!("@pytest.mark.slow\n{plain}\n");
+        assert_eq!(checks(&marked), [(plain.into(), vec!["a".into()], false)]);
+        // What follows a `return` is dead in a helper, and what follows a `yield` runs late.
+        let source = "def test_a():\n    assert a\n    return\n    assert b\n";
+        assert_eq!(checks(source)[0].1, ["a", "b"]);
+        let source = "def test_a():\n    assert a\n    yield\n    assert b\n";
+        assert!(!checks(source)[0].2);
+        // A helper's hollow assertions are settled where it's called, a test's here.
+        let source = "def assert_ok(x):\n    pass\ndef test_a():\n    assert_ok(a)\n    assert b\n";
+        assert_eq!(checks(source)[0].1, ["b"]);
+        // Of two classes with one name, pytest runs the last.
+        let class = |x| format!("class TestA:\n    def test_a(self):\n        assert {x}\n");
+        assert_eq!(checks(&(class("a") + &class("b")))[0].1, ["b"]);
     }
 
     #[test]
