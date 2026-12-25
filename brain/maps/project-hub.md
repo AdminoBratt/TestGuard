@@ -32,7 +32,8 @@ agent cheats are caught and speed is won back, but 3.5% of honest commits are st
 **The fixer is done growing** (2026-12-25): it now also puts dropped cases back, and gets no new kinds of warnings, since that cleared only 3 of 32 honest changes ([[2026-12-25-fixer-dropped-cases]]).
 
 **Current focus:** the v0.1.1 goal, set on 2026-12-25: no wrong blocks, every removed test, check or new skip blocks, and under 100 ms
-for a typical change ([[2026-12-25-v0-1-1-goal]]). Rounds 7 to 9 work toward it, and then we assess the first release.
+for a typical change ([[2026-12-25-v0-1-1-goal]]). Speed is there on Linux, at 85 ms
+([[2026-12-25-ordinary-python-speed]]); Windows is not timed. Rounds 7 to 9 work toward it, and then we assess the first release.
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.

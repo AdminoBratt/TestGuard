@@ -5,7 +5,7 @@ use crate::fakes::{self, Fakes};
 use crate::parse::{matches, matches_at};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-use tree_sitter::{Node, Parser, Query};
+use tree_sitter::{Node, Parser, Query, Tree};
 
 /// What a Python test looks like, as tree-sitter patterns (ADR 0003). Baked into the binary.
 const PY_TESTS: &str = include_str!("../queries/python/tests.scm");
@@ -13,6 +13,8 @@ const PY_TESTS: &str = include_str!("../queries/python/tests.scm");
 const PY_ASSERTIONS: &str = include_str!("../queries/python/assertions.scm");
 /// What a skip, and code that never runs, look like.
 const PY_SKIPS: &str = include_str!("../queries/python/skips.scm");
+/// What raising a skip looks like.
+const PY_RAISES: &str = include_str!("../queries/python/raises.scm");
 /// What a skip mark looks like, in a decorator or a module- or class-level assignment.
 const PY_MARKS: &str = include_str!("../queries/python/marks.scm");
 /// What in a conftest.py decides which tests run.
@@ -24,8 +26,18 @@ static TESTS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
 static ASSERTIONS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
     Query::new(&tree_sitter_python::LANGUAGE.into(), PY_ASSERTIONS).map_err(|e| e.to_string())
 });
-static SKIPS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
-    Query::new(&tree_sitter_python::LANGUAGE.into(), PY_SKIPS).map_err(|e| e.to_string())
+/// `PY_SKIPS` and `PY_RAISES`, the slowest to compile, so side by side.
+static SKIPS: LazyLock<Result<[Query; 2], String>> = LazyLock::new(|| {
+    let compile = |text| Query::new(&tree_sitter_python::LANGUAGE.into(), text);
+    let (calls, raises) = std::thread::scope(|s| {
+        let raises = s.spawn(|| compile(PY_RAISES));
+        (
+            compile(PY_SKIPS),
+            raises.join().expect("compiling a query panicked"),
+        )
+    });
+    let both = calls.and_then(|calls| Ok([calls, raises?]));
+    both.map_err(|e| e.to_string())
 });
 static MARKS: LazyLock<Result<Query, String>> = LazyLock::new(|| {
     Query::new(&tree_sitter_python::LANGUAGE.into(), PY_MARKS).map_err(|e| e.to_string())
@@ -37,16 +49,25 @@ static CONFTEST: LazyLock<Result<Query, String>> = LazyLock::new(|| {
 /// Compiles the queries now rather than on first use.
 pub fn prepare() {
     std::thread::scope(|s| {
-        // The slowest one on its own thread.
         s.spawn(|| LazyLock::force(&SKIPS));
-        for query in [&TESTS, &ASSERTIONS, &MARKS, &CONFTEST] {
-            LazyLock::force(query);
+        for queries in [[&TESTS, &ASSERTIONS], [&MARKS, &CONFTEST]] {
+            s.spawn(move || queries.map(|query| LazyLock::force(query).is_ok()));
         }
     });
 }
 
+/// The trees parsed so far, by their text: the rules ask for a changed file's again and again.
+/// shortcut: only the first `KEPT` bytes of source are kept, more when a big diff parses files twice
+static TREES: LazyLock<Mutex<(usize, HashMap<String, Tree>)>> = LazyLock::new(Default::default);
+/// A tree takes many times the memory of its text.
+const KEPT: usize = 8 << 20;
+
 /// Parses Python source; any syntax error is an `Err` (ADR 0001).
-pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
+pub(crate) fn parse(source: &str) -> Result<Tree, String> {
+    let trees = || TREES.lock().expect("keeping a tree panicked");
+    if let Some(tree) = trees().1.get(source) {
+        return Ok(tree.clone());
+    }
     // Python ends a line at a lone `\r`, and reads the file in the encoding its first two lines
     // name. Either way a comment here can be code there: `# x\rdef pytest_...`, or in UTF-7.
     if source.contains('\r') && source.replace("\r\n", "").contains('\r') {
@@ -93,6 +114,11 @@ pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, String> {
     let tree = parser.parse(source, None).ok_or("the parser gave up")?;
     if tree.root_node().has_error() {
         return Err("it has a syntax error".to_string());
+    }
+    let (size, kept) = &mut *trees();
+    if *size + source.len() <= KEPT {
+        *size += source.len();
+        kept.insert(source.to_string(), tree.clone());
     }
     Ok(tree)
 }
@@ -583,7 +609,7 @@ struct Ctx<'a> {
     /// The classes that test classes inherit from.
     shared: &'a HashMap<String, Users>,
     assertions: &'a Query,
-    skips: &'a Query,
+    skips: &'a [Query; 2],
     marks: &'a Query,
     /// Names that hold a skip wherever they're used, with how many: those imported from other
     /// modules (`exported_skips`), and this file's own skip marks and renamed skip functions.
@@ -993,7 +1019,7 @@ struct Facts {
     classes: Vec<Class>,
 }
 
-/// Every name `queries/python/skips.scm` and `marks.scm` look for: a module without any of
+/// Every name `queries/python/skips.scm`, `raises.scm` and `marks.scm` look for: a module without any of
 /// them holds no skip.
 const SKIP_WORDS: [&str; 14] = [
     "skip",
@@ -2087,7 +2113,8 @@ fn exported_skips(root: Node, source: &str) -> Result<[HashMap<String, usize>; 2
     let loading: usize = statements
         .iter()
         .filter(|(s, _)| matches!(s.kind(), "expression_statement" | "raise_statement"))
-        .flat_map(|(s, _)| matches(skips, *s, source))
+        .flat_map(|(s, _)| skips.iter().map(|query| (query, *s)))
+        .flat_map(|(query, s)| matches(query, s, source))
         .filter_map(|m| m.get("skip").map(|n| text(*n)))
         .filter(|t| !t.to_lowercase().contains("exit"))
         .count();
@@ -2594,12 +2621,13 @@ fn module_list<'t>(id: Node<'t>, source: &str) -> Option<Node<'t>> {
 }
 
 /// Skip calls and `raise SkipTest` anywhere in `node`.
-fn skip_calls(skips: &Query, node: Node, source: &str) -> usize {
+fn skip_calls(skips: &[Query; 2], node: Node, source: &str) -> usize {
     if !may_skip(&source[node.byte_range()]) {
         return 0;
     }
-    matches(skips, node, source)
+    skips
         .iter()
+        .flat_map(|query| matches(query, node, source))
         .filter(|m| m.contains_key("skip"))
         .count()
 }
@@ -3931,7 +3959,7 @@ mod tests {
     #[test]
     fn skip_words_cover_the_queries() {
         // The names in a query stand in `"^(skip|xfail)$"` patterns and `"skipTest"` strings.
-        for query in [super::PY_SKIPS, super::PY_MARKS] {
+        for query in [super::PY_SKIPS, super::PY_RAISES, super::PY_MARKS] {
             let code = query.lines().filter(|l| !l.trim_start().starts_with(';'));
             for line in code.filter(|l| l.contains("#match?") || l.contains("#eq?")) {
                 let object = ["@module", "@key", "@empty"];

@@ -44,7 +44,7 @@ pub struct Finding {
     pub message: String,
 }
 
-/// Compiles the tree-sitter queries for Go, which takes about 20 ms, so `main` can do it on
+/// Compiles the tree-sitter queries for Go, which takes about 20 ms, so `diff` can do it on
 /// another thread while git runs (ADR 0019). `check` does it anyway if this wasn't called.
 pub fn prepare() {
     parse::prepare();
@@ -513,13 +513,25 @@ fn python_versions(
         ),
         None => Ok(Vec::new()),
     };
-    let before = read(&f.before, &old);
-    // Only what the helpers check can differ, and `python_tests` asks that.
-    let after = (!same).then(|| read(&f.after, &new));
-    (
-        python_tests(f, &before, "base", old_modules),
-        python_tests(f, after.as_ref().unwrap_or(&before), "changed", new_modules),
-    )
+    if same {
+        // Only what the helpers check can differ, and `python_tests` asks that.
+        let tests = read(&f.before, &old);
+        return (
+            python_tests(f, &tests, "base", old_modules),
+            python_tests(f, &tests, "changed", new_modules),
+        );
+    }
+    // Side by side, as one big test file is often most of a check.
+    std::thread::scope(|s| {
+        let stack = std::thread::Builder::new().stack_size(64 << 20);
+        let before = stack
+            .spawn_scoped(s, || {
+                python_tests(f, &read(&f.before, &old), "base", old_modules)
+            })
+            .expect("could not start a parser thread");
+        let after = python_tests(f, &read(&f.after, &new), "changed", new_modules);
+        (before.join().expect("a parser thread panicked"), after)
+    })
 }
 
 /// Which classes of one version of a file hold tests because of a base class.

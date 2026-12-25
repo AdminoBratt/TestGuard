@@ -88,6 +88,8 @@ Extended on 2026-12-25 ([[2026-12-25-names-by-reach]]):
   lead to, and each group gets its own list, made from every file that group can reach. That still holds the two
   cases that the review of PR 129 found: the test reaches both the base class and the subclass, and both conftest.py files.
 
+Since [[0059-hash-what-testguard-reads]] the trees themselves are kept too, and git no longer compares every file by content.
+
 Rust choices:
 
 - **`static LazyLock<Mutex<HashMap<..>>>`** for the two memos: one shared table, made on first

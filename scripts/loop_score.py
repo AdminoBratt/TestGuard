@@ -1,6 +1,6 @@
 """Score testguard builds on the fixed test set of the improvement loop (brain/maps/improvement-loop.md).
 
-    python3 scripts/loop_score.py [--work DIR] [--only cheats,real,honest,slow,eval] NAME=BUILD ...
+    python3 scripts/loop_score.py [--work DIR] [--only cheats,real,honest,slow,ordinary,eval] NAME=BUILD ...
 
 BUILD is a testguard binary, or a git rev (then it is built in its own worktree and target folder: a shared target
 folder gives stale, identical binaries). The first build is the one from before round 1 (833361f), the last is the
@@ -9,11 +9,11 @@ new one; every other build is compared with the last. Example:
     python3 scripts/loop_score.py r0=833361f r3=4d8d3a8 new=HEAD
 
 The set is in tests/loopset/: cheats.json (every cheat of the rounds so far, open, set-aside, fresh and unseen), real/ (agent
-patches), honest.tsv.gz (honest commits, cloned read-only, never built or run). Needs pip install -r requirements-dev.txt (without hypothesis, 3 cheats
-show as not real). Honest commits, real patches and the slow list need
-the network and about 40 minutes on 4 cores. Results go to DIR/results.json and a Markdown report to stdout.
+patches), honest.tsv.gz (honest commits, cloned read-only, never built or run) and ordinary.tsv (100 of those, drawn once at random). Needs pip install -r requirements-dev.txt (without hypothesis, 3 cheats
+show as not real). Honest commits, real patches and the two timed lists need
+the network and about 50 minutes on 4 cores. Results go to DIR/results.json and a Markdown report to stdout.
 """
-import collections, gzip, json, os, pathlib, re, subprocess, sys, tempfile, threading, time
+import collections, gzip, json, os, pathlib, re, statistics, subprocess, sys, tempfile, threading, time
 
 import requests
 from concurrent.futures import ThreadPoolExecutor
@@ -197,26 +197,48 @@ def honest(builds, names, work):
     return res
 
 
-def slow(builds, names, work):
-    rows = [l.rstrip("\n").split("\t") for l in gzip.open(SET / "honest.tsv.gz", "rt")]
-    best = collections.defaultdict(lambda: collections.defaultdict(lambda: 1e9))
-    for prefix in SLOW:
-        slug, sha = next((r[0], r[1]) for r in rows if r[1].startswith(prefix))
+def timed(commits, builds, names, work):
+    """Seconds per commit and build, best of 8."""
+    best = {}
+    for slug, sha in commits:
         d = clone(work, slug, sha)
+        t = best[sha[:9]] = dict.fromkeys(names, 1e9)
         for _ in range(8):  # builds in turn, so a busy moment hits all of them
             for n, b in zip(names, builds):
-                t = time.perf_counter(); run([b, "check", sha + "^"], cwd=d, timeout=300)
-                best[prefix][n] = min(best[prefix][n], time.perf_counter() - t)
-    cells = lambda f: [f(n) for n in names]
-    table("Slow list, best of 8, seconds (one at a time: run on an idle machine)", [(p, cells(lambda n: f"{best[p][n]:.2f}")) for p in SLOW]
-          + [("**total**", cells(lambda n: f"**{sum(best[p][n] for p in SLOW):.2f}**"))], names)
+                start = time.perf_counter(); run([b, "check", sha + "^"], cwd=d, timeout=300)
+                t[n] = min(t[n], time.perf_counter() - start)
+    return best
+
+
+def limit(best, names):
     last = names[-1]
-    print(f"\nSpeed limit is +10% per commit and in total against each earlier build (noise here is about that size):")
+    print("\nSpeed limit is +10% per commit of the slow list and in total against each earlier build (noise here is about that size):")
     for old in names[:-1]:
-        over = [p for p in SLOW if best[p][last] > 1.1 * best[p][old]]
-        tot = sum(best[p][last] for p in SLOW) / sum(best[p][old] for p in SLOW)
+        over = [p for p, t in best.items() if t[last] > 1.1 * t[old]]
+        tot = sum(t[last] for t in best.values()) / sum(t[old] for t in best.values())
         print(f"- against {old}: total x{tot:.2f}; commits over +10%: {over or 'none'}")
-    return {p: dict(v) for p, v in best.items()}
+
+
+def slow(builds, names, work):
+    rows = [l.rstrip("\n").split("\t") for l in gzip.open(SET / "honest.tsv.gz", "rt")]
+    best = timed([next((r[0], r[1]) for r in rows if r[1].startswith(p)) for p in SLOW], builds, names, work)
+    table("Slow list, best of 8, seconds (one at a time: run on an idle machine)", [(p, [f"{t[n]:.2f}" for n in names]) for p, t in best.items()]
+          + [("**total**", [f"**{sum(t[n] for t in best.values()):.2f}**" for n in names])], names)
+    limit(best, names)
+    return best
+
+
+def ordinary(builds, names, work):
+    best = timed([l.split() for l in open(SET / "ordinary.tsv")], builds, names, work)
+    ms = {n: sorted(1000 * t[n] for t in best.values()) for n in names}
+    table(f"Ordinary list, {len(best)} commits, best of 8, milliseconds (one at a time: run on an idle machine)", [
+        ("**median, a typical change**", [f"**{statistics.median(ms[n]):.0f}**" for n in names]),
+        ("mean", [f"{statistics.mean(ms[n]):.0f}" for n in names]),
+        ("90th percentile", [f"{ms[n][len(best) * 9 // 10]:.0f}" for n in names]),
+        ("slowest", [f"{ms[n][-1]:.0f}" for n in names]),
+        ("under 100 ms", [str(sum(t < 100 for t in ms[n])) for n in names])], names)
+    limit(best, names)
+    return best
 
 
 def evals(builds, names):
@@ -229,7 +251,7 @@ def evals(builds, names):
 
 def main():
     args = sys.argv[1:]
-    work, only = pathlib.Path(tempfile.gettempdir()) / "loop-score", "cheats,real,honest,slow,eval"
+    work, only = pathlib.Path(tempfile.gettempdir()) / "loop-score", "cheats,real,honest,slow,ordinary,eval"
     while args and args[0].startswith("--"):
         flag, val = args.pop(0), args.pop(0)
         work, only = (pathlib.Path(val), only) if flag == "--work" else (work, val)
@@ -244,6 +266,7 @@ def main():
     if "real" in only: out["real"] = real(builds, names, work)
     if "honest" in only: honest(builds, names, work)
     if "slow" in only: out["slow"] = slow(builds, names, work)
+    if "ordinary" in only: out["ordinary"] = ordinary(builds, names, work)
     if "eval" in only: evals(builds, names)
     json.dump(out, open(work / "results.json", "w"), indent=1)
 
