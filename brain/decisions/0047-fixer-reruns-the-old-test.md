@@ -41,6 +41,8 @@ On a warning that a loop, a `parametrize` or the setup around a test lost someth
 - **It fails or no longer fits:** it comes out again and the fixer writes a note.
 - **Nothing was lost** (the case moved, or was an exact copy): it changes nothing and says so.
 
+**The fixer gets no new kinds of warnings after this** (Admino, 2026-12-25).
+
 All three are sections in the fixer's instructions, used when someone runs the fixer. No hook starts it.
 
 ## Why
@@ -55,6 +57,8 @@ All three are sections in the fixer's instructions, used when someone runs the f
 - A dropped case goes back alone, because a list can hold old and new cases side by side, and an old fixture put back whole can
   start things the new code no longer fakes. On 32 honest changes 3 were repaired and 27 failed, so mostly it ends in a note
   ([[2026-12-25-fixer-dropped-cases]]).
+- No more kinds, because the last ones cleared so few warnings: each new kind would mostly add notes for a person to read, not
+  make testguard quieter.
 - Sealed off, because an old helper can fake a call the new code no longer makes. In the trial that started
   the real `psql`. Without a sealed-off place (Linux's `unshare`) the old helper isn't run.
 - `/run` is emptied because cutting the network doesn't stop socket files: `psql` would still reach a local

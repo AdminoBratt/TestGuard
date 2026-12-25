@@ -14,7 +14,7 @@ status: seed
 
 Admino said go (2026-12-25): the fixer repairs more kinds of warnings, not only changed checks ([[0047-fixer-reruns-the-old-test]]). A loop with
 fewer rounds, a lost setup check, and fewer `parametrize` cases (the third was added from [[2026-12-25-reflection-rounds-4-6]]). If the old
-piece still passes it stays and the warning is gone; if not, only a note. **The PR is not merged until Admino approves it.**
+piece still passes it stays and the warning is gone; if not, only a note. Admino approved merging the PR on 2026-12-25, after reading the result.
 
 ## What was done
 
@@ -72,6 +72,7 @@ compared; the pinned datasets and fixtures all give the same result as before.
 - **Only the dropped piece goes back, into the new version of the test**, not a second copy named `_updated`: a list can hold old and new cases side by side.
   An old fixture is never put back whole, since it can start things the new code no longer fakes.
 - **"Passes" means the whole run exits 0.** Newer pytest prints `PASSED` for a test whose `subTest` failed, and 3 of the 10 loops above would have fooled the fixer.
+- **The fixer gets no new kinds of warnings after this** (Admino, 2026-12-25): the repair cleared 3 of 32 honest changes, so more kinds would mostly add notes, not quiet.
 - **A failed piece never leads to a code change**, as for changed checks.
 
 ## Limits
@@ -84,8 +85,8 @@ compared; the pinned datasets and fixtures all give the same result as before.
 
 ## Open questions / next steps
 
-1. **Admino reads the result and approves the PR, or not.** Then a review thread merges it.
-2. After that, a pause until Admino writes. My advice for what comes next: don't extend the fixer to more kinds of warnings. The settings warnings are the largest group it doesn't touch.
+1. A review thread runs the 7,052 honest commits and merges the PR if that and the review are clean.
+2. Then a pause until Admino writes. The fixer gets no new kinds of warnings. The settings warnings are the largest group it doesn't touch, and stay that way.
 
 Evidence and scripts: `testguard/mining/fixer-dropped-cases-2026-12-25/` in the project files.
 
