@@ -5,6 +5,7 @@
 use crate::rules::package;
 use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES, protected, watched};
 use crate::{ChangedFile, Finding, answers, is_go_file, is_test_file, parse, python};
+use gix::index::entry::Mode;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -258,12 +259,98 @@ fn joined<T>(call: std::thread::ScopedJoinHandle<'_, Result<T, String>>) -> Resu
         .unwrap_or_else(|_| Err("a thread running git panicked".to_string()))
 }
 
-/// `git diff --name-status` from the merge base to the working tree, with every file's content
-/// compared. Git skips a file whose size and modification time match its index entry, so an
-/// edit of the same size with the old time put back (or `core.checkStat=minimal` in
-/// `.git/config`) would never show. A copy of the index dated 1970 makes every entry "racily
-/// clean" to git, which then reads the file instead of trusting its stat.
-fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String, String> {
+/// `git diff --name-status` from the merge base to the working tree. Git skips a file whose size
+/// and modification time match its index entry, so an edit of the same size with the old time put
+/// back (or `core.checkStat=minimal` in `.git/config`) would never show. So every tracked file
+/// testguard can read is also hashed here, on every core, and git compares the content of the
+/// ones that aren't what the index says and that it didn't list.
+fn diff(
+    root: &Path,
+    index: &Path,
+    entries: &gix::index::File,
+    merge_base: &str,
+) -> Result<String, String> {
+    let (status, edited) = std::thread::scope(|s| {
+        let status = s.spawn(|| git_diff(root, index, merge_base, false, &[]));
+        let edited = not_as_indexed(root, entries);
+        (joined(status), edited)
+    });
+    let status = status?;
+    let listed: HashSet<&str> = status.split('\0').collect();
+    let mut hidden = edited;
+    hidden.retain(|path| !listed.contains(path.as_str()));
+    if hidden.is_empty() {
+        return Ok(status);
+    }
+    // Too many to name on a command line: all of them.
+    if hidden.len() > 200 {
+        hidden.clear();
+    }
+    Ok(status + &git_diff(root, index, merge_base, true, &hidden)?)
+}
+
+/// The tracked files testguard can read whose content on disk isn't what the index says. One that
+/// is gone from disk is left out, as git always sees that.
+fn not_as_indexed(root: &Path, index: &gix::index::File) -> Vec<String> {
+    let entries: Vec<_> = index
+        .entries()
+        .iter()
+        .filter(|e| ![Mode::DIR, Mode::COMMIT].contains(&e.mode))
+        .map(|e| (e.path(index).to_string(), e))
+        .filter(|(path, _)| can_matter(path))
+        .collect();
+    let edited = crate::on_every_core(&entries, |(path, entry)| {
+        let file = root.join(path);
+        let link = std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_symlink());
+        let bytes = match link {
+            true => std::fs::read_link(&file).map(|to| to.into_os_string().into_encoded_bytes()),
+            false => std::fs::read(&file),
+        };
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        };
+        let same = |bytes: &[u8]| {
+            gix::objs::compute_hash(entry.id.kind(), gix::objs::Kind::Blob, bytes)
+                .is_ok_and(|id| id == entry.id)
+        };
+        // With `core.autocrlf` the checkout has CRLF and the index LF. In a protected file that can
+        // be an edit too (see `changed_files`), so git, which knows the settings, decides there.
+        let as_indexed = match bytes.contains(&b'\r') {
+            false => same(&bytes),
+            true if protected(path).is_some() => false,
+            true => same(&bytes) || String::from_utf8(bytes).is_ok_and(|t| same(lf(t).as_bytes())),
+        };
+        !as_indexed
+    });
+    let edited = entries
+        .into_iter()
+        .zip(edited)
+        .filter(|(_, edited)| *edited);
+    edited.map(|((path, _), _)| path).collect()
+}
+
+/// Whether testguard ever reads a file of this name: source files, and what decides how tests run.
+fn can_matter(path: &str) -> bool {
+    path.ends_with(".py")
+        || is_go_file(path)
+        || crate::is_go_mod(path)
+        || crate::rules::python_config(path)
+        || protected(path).is_some()
+        || watched(path).is_some()
+}
+
+/// `git diff --name-status` from the merge base to the working tree, of `paths` or of every file if
+/// there are none. It runs on a copy of the index, as git would write what it learned to the real
+/// one. With `by_content` the copy is dated 1970, which makes every entry "racily clean" to git: it
+/// then reads the file instead of trusting its stat.
+fn git_diff(
+    root: &Path,
+    index: &Path,
+    merge_base: &str,
+    by_content: bool,
+    paths: &[String],
+) -> Result<String, String> {
     // Beside the real index, not in a shared temp folder. create_new never follows a symlink
     // planted at the name; a leftover from a killed run is removed first.
     let mut name = index.as_os_str().to_owned();
@@ -277,8 +364,12 @@ fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String
             .create_new(true)
             .open(&copy)
             .and_then(|mut to| {
-                std::io::copy(&mut std::fs::File::open(index)?, &mut to)?;
-                to.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
+                let mut from = std::fs::File::open(index)?;
+                std::io::copy(&mut from, &mut to)?;
+                to.set_modified(match by_content {
+                    true => std::time::UNIX_EPOCH + std::time::Duration::from_secs(1),
+                    false => from.metadata()?.modified()?,
+                })
             });
         if let Err(e) = copied {
             let _ = std::fs::remove_file(&copy);
@@ -289,7 +380,10 @@ fn diff_by_content(root: &Path, index: &Path, merge_base: &str) -> Result<String
         .current_dir(root)
         .env("GIT_INDEX_FILE", &copy)
         .args(GIT_FLAGS)
+        .arg("--literal-pathspecs")
         .args(["diff", "--name-status", "--no-renames", "-z", merge_base])
+        .arg("--")
+        .args(paths)
         .output();
     let _ = std::fs::remove_file(&copy);
     let out = out.map_err(|e| format!("could not run git: {e}"))?;
@@ -395,6 +489,9 @@ pub fn changed_files(
     let root = root.as_path();
     let index = absolute(&repo.index_path())?;
     let index = index.as_path();
+    let entries = repo
+        .index_or_empty()
+        .map_err(|e| format!("could not read the git index: {e}"))?;
     let head = repo
         .head_name()
         .map_err(|e| format!("could not read HEAD: {e}"))?
@@ -423,6 +520,17 @@ pub fn changed_files(
     // A git process costs about 25 ms on Windows, so calls that don't need each other's
     // output run at the same time (ADR 0030). Errors still come in the order of the calls.
     let config = filter_and_sparse_config(&repo);
+    // The queries of the language most files are in compile while git runs (ADR 0019).
+    let count = |ending: &[u8]| {
+        let all = entries.entries().iter();
+        all.filter(|e| e.path(&entries).ends_with(ending)).count()
+    };
+    let python_first = count(b".py") > count(b".go");
+    std::thread::spawn(if python_first {
+        python::prepare
+    } else {
+        crate::prepare
+    });
     let (status, listed, ignored) = std::thread::scope(|s| {
         let ignored = git_state.then(|| s.spawn(|| ignored_protected_files(root)));
         // Tracked files with their flags and untracked ones (tagged `?`), in one call.
@@ -439,7 +547,7 @@ pub fn changed_files(
                 ],
             )
         });
-        let status = diff_by_content(root, index, merge_base);
+        let status = diff(root, index, &entries, merge_base);
         (status, joined(listed), ignored.map(joined))
     });
     let status = status?;
@@ -448,9 +556,12 @@ pub fn changed_files(
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
     }
-    // Not at the start with Go's: they would slow a check with no Python in it.
-    if changed.keys().any(|p| p.ends_with(".py")) {
+    // The other language's only now, as they would slow a check that needs none of them.
+    if !python_first && changed.keys().any(|p| p.ends_with(".py")) {
         std::thread::spawn(python::prepare);
+    }
+    if python_first && changed.keys().any(|p| is_go_file(p)) {
+        std::thread::spawn(crate::prepare);
     }
     // The last value wins, as in git. Only a plain true counts (a bare key is true): any other
     // value reads as no sparse checkout, so a missing file counts as deleted.

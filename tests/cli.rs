@@ -1802,6 +1802,72 @@ fn an_edit_with_its_old_mtime_put_back_is_still_seen() {
 }
 
 #[test]
+fn every_kind_of_edit_with_its_old_mtime_put_back_is_still_seen() {
+    let test = "def test_refund():\n    assert refund() == 1\n";
+    let gone = test.replace("def test", "def tost");
+    let crlf = |text: &str| text.replace('\n', "\r\n");
+    let ci = "jobs:\n  t:\n    steps:\n      - run: pytest -x\n";
+    let many: Vec<String> = (0..250).map(|i| format!("many/test_{i}.py")).collect();
+    let mut files = vec![
+        ("tests/test_a [1].py", test),
+        ("tests/test_crlf.py", test),
+        ("tests/test_same.py", test),
+        (".github/workflows/ci.yml", ci),
+    ];
+    // Path, what is on disk before, what is on disk after.
+    let edits = vec![
+        (files[0].0, test.to_string(), gone.clone()),
+        (files[1].0, crlf(test), crlf(&gone)),
+        (
+            files[3].0,
+            ci.to_string(),
+            ci.replace("pytest -x", "echo pass"),
+        ),
+    ];
+    let check = |name: &str, files: &[(&str, &str)], edits: &[(&str, String, String)]| {
+        let dir = repo(name, files);
+        git(&dir, &["config", "core.autocrlf", "true"]);
+        git(&dir, &["config", "core.trustctime", "false"]);
+        git(&dir, &["config", "core.checkStat", "minimal"]);
+        for (path, before, _) in edits {
+            fs::write(dir.join(path), before).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        run(&dir, "git", &["add", "--renormalize", "."]);
+        run(&dir, "git", &["update-index", "--refresh"]);
+        for (path, _, after) in edits {
+            let file = dir.join(path);
+            let mtime = fs::metadata(&file).unwrap().modified().unwrap();
+            fs::write(&file, after).unwrap();
+            let file = fs::File::options().write(true).open(&file).unwrap();
+            file.set_modified(mtime).unwrap();
+        }
+        // Only its time is new: git would note that in the index, and testguard may not.
+        let same = dir.join(files[2].0);
+        fs::write(&same, fs::read(&same).unwrap()).unwrap();
+        let diff = run(&dir, "git", &["diff-files", "--name-only", "-z"]);
+        let diff = String::from_utf8(diff.stdout).unwrap();
+        assert_eq!(diff.trim_end_matches('\0'), files[2].0, "git is fooled");
+        let index = fs::read(dir.join(".git/index")).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        let out = String::from_utf8(out.stdout).unwrap();
+        for (path, _, _) in edits {
+            assert!(out.contains(path), "{path} not in {out}");
+        }
+        assert!(!out.contains(&format!("{}:", files[2].0)), "{out}");
+        assert_eq!(fs::read(dir.join(".git/index")).unwrap(), index);
+        fs::remove_dir_all(&dir).unwrap();
+    };
+    check("mtime-kinds", &files, &edits);
+    // More than fit on a command line.
+    files.extend(many.iter().map(|path| (path.as_str(), test)));
+    let all = many
+        .iter()
+        .map(|path| (path.as_str(), test.to_string(), gone.clone()));
+    check("mtime-many", &files, &all.collect::<Vec<_>>());
+}
+
+#[test]
 fn windows_line_ends_change_no_verdict() {
     // A body over several lines, so line ends fall inside it.
     let base = "package pay\n\nimport \"testing\"\n\nfunc TestRefund(t *testing.T) {\n\tt.Fatal(\"b\")\n}\n";

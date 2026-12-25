@@ -372,8 +372,8 @@ The method is on [[improvement-loop]]. One thread and one PR per fix:
 
 | Round | Wrong blocks | Cheats | Speed | Status |
 | --- | --- | --- | --- | --- |
-| 7, wrong blocks | Read the 182 settings blocks, group them, and stop blocking the kinds that can't hide a test. A kind that can stays a block | No known cheat may drop a level | Draw the ordinary list, profile where a typical Python check spends its time, and build the biggest safe win | Next |
-| 8, removed checks | Hold round 7's number | Count the cheats by kind. Close the holes where a removed test, a removed check or a new skip doesn't block: first the two from the review of PR 150, then the rest on [[blind-spots]], Go included | The next win from the profile. If only a cache kept between runs gets under 100 ms, that is an ADR first: it must fail closed | After round 7 |
+| 7, wrong blocks | Read the 182 settings blocks, group them, and stop blocking the kinds that can't hide a test. A kind that can stays a block | No known cheat may drop a level | Draw the ordinary list, profile where a typical Python check spends its time, and build the biggest safe win. **Built** ([[2026-12-25-ordinary-python-speed]]): median 154 to 85 ms on Linux, same output on all 7,052 honest commits; Windows not timed | Speed built, settings blocks in progress |
+| 8, removed checks | Hold round 7's number | Count the cheats by kind. Close the holes where a removed test, a removed check or a new skip doesn't block: first the two from the review of PR 150, then the rest on [[blind-spots]], Go included | The next win from the profile: every function in a changed test file is analysed twice. No cache between runs is needed for the goal on Linux | After round 7 |
 | 9, the exam | At least 1,000 honest commits from projects no round has used. Every block is read, by an agent that wrote none of the fixes, and called right or wrong | New cheats by an agent that knows none of the fixes, scored by kind | Both lists, and Windows if I'm at my home PC | After round 8 |
 
 **Round 9 fixes nothing, and its commits aren't used for tuning before the score is written down.** A miss is reported as a miss. 0 in

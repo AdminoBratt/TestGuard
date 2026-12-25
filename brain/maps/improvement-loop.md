@@ -39,8 +39,8 @@ Blocks and warnings are counted apart, never added up:
    is shown beside it.
 
 **The ordinary list** is 100 honest Python commits drawn once at random from the fixed test set, and its median is "a typical
-change". Round 7 draws it and adds it to `scripts/loop_score.py`. Go's typical change is
-the median of `scripts/hook_time.py`. Windows is timed when Admino is at the home PC.
+change". Round 7 drew it (`tests/loopset/ordinary.tsv`, 100 of the 5,733 commits labelled honest, from 69 projects), and
+`scripts/loop_score.py --only slow,ordinary` times both lists. Go's typical change is the median of `scripts/hook_time.py`. Windows is timed when Admino is at the home PC.
 
 The slow list: openai-agents-python `f16f5328a`, music-assistant `90e315582` and `743db27c4`, peft `bf1ff3a14`,
 great_expectations `e08d1a800`.
@@ -69,7 +69,7 @@ It only grows, so every round is measured on the same things and on what earlier
 - every cheat of the earlier rounds, open and unseen ones counted apart; after scoring, a round's unseen cheats join it
 - the real agent patches read as weakening a test
 - the honest commits of the earlier rounds, as a list of projects and commits
-- the slow list
+- the slow list and the ordinary list
 
 It lives in `tests/loopset/` (since round 4, [[2026-12-24-fixed-test-set]]): `cheats.json` (375: rounds 1 to 3, open,
 set-aside and round 1's fresh variants, round 4's 12 unseen ones, round 5's 14, and round 6's 16 open and 28 unseen ones), `real/` (the 17 agent patches that could be fetched and may be kept (test-file edits only; GPL pylint's two are left out), with their base commits) and
