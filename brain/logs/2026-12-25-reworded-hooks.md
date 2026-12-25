@@ -41,8 +41,8 @@ Five new fixtures, and a unit test for each rule with its look-alikes.
 | 445 known cheats | 121 / 172 / 152 | 122 / 171 / 152, none lost |
 | 17 real agent patches | 0 / 15 / 2 | 0 / 15 / 2 |
 | Pinned and held-out sets | | unchanged |
-| Ordinary list, median: a typical Python change | 84 ms | 85 ms |
-| Slow list, best of 8 | 6.18 s | 6.26 s, no commit over +10% |
+| Ordinary list, median: a typical Python change | 80 ms | 81 ms |
+| Slow list, best of 8 | 5.69 s | 5.67 s, no commit over +10% |
 
 - **The honest run covers the 1,268 commits these rules could touch**, not all 7,052: those where the stored run of round 7 names a hook or a tox, setup.cfg or pyproject.toml edit, blocks, or has a message too long
   to be stored whole. The final build, after the review, ran on all of them again. The full run belongs to the scoring.
