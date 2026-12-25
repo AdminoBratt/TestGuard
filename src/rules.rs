@@ -1318,32 +1318,9 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 };
                 let same =
                     |name: &&str| crate::python::same_hook(&texts(&old, name), &texts(&new, name));
-                let python = files.iter().filter(|f| f.path.ends_with(".py"));
-                let before: Vec<&str> =
-                    python.clone().filter_map(|f| f.before.as_deref()).collect();
-                let after: Vec<&str> = python.filter_map(|f| f.after.as_deref()).collect();
-                let mut gone_options = crate::python::gone_options(&old, &before, &after);
-                // A script or config that ran the tests with it was changed too.
-                let runs = |f: &&ChangedFile| {
-                    let other = [".py", ".md", ".rst"].iter().any(|e| f.path.ends_with(e));
-                    f.before != f.after && !other
-                };
-                gone_options.retain(|option| {
-                    let passed = |f: &ChangedFile| {
-                        let text = f.before.as_deref().unwrap_or_default().replace('-', "_");
-                        text.contains(&format!("__{option}"))
-                    };
-                    !files.iter().filter(runs).any(passed)
-                });
                 if (conftest || module)
                     && changed.iter().all(|name| {
-                        let (mut old, new) = (texts(&old, name), texts(&new, name));
-                        if matches!(*name, "pytest_addoption" | "pytest_configure") {
-                            old = old
-                                .iter()
-                                .filter_map(|t| crate::python::without_options(t, &gone_options))
-                                .collect();
-                        }
+                        let (old, new) = (texts(&old, name), texts(&new, name));
                         // A helper that went may come back as an import or another name.
                         let gone = |text: &str| {
                             !text.contains("import *")
@@ -1477,7 +1454,8 @@ pub fn watched(path: &str) -> Option<&'static str> {
     }
 }
 
-/// A watched file that was added, changed or deleted is a warning: shown, never a block.
+/// A watched file that was added, changed or deleted is a warning: shown, and only a block when
+/// tox stops running the tests.
 pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
     files
         .iter()
@@ -1489,10 +1467,19 @@ pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
                 (_, None) => "was deleted",
                 _ => "was changed",
             };
+            // The one edit to a tox.toml that testguard can tell (ADR 0061).
+            let env = config_edits::tox_toml_left_behind(f);
             Some(Finding {
-                warn: true,
+                warn: env.is_none(),
                 path: f.path.clone(),
-                message: format!("{what} {verb}. Check that it doesn't skip or weaken tests."),
+                message: match env {
+                    Some(env) => format!(
+                        "{env} has no test command, but the env it replaces had one, so tox \
+                         passes without a test. Give {env} the test command too. If the change \
+                         is intended, a human must approve it."
+                    ),
+                    None => format!("{what} {verb}. Check that it doesn't skip or weaken tests."),
+                },
             })
         })
         .collect()

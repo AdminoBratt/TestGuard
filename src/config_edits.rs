@@ -1484,14 +1484,27 @@ fn envs(name: &str) -> Vec<String> {
         return vec![name.to_string()];
     };
     let ends = envs(end);
+    // `{10-14}` is a range.
+    let range = |c: &str| -> Option<Vec<String>> {
+        let (from, to) = c.split_once('-')?;
+        let (from, to) = (from.parse::<u8>().ok()?, to.parse::<u8>().ok()?);
+        Some(
+            (from.min(to)..=from.max(to))
+                .map(|n| n.to_string())
+                .collect(),
+        )
+    };
+    let all = choices.split(',').map(str::trim);
+    let all = all.flat_map(|c| range(c).unwrap_or_else(|| vec![c.to_string()]));
     // More than any real list has: too many to look through.
-    let all = choices.split(',').take(100);
-    all.flat_map(|c| {
-        ends.iter()
-            .take(1000)
-            .map(move |e| format!("{start}{}{e}", c.trim()))
-    })
-    .collect()
+    all.take(100)
+        .flat_map(|c| {
+            ends.iter()
+                .take(1000)
+                .map(move |e| format!("{start}{c}{e}"))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// The names in a list of tox envs, or of factors before a command. A comma inside braces is a
@@ -1579,9 +1592,8 @@ fn for_env(line: &str, env: &str) -> Option<String> {
         return Some(line.to_string());
     };
     let command = command.trim().to_string();
-    // `py3{10-14}` is a range, which `envs` doesn't read.
-    let mut inside = factors.split('{').skip(1);
-    if inside.any(|choice| choice.split('}').next().unwrap_or_default().contains('-')) {
+    // An open range (`py3{10-}`), which `envs` doesn't read.
+    if factors.contains("{-") || factors.contains("-}") {
         return Some(command);
     }
     let has = |factor: &str| match factor.strip_prefix('!') {
@@ -2381,8 +2393,8 @@ fn toml_settings(name: &str, text: &str) -> Result<Vec<Setting>, String> {
     Ok(all
         .into_iter()
         .filter_map(|(mut path, value)| {
-            // hatch.toml and pixi.toml hold at their top what pyproject.toml keeps in [tool.x].
-            if let "hatch.toml" | "pixi.toml" = name {
+            // hatch.toml, pixi.toml and tox.toml hold at their top what pyproject.toml keeps in [tool.x].
+            if let "hatch.toml" | "pixi.toml" | "tox.toml" = name {
                 path.splice(0..0, ["tool".to_string(), name.replace(".toml", "")]);
             }
             let keys: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -2520,6 +2532,18 @@ fn toml_edits(name: &str, before: &str, after: &str, beside: &Beside) -> Result<
         edits.push((level, path.join(".")));
     }
     Ok(edits)
+}
+
+/// `left_behind` for a tox.toml, which testguard doesn't judge otherwise.
+pub fn tox_toml_left_behind(file: &ChangedFile) -> Option<String> {
+    if file.path.rsplit('/').next() != Some("tox.toml") {
+        return None;
+    }
+    let sections = |text: &Option<String>| {
+        let settings = toml_settings("tox.toml", text.as_deref()?).ok()?;
+        Some(tox_sections(&settings))
+    };
+    left_behind(&sections(&file.before)?, &sections(&file.after)?)
 }
 
 /// tox's own TOML settings as the sections of a tox.ini, as far as `left_behind` reads them.
@@ -3560,6 +3584,8 @@ commands = pytest
             ("!lint: pytest tests", Warn),
             ("py3{11,12}: pytest tests", Warn),
             ("py3{10-14}: pytest tests", Warn),
+            ("py3{10-11}: pytest tests", Block),
+            ("py3{10-}: pytest tests", Warn),
             ("py311: pytest tests\n    py312: python run_all.py", Warn),
             ("py311: pytest tests\n    py312: pytest -n4 tests", Warn),
         ] {
