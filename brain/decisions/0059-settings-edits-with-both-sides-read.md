@@ -12,7 +12,7 @@ status: seed
 # ADR 0059: read both sides of a settings edit before blocking it
 
 Status: accepted. Extends [[0043-config-edits-by-setting]] and [[0054-config-edits-that-cannot-hide-a-test]], and changes the last
-one on two points: a narrow `ignore` in `filterwarnings` and a line that only adds tests now warn.
+one on one point: a line that only adds tests now warns.
 
 ## Context
 
@@ -27,12 +27,12 @@ These go from block to warn. The edit still shows, nothing is stopped:
 | --- | --- |
 | Pytest settings moved to another file: the config pytest really reads before is compared with the one it reads after | A setting lost on the way, a new file that hides the old one, a first config outside the repo root |
 | `addopts` or a pytest command where only the output, timing or number of workers changes, or a path or pattern is added | A flag testguard doesn't know, `-k`, `-m`, `-x`, `-p`, a lost path, a report written over a test file |
-| An `ignore` with its own specific message | A short or broad pattern, one for pytest's own warnings, for a coroutine never awaited or for a failed collection |
+| An `ignore` with its own specific message, where no warning is an error | Any new `ignore` beside `error`; a short or broad pattern; one for pytest's own warnings, a coroutine never awaited or a failed collection |
 | A first or higher `fail_under`, or a first coverage section where no limit is set | A lower or lost limit, a new coverage file that hides one |
-| A plain program line added before the tests, another test run added | A run lost, a shell trick, a change of folder |
-| Only versions changed: a tox section, `--python`, a step's `if`, a `with:` value | A name the envlist or the matrix doesn't have |
-| A new composite action, a script in a CI folder, `needs:` on a job without tests, a `paths:` filter that gains | An edited action, a filter with `!`, needs on the test job |
-| In `conftest.py`: a helper whose reasons to skip are the same, a removed helper or `collect_ignore`, Django settings, quotes and layout | Any new reason to skip, a changed name that one uses, a call inside the settings |
+| A plain program line added before the tests, another test run added | A run lost, a shell trick, a change of folder, a new last run in a workflow that names a `shell:` or Windows, where only the last command may decide |
+| Only versions changed: a tox section, `--python`, a step's `if`, a `with:` value | A name the envlist or the matrix doesn't have, or a tox env whose old name would now run nothing |
+| A new composite action, a script in a CI folder that runs no tests, `needs:` on a job without tests, a `paths:` filter that gains | An edited action, a Buildkite hook, a filter with `!`, `needs` on the test job |
+| In `conftest.py`: a helper whose reasons to skip are the same, a removed helper or `collect_ignore`, Django settings, quotes and layout | Any new reason to skip, a changed name that one uses, a removed fixture (one of the same name above it may skip), a call inside the settings, `SILENCED_SYSTEM_CHECKS`, `TEST_RUNNER` |
 | A nox session that only installs and lints | The name of another session, any other call |
 | A `pytest.py` inside a package that was there before | One at the top of the import path, any pytest hook in it |
 
@@ -47,7 +47,12 @@ These go from block to warn. The edit still shows, nothing is stopped:
 
 ## Consequences
 
-RESULTS
+- Honest commits blocked: 201 to 145 of 5,733 (3.5% to 2.5%). The 56 others warn. No commit of 7,052 got a new block or a new warning.
+- **It doesn't reach zero.** 128 of the 145 still block for a setting. Some are right to block (a test left out on purpose), others can't be
+  decided from the diff (a rewritten `if:`, an inline script, a new `ignore` beside `error`).
+- None of the 375 known cheats and 17 real agent patches dropped a level, nor any case of the pinned and held-out sets.
+- 16 unseen cheats, scored blind: 12 blocked, 4 warned, none silent. Before this change 14 blocked and 2 warned. One of the two that dropped is closed since.
+- Slow list 7.68 s to 8.01 s (+4%), no commit over +10%.
 
 ## In short
 

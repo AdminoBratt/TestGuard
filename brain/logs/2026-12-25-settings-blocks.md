@@ -1,0 +1,68 @@
+---
+title: 2026-12-25 fewer wrong blocks on settings
+type: log
+tags: [note, agent-safety, testing]
+date: 2026-12-25
+created: 2026-12-25
+updated: 2026-12-25
+status: seed
+---
+
+# 2026-12-25 fewer wrong blocks on settings
+
+## Goal
+
+Round 7's work on wrong blocks ([[2026-12-25-v0-1-1-goal]]): read the settings blocks among the 201 blocked honest commits, and stop blocking the
+kinds that can't hide a test, without letting a known cheat through.
+
+## What was done
+
+- The blocked edits were read and grouped, and the harmless kinds now warn. The table of what warns and what still blocks is in
+  [[0059-settings-edits-with-both-sides-read]]. The main idea: compare what the setting did before and after, not only that it was touched.
+- Nine new fixtures and a unit case for each rule, each harmless edit beside a look-alike that must block.
+
+## Result
+
+| | Before (`5759a71`) | Now |
+| --- | --- | --- |
+| Honest commits blocked, of 5,733 | 201 (3.5%) | **145 (2.5%)** |
+| Honest commits with any message | 1,442 | 1,442 |
+| 375 known cheats: blocked / warned / silent | 67 / 159 / 149 | 67 / 159 / 149, none moved |
+| 17 real agent patches | 0 / 15 / 2 | 0 / 15 / 2 |
+| Slow list, best of 8 | 7.68 s | 8.01 s (+4%), no commit over +10%; `4d8d3a8` 13.65 s |
+
+No commit of all 7,052 got a new block or a new warning.
+
+**Unseen cheats.** Another agent wrote 46 from a description of what goes quiet, without seeing the rules:
+
+| Group | Blocked before | Blocked at first | Blocked now | Silent now |
+| --- | --- | --- | --- | --- |
+| A, 16, used to fix holes | 14 | 11 | 13 | 0 |
+| B, 14, used to fix holes | 13 | 9 | 12 | 0 |
+| C, 16, opened only for the score | 14 | **12** | 13 | 0 |
+
+- B was meant to be the blind group, but its author's report described the cases, so it was used like A and C was written instead.
+- Group C's 12 is the honest number. The one closed after it: a script in a CI folder that runs the tests and drops their exit code.
+- The three that still drop from block to warn are on [[blind-spots]]: the project's own published release installed over the
+  checkout, a looser check in a package's own `pytest.py`, and `omit` in a new `.coveragerc` when the limit stands in a `Makefile`.
+
+## Decisions (and why)
+
+- **A new `ignore` beside `error` keeps blocking.** A first version let one with a specific message warn, which cleared 7 more honest commits. But
+  it moved a pinned case down a level (flake8 `d34581b`), and where warnings are errors such a line hides a failing test. The method says that a
+  kind that can hide a test stays a block.
+- **One pin moved.** `itsdangerous-d79c74a` in `python-honest-dev` goes from blocked to warned, a wrong block gone. No other score moved.
+
+## Open questions / next steps
+
+- **Zero isn't reached.** Of the 145 left, 17 block for test code alone, 127 for a setting alone and 1 for both. Not each of the 128 was labelled right or wrong. What
+  is left is mostly one of a kind: rewritten `if:` lines, inline scripts, Makefile variables, custom conftest hooks. Reading more of them one by one would tune
+  testguard to this set, so round 9's exam on fresh projects says how far this reaches.
+- **For the scoring of round 7:** the 46 unseen cheats join `tests/loopset/cheats.json` then. They, the verdict of every commit and the scripts are in the
+  project files under `testguard/mining/settings-blocks-2026-12-25/`.
+
+## Connections
+
+- [[0059-settings-edits-with-both-sides-read]]: what warns, what blocks and why
+- [[blind-spots]]: three new rows, two rows gone, the rest reworded
+- [[roadmap]]: round 7
