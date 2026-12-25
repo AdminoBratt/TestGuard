@@ -137,8 +137,9 @@ The eight that don't block:
 
 Then the smaller ones: the looser `if ...: raise` in a fixture, and `+SKIP`.
 
-**Wrong blocks need a decision in the plan:** round 8 only holds the number, and round 9 fixes nothing. With 108 wrong blocks left on commits we tuned on, round 9's exam will almost surely not show 0. My
-proposal is that round 8 also takes one cut. The kinds that look cheapest are hooks that can't drop a test, and Makefiles and workflows that run no tests: 31 of the 108.
+**Round 8 also cuts wrong blocks**, where the plan only held the number. The coordinating agent chose this on 2026-12-25, not Admino, because round 9 fixes nothing and 108 wrong blocks are left on commits we
+tuned on. It starts with the largest group, **pytest hooks that hide nothing (21)**. A hook that can drop, skip or pass a test must keep blocking, and the fix gets fresh cheats like any other. If that
+can't be done safely, the next candidates are Makefiles and workflows that run no tests (10). Even without all 31, 77 wrong blocks stay, so round 9 will very likely still not show 0.
 
 Not measured: Windows (his PC).
 
