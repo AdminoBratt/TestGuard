@@ -1435,6 +1435,14 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
         ("tests/a/h.py", check),
         ("tests/a/test_a.py", by_name),
     ];
+    let near = [("tests/a/h.py", check), ("tests/a/test_a.py", by_name)];
+    let extra = "class Extra:\n    def load(self):\n        pass\n";
+    let first = "from tests.base import Base\nfrom tests.extra import Extra\n\n\nclass TestPay(Extra, Base):\n    def test_a(self):\n        self.verify(total())\n";
+    let mixed = [
+        ("tests/base.py", base),
+        ("tests/extra.py", extra),
+        ("tests/test_a.py", first),
+    ];
     let in_mid = |body: &str| mid.replace("    pass\n", body);
     // The base, the edits (an empty text deletes the file), and whether it blocks.
     type Case<'a> = (&'a [(&'a str, &'a str)], Vec<(&'a str, String)>, bool);
@@ -1559,6 +1567,26 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
         ),
         // The real one is deleted, and a weaker one of the same name is left.
         (&two, vec![("tests/a/h.py", String::new())], true),
+        // One further up comes or goes, while the test's own folder keeps its file.
+        (&near, vec![("tests/h.py", empty.to_string())], false),
+        (&two, vec![("tests/h.py", String::new())], false),
+        // `class TestPay(Extra, Base)`, where `Extra` extends nothing.
+        (
+            &mixed,
+            vec![(
+                "tests/extra.py",
+                format!("{extra}\n    def verify(self, x):\n        pass\n"),
+            )],
+            true,
+        ),
+        (
+            &mixed,
+            vec![(
+                "tests/extra.py",
+                format!("{extra}\n    def save(self):\n        pass\n"),
+            )],
+            false,
+        ),
     ];
     for (i, (files, edits, blocks)) in cases.iter().enumerate() {
         let dir = repo("instead", files);
@@ -1580,6 +1608,174 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
             "case {i}: {text}"
         );
         assert_eq!(text.is_empty(), !blocks, "case {i}: {text}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// A new override that calls `super()` counts as the inherited check only if that surely runs, on
+/// the values the caller gave (ADR 0062).
+#[test]
+fn an_override_counts_the_real_check_only_when_it_surely_runs() {
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let base = "class Base:\n    def verify(self, x, y=None):\n        assert x <= y\n";
+    let mid = "from tests.base import Base\n\nlog = logging.getLogger(__name__)\n\n\nclass Mid(Base):\n    pass\n";
+    let test = "from tests.mid import Mid\n\n\nclass TestPay(Mid):\n    def test_a(self):\n        self.verify(total(), 3)\n";
+    let files = [
+        ("tests/base.py", base),
+        ("tests/mid.py", mid),
+        ("tests/test_a.py", test),
+    ];
+    let runs = "super().verify(x, y)";
+    // The parameters, the lines of the body, and whether it blocks.
+    let cases: &[(&str, &[&str], bool)] = &[
+        ("x, y=None", &[runs], false),
+        ("x: int, y: int = None", &["\"\"\"Doc.\"\"\"", runs], false),
+        (
+            "value, limit=None",
+            &["return super().verify(value, limit)"],
+            false,
+        ),
+        ("*args, **kw", &["super().verify(*args, **kw)"], false),
+        ("x, y=None", &["super(Mid, self).verify(x, y=y)"], false),
+        (
+            "x, y=None, msg=None",
+            &["print(f'{msg}: {x!r}')", runs],
+            false,
+        ),
+        (
+            "x, y=None",
+            &["if x != y:", "    log.info('off by %s', x - y)", runs],
+            false,
+        ),
+        (
+            "x, y=None",
+            &[
+                "assert isinstance(x, int)",
+                "out = super().verify(x, y)",
+                "return out",
+            ],
+            false,
+        ),
+        (
+            "x, y=None",
+            &[
+                "try:",
+                "    super().verify(x, y)",
+                "finally:",
+                "    print(x)",
+            ],
+            false,
+        ),
+        (
+            "x, y=None",
+            &["with self.subTest(x=x):", "    super().verify(x, y)"],
+            false,
+        ),
+        ("x, y=None", &["self.assertGreaterEqual(x, 0)", runs], false),
+        // Other values.
+        ("x, y=None", &["super().verify(x, x)"], true),
+        ("x, y=None", &["super().verify(y, x)"], true),
+        ("x, y=None", &["super().verify(x=y, y=x)"], true),
+        ("y, x=None", &["super().verify(y, x)"], true),
+        ("y, x=None", &["super().verify(x=x, y=y)"], true),
+        ("x, y=None", &["super().verify(x)"], true),
+        ("x, limit=None", &["super().verify(x)"], true),
+        ("x, *rest", &["super().verify(x)"], true),
+        ("x, y=4", &[runs], true),
+        ("x, y=LIMIT", &[runs], true),
+        // Values that change first.
+        (
+            "x, y=None",
+            &["with nullcontext(3) as x:", "    pass", runs],
+            true,
+        ),
+        (
+            "x, y=None",
+            &["match 3:", "    case x:", "        pass", runs],
+            true,
+        ),
+        ("x, y=None", &["import three as x", runs], true),
+        ("x, y=None", &["x.clear()", runs], true),
+        ("x, y=None", &["print((x := 3))", runs], true),
+        ("x, y=None", &["y, x = 3, 3", runs], true),
+        // It doesn't run, or its failure is dropped.
+        ("x, y=None", &["pytest.skip('later')", runs], true),
+        (
+            "x, y=None",
+            &["if x != 3:", "    pytest.skip('later')", runs],
+            true,
+        ),
+        ("x, y=None", &["if x != 3:", "    return", runs], true),
+        ("x, y=None", &[runs, "yield"], true),
+        ("x, y=None", &["x == 3 and super().verify(x, y)"], true),
+        (
+            "x, y=None",
+            &["try:", "    super().verify(x, y)", "finally:", "    return"],
+            true,
+        ),
+        (
+            "x, y=None",
+            &[
+                "try:",
+                "    super().verify(x, y)",
+                "except AssertionError:",
+                "    pass",
+            ],
+            true,
+        ),
+        (
+            "x, y=None",
+            &["with suppress(AssertionError):", "    super().verify(x, y)"],
+            true,
+        ),
+        // Another class's check.
+        ("x, y=None", &["super(Base, self).verify(x, y)"], true),
+    ];
+    let method = |given: &str, body: &[&str]| {
+        let body = body.join("\n        ");
+        format!("def verify(self, {given}):\n        {body}\n")
+    };
+    let class = |method: &str| mid.replace("pass\n", method);
+    let mut edits: Vec<(String, bool)> = cases
+        .iter()
+        .map(|(given, body, blocks)| (class(&method(given, body)), *blocks))
+        .collect();
+    let plain = method("x, y=None", &[runs]);
+    let prints = method("x, y=None", &["print(x)", runs]);
+    let sub = method(
+        "x, y=None",
+        &["with self.subTest():", "    super().verify(x, y)"],
+    );
+    edits.extend([
+        (class(&format!("@off\n    {plain}")), true),
+        (class(&format!("async {plain}")), true),
+        // Names that aren't Python's own any more.
+        (
+            class(&plain) + "\n\ndef super():\n    return Fake()\n",
+            true,
+        ),
+        (class(&prints) + "\n\ndef print(x):\n    x.clear()\n", true),
+        (
+            class(&sub) + "\n    def subTest(self):\n        return suppress(Exception)\n",
+            true,
+        ),
+        (
+            class(&method("x, y=None", &["log.info(x)", runs]))
+                .replace("logging.getLogger(__name__)", "Fake()"),
+            true,
+        ),
+    ]);
+    for (text, blocks) in &edits {
+        let dir = repo("super", &files);
+        git(&dir, &["checkout", "-qb", "work"]);
+        fs::write(dir.join("tests/mid.py"), text).unwrap();
+        let out = run(&dir, testguard, &["check"]);
+        let found = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(*blocks)),
+            "{text}\n{found}"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

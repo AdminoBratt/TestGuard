@@ -62,6 +62,24 @@ The 10 honest look-alikes all pass without a message.
 No verdict changed on all 7,052 commits; four that aren't labelled honest, and block anyway, have other warnings in their text. On the ordinary list the total is 2% slower and 3 of 100 commits are 10 to 13% slower.
 
 
+### After the review of PR 160
+
+A separate agent attacked the change and found four things, all fixed or written down:
+
+- **The rule for `super()` was too loose.** About 20 overrides passed, like `super().verify(x, x)` or a `pytest.skip()` on the line before; in the test's own file
+  they blocked before this PR. It now lists what it accepts instead of what it refuses. I then wrote 29 more ways around it: two passed because they
+  replaced `subTest` or the logger, and are closed too.
+- **A mixin:** with `class TestPay(Extra, Base)`, an empty `verify` new in `Extra` passed. It blocks now.
+- **A new wrong block:** a new `tests/h.py` counted although the test has its own `tests/a/h.py`. It no longer does.
+- **Honest overrides** like `result = super().verify(x)`, or one inside `try`/`finally`, blocked. They pass now. `super().verify(int(x))` still blocks.
+
+Still open, on [[blind-spots]]: a helper imported inside the test, two bases that share a parent, and a mixin that hides an inherited *test*.
+
+Run again on all 7,052 honest commits, the 445 cheats and the 17 patches: the same verdicts and the same text as before the review. The
+ordinary list has a median of 88 ms (87 on `ffa20ca`), and the slow list takes 2% longer than before the review. Eight more unittest assertions
+(`assertGreaterEqual` and the like) were accepted before `super()` after that run, because one of the 10 honest look-alikes had started to warn. That
+can only take a finding away, so only the tests and probes were run again.
+
 ## Decisions (and why)
 
 - **Both holes in one PR**, though the plan says one PR per fix: the coordinating agent gave them to one thread, and the two from PR 150 are one change.

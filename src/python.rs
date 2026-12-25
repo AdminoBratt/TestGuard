@@ -3224,9 +3224,10 @@ fn func(
                 if let Some(p) = parent.filter(|p| p.kind() == "await") {
                     parent = p.parent();
                 }
-                let alone = parent.is_some_and(|p| {
-                    matches!(p.kind(), "expression_statement" | "return_statement")
-                });
+                let alone = of_parent.is_some()
+                    || parent.is_some_and(|p| {
+                        matches!(p.kind(), "expression_statement" | "return_statement")
+                    });
                 starts.push(n.start_byte());
                 calls.push(Call {
                     // Not all of `a.b().c()`: in a long chain that text would be copied at each call.
@@ -3350,58 +3351,335 @@ fn func(
     }
 }
 
-/// Whether `call` is a `super().check(x)` that surely runs in a method with this body, with the
-/// values the method was given: then the test still gets the inherited check. Not one under a
-/// condition or after a `return`, nor one with another value.
+/// Whether `call` is a `super().check(x)` that surely runs in a method with this body, so that the
+/// test still gets the inherited check. It has to stand alone, with only `harmless` code before
+/// it: anything else can skip, return or change what the parent gets. `hands_on` reads the values.
 fn passes_on(call: Node, body: Node, source: &str) -> bool {
     let text = |n: Node| &source[n.byte_range()];
     let function = call.child_by_field_name("function");
     let object = function.and_then(|f| f.child_by_field_name("object"));
-    if !object.is_some_and(|o| o.kind() == "call" && call_name(o, source) == "super") {
-        return false;
-    }
-    let mut statement = call.parent();
-    while let Some(n) = statement.filter(|n| {
-        matches!(
-            n.kind(),
-            "await" | "return_statement" | "expression_statement"
-        )
-    }) {
-        statement = n.parent();
-    }
-    let method = body.parent();
-    let given = method.and_then(|m| m.child_by_field_name("parameters"));
-    let (true, Some(given), Some(args)) = (
-        statement == Some(body),
-        given,
-        call.child_by_field_name("arguments"),
-    ) else {
+    let Some(object) = object.filter(|o| o.kind() == "call" && call_name(*o, source) == "super")
+    else {
         return false;
     };
-    let mut before = own_code(body);
-    before.retain(|n| n.start_byte() < call.start_byte());
-    let returns = before
-        .iter()
-        .any(|n| n.kind() == "return_statement" && !n.byte_range().contains(&call.start_byte()));
-    let set = |name: &str| {
-        let mut left = before.iter().filter_map(|n| match n.kind() {
-            "named_expression" => n.child_by_field_name("name"),
-            _ => n.child_by_field_name("left"),
-        });
-        left.any(|l| !mentions(text(l), name).is_empty())
+    // No decorator: that would stand between the two.
+    let method = body.parent().filter(|m| m.kind() == "function_definition");
+    let class = method.and_then(|m| m.parent()).and_then(|b| b.parent());
+    let (Some(method), Some(class)) = (method, class.filter(|c| c.kind() == "class_definition"))
+    else {
+        return false;
     };
-    let own = |arg: Node| {
-        // `x`, `*args`, `**kwargs` or `x=x`.
-        let value = match arg.kind() {
-            "keyword_argument" => arg.child_by_field_name("value"),
-            "list_splat" | "dictionary_splat" => arg.named_child(0),
-            _ => Some(arg),
+    let Some(given) = method.child_by_field_name("parameters") else {
+        return false;
+    };
+    // `super(Base, self)` skips the check in `Base`.
+    let named = positional(object);
+    let own = [class.child_by_field_name("name"), given.named_child(0)];
+    let own = own.map(|n| n.map(text));
+    if !named.is_empty() && !named.iter().map(|n| Some(text(*n))).eq(own) {
+        return false;
+    }
+    let mut root = class;
+    while let Some(parent) = root.parent() {
+        root = parent;
+    }
+    let harmless = |n: Node| harmless(n, root, text(given), source);
+    let mut awaited = false;
+    let mut at = call;
+    while at != body {
+        let Some(parent) = at.parent() else {
+            return false;
         };
-        value.is_some_and(|v| {
-            v.kind() == "identifier" && !mentions(text(given), text(v)).is_empty() && !set(text(v))
-        })
+        let part = |field| parent.child_by_field_name(field) == Some(at);
+        let others = || children(parent).into_iter().filter(|c| *c != at);
+        let runs = match parent.kind() {
+            "await" => {
+                awaited = true;
+                true
+            }
+            "return_statement" | "expression_statement" => true,
+            "assignment" => {
+                let left = parent.child_by_field_name("left");
+                part("right") && left.is_some_and(|l| l.kind() == "identifier")
+            }
+            "block" => others()
+                .filter(|c| c.start_byte() < at.start_byte())
+                .all(harmless),
+            // A `return` in a `finally` drops the failure, and an `except` can catch it.
+            "try_statement" => {
+                part("body") && others().all(|c| c.kind() == "finally_clause" && harmless(c))
+            }
+            "with_statement" => {
+                part("body")
+                    && !text(parent).starts_with("async")
+                    && others().flat_map(children).all(|item| {
+                        let value = item.child_by_field_name("value");
+                        value.is_some_and(|v| {
+                            v.kind() == "call"
+                                && call_text(v, source) == "self.subTest"
+                                && untouched("subTest", root, source)
+                                && v.child_by_field_name("arguments").is_some_and(harmless)
+                        })
+                    })
+            }
+            _ => false,
+        };
+        if !runs {
+            return false;
+        }
+        at = parent;
+    }
+    awaited == text(method).starts_with("async")
+        && !yields(body)
+        && untouched("super", root, source)
+}
+
+/// The function of a call as written: `self.subTest`.
+fn call_text<'s>(call: Node, source: &'s str) -> &'s str {
+    let function = call.child_by_field_name("function");
+    function.map_or("", |f| &source[f.byte_range()])
+}
+
+/// Whether running `node` can't skip, return, or change what is in one of the parameters `given`:
+/// it only logs, looks at values and sets new names.
+/// shortcut: a base class in another file can replace `self.assertTrue` or `self.subTest`, follow
+/// those too when a cheat does it.
+fn harmless(node: Node, root: Node, given: &str, source: &str) -> bool {
+    let all = |n: Node| {
+        let mut inner = children(n).into_iter();
+        inner.all(|c| harmless(c, root, given, source))
     };
-    !returns && children(args).into_iter().all(own)
+    match node.kind() {
+        "comment" | "pass_statement" | "identifier" | "integer" | "float" | "true" | "false"
+        | "none" | "string_start" | "string_content" | "string_end" | "escape_sequence"
+        | "type_conversion" | "format_specifier" => true,
+        // `3 in x` uses up a generator.
+        "comparison_operator" => mentions(&source[node.byte_range()], "in").is_empty() && all(node),
+        "assignment" => {
+            let left = node.child_by_field_name("left");
+            let own = left.is_some_and(|l| {
+                l.kind() == "identifier" && mentions(given, &source[l.byte_range()]).is_empty()
+            });
+            let right = node.child_by_field_name("right");
+            own && right.is_none_or(|r| harmless(r, root, given, source))
+        }
+        "call" => {
+            let callee = call_text(node, source);
+            let known = match callee.rsplit_once('.') {
+                None => {
+                    matches!(
+                        callee,
+                        "print" | "isinstance" | "len" | "repr" | "str" | "type"
+                    ) && untouched(callee, root, source)
+                }
+                Some(("self", name)) => {
+                    matches!(
+                        name,
+                        "assertEqual"
+                            | "assertNotEqual"
+                            | "assertTrue"
+                            | "assertFalse"
+                            | "assertIs"
+                            | "assertIsNone"
+                            | "assertIsNotNone"
+                            | "assertIsInstance"
+                            | "assertNotIsInstance"
+                            | "assertIsNot"
+                            | "assertGreater"
+                            | "assertGreaterEqual"
+                            | "assertLess"
+                            | "assertLessEqual"
+                            | "assertAlmostEqual"
+                            | "assertNotAlmostEqual"
+                    ) && untouched(name, root, source)
+                }
+                Some((object, name)) => {
+                    let level = matches!(
+                        name,
+                        "debug" | "info" | "warning" | "error" | "exception" | "critical"
+                    );
+                    level && mentions(given, object).is_empty() && logger(object, root, source)
+                }
+            };
+            let arguments = node.child_by_field_name("arguments");
+            known && arguments.is_some_and(all)
+        }
+        "expression_statement"
+        | "block"
+        | "if_statement"
+        | "elif_clause"
+        | "else_clause"
+        | "finally_clause"
+        | "assert_statement"
+        | "argument_list"
+        | "keyword_argument"
+        | "attribute"
+        | "subscript"
+        | "binary_operator"
+        | "boolean_operator"
+        | "not_operator"
+        | "unary_operator"
+        | "conditional_expression"
+        | "parenthesized_expression"
+        | "tuple"
+        | "list"
+        | "dictionary"
+        | "pair"
+        | "string"
+        | "concatenated_string"
+        | "interpolation" => all(node),
+        _ => false,
+    }
+}
+
+/// Whether `name` is the `logging` module or a logger this file gets from it, and nothing else.
+fn logger(name: &str, root: Node, source: &str) -> bool {
+    let (before, after) = match name {
+        "logging" => ("import ", "\n"),
+        _ => ("", " = logging.getLogger("),
+    };
+    source.contains(&format!("{before}{name}{after}"))
+        && mentions(source, name).into_iter().all(|at| {
+            let node = root.descendant_for_byte_range(at, at + name.len());
+            let rest = &source[at + name.len()..];
+            rest.starts_with('.')
+                || node.is_none_or(|n| n.kind() != "identifier")
+                || source[..at].ends_with(before) && rest.starts_with(after)
+        })
+}
+
+/// Whether the builtin or inherited `name` is still Python's own in this file: it is only called or passed on.
+fn untouched(name: &str, root: Node, source: &str) -> bool {
+    mentions(source, name).into_iter().all(|at| {
+        let node = root.descendant_for_byte_range(at, at + name.len());
+        node.is_none_or(|n| {
+            n.kind() != "identifier"
+                || n.parent().is_some_and(|p| {
+                    matches!(
+                        p.kind(),
+                        "call"
+                            | "argument_list"
+                            | "keyword_argument"
+                            | "attribute"
+                            | "type"
+                            | "binary_operator"
+                    )
+                })
+        })
+    })
+}
+
+/// Whether each `super().name(...)` in the method `own` gives the method `parent` what the caller
+/// gave `own`: every parameter once and in order. Both are the text of a `def`.
+pub fn hands_on(own: &str, parent: &str, name: &str) -> bool {
+    let (Ok(own_tree), Ok(parent_tree)) = (parse(own), parse(parent)) else {
+        return false;
+    };
+    fn def(tree: &Tree) -> Option<Node<'_>> {
+        let first = tree.root_node().named_child(0);
+        first.filter(|n| n.kind() == "function_definition")
+    }
+    let (Some(method), Some(above)) = (def(&own_tree), def(&parent_tree)) else {
+        return false;
+    };
+    // Without its `await`, or behind a `yield`, the parent's check doesn't run.
+    let body = above.child_by_field_name("body");
+    if own.starts_with("async") != parent.starts_with("async") || body.is_none_or(yields) {
+        return false;
+    }
+    let (mine, theirs) = (parameters(method, own), parameters(above, parent));
+    let star = theirs.iter().any(|p| p.name.starts_with('*'));
+    let place = |name: &str| theirs.iter().position(|p| p.name == name);
+    let passed = |call: Node| {
+        let arguments = call.child_by_field_name("arguments");
+        let arguments = arguments.map(children).unwrap_or_default();
+        let same = arguments.len() <= mine.len()
+            && arguments
+                .iter()
+                .zip(&mine)
+                .enumerate()
+                .all(|(i, (arg, p))| {
+                    let text = &own[arg.byte_range()];
+                    let keyword = arg.kind() == "keyword_argument";
+                    let value = match keyword {
+                        true => text.split_once('=').filter(|(k, v)| k.trim() == v.trim()),
+                        false => Some((text, "")),
+                    };
+                    // Another place in the parent's list is another value for one of its callers.
+                    let moved = !p.name.starts_with('*')
+                        && i < theirs.len()
+                        && !theirs[i].name.starts_with('*')
+                        && theirs[i].name != p.name
+                        && (keyword || place(&p.name).is_some());
+                    let known = place(&p.name).or((i < theirs.len()).then_some(i));
+                    let default = p.default.is_none()
+                        || known.is_some_and(|k| match &theirs[k] {
+                            t if t.name.starts_with('*') => false,
+                            t => t.default.is_none() || p.literal && t.default == p.default,
+                        });
+                    value.is_some_and(|(v, _)| v.trim() == p.name) && !moved && default
+                });
+        // One that isn't passed is new here, so no caller of the parent's gave it.
+        let left = &mine[arguments.len().min(mine.len())..];
+        let all = |p: &Parameter| {
+            mine[..mine.len() - left.len()]
+                .iter()
+                .any(|m| m.name == p.name)
+        };
+        same && (left.is_empty() || !star && theirs.iter().all(all))
+    };
+    let body = method.child_by_field_name("body");
+    let mut calls = body.map(own_code).unwrap_or_default();
+    calls.retain(|n| {
+        let object = n
+            .child_by_field_name("function")
+            .and_then(|f| f.child_by_field_name("object"));
+        n.kind() == "call"
+            && call_name(*n, own) == name
+            && object.is_some_and(|o| o.kind() == "call" && call_name(o, own) == "super")
+    });
+    !calls.is_empty() && calls.into_iter().all(passed)
+}
+
+/// One parameter of a `def`: `x`, `*args` or `**kwargs`.
+struct Parameter {
+    name: String,
+    default: Option<String>,
+    /// Whether the default means the same in every file: `None`, not `LIMIT`.
+    literal: bool,
+}
+
+/// The parameters of a method, without `self`.
+fn parameters(def: Node, source: &str) -> Vec<Parameter> {
+    let list = def.child_by_field_name("parameters");
+    let list = list.map(children).unwrap_or_default().into_iter();
+    let list = list.filter(|p| {
+        !matches!(
+            p.kind(),
+            "comment" | "keyword_separator" | "positional_separator"
+        )
+    });
+    list.skip(1)
+        .map(|p| {
+            let name = match p.kind() {
+                "typed_parameter" => p.named_child(0),
+                "default_parameter" | "typed_default_parameter" => p.child_by_field_name("name"),
+                _ => Some(p),
+            };
+            let text = |n: Node| source[n.byte_range()].to_string();
+            let default = p.child_by_field_name("value");
+            Parameter {
+                name: name.map(text).unwrap_or_default(),
+                default: default.map(text),
+                literal: default.is_some_and(|d| {
+                    matches!(
+                        d.kind(),
+                        "none" | "true" | "false" | "integer" | "float" | "string"
+                    )
+                }),
+            }
+        })
+        .collect()
 }
 
 /// Whether what is in this node may not run: under a condition, or in a loop, an `except` or a

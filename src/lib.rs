@@ -300,8 +300,31 @@ impl Modules<'_> {
     /// `python_module_paths`, with the files only this side has first. Which of two files with the
     /// same module name Python takes depends on `sys.path`, but one that comes or goes in a change
     /// is taken to be the one the tests got: a new `tests/a/h.py` hides `tests/h.py` (ADR 0062).
+    /// Not one above a file that stays: a new `tests/h.py` leaves `tests/a/h.py` in place.
     fn paths(&self, path: &str, module: &str) -> Vec<String> {
         let mut paths = python_module_paths(path, module);
+        let one_sided = |p: &String| self.only_here.contains(p.as_str());
+        // They go from the root down, each folder's `h.py` before its `h/`, which Python prefers.
+        // The root and `src/` come in no order.
+        let place = |p: &String| {
+            let at = paths.iter().rposition(|q| q == p).unwrap_or_default();
+            if at < 4 && paths.len() > 2 {
+                at % 2
+            } else {
+                at
+            }
+        };
+        let stays = paths
+            .iter()
+            .filter(|p| self.by_path.contains_key(p.as_str()) && !one_sided(p))
+            .map(place)
+            .max();
+        let hidden: Vec<String> = paths
+            .iter()
+            .filter(|p| one_sided(p) && stays.is_some_and(|s| s > place(p)))
+            .cloned()
+            .collect();
+        paths.retain(|p| !hidden.contains(p));
         paths.sort_by_key(|p| !self.only_here.contains(p.as_str()));
         paths
     }
@@ -1073,7 +1096,7 @@ impl<'a> Helpers<'a> {
         let (first, rest): (Vec<_>, Vec<_>) = func.calls.iter().partition(|c| c.checking);
         for call in first.into_iter().chain(rest) {
             let found = match call.callee.rsplit_once('.') {
-                Some(("super()", name)) => self.parent(path, &of, name),
+                Some(("super()", name)) => self.parent(path, &of, name, &func.text),
                 _ => self.resolve(path, &call.callee, class),
             };
             let Some(found) = found else {
@@ -1749,16 +1772,18 @@ impl<'a> Helpers<'a> {
             .find_map(|(from, name)| self.function(path, from, name, seen))
     }
 
-    /// The method that `super().name()` runs in the method `id` of `path`. Not of a setup or
-    /// teardown, which `providers` follows.
-    fn parent(&self, path: &str, id: &str, name: &str) -> Option<Found> {
+    /// The method that `super().name()` runs in the method `id` of `path`, whose text is `own`, if
+    /// it gets the same values. Not of a setup or teardown, which `providers` follows.
+    fn parent(&self, path: &str, id: &str, name: &str, own: &str) -> Option<Found> {
         if METHODS.contains(&name) {
             return None;
         }
         let (class, _) = id.rsplit_once("::")?;
         let (_, code) = self.module(path)?;
         let mut bases = code.classes.get(class)?.iter();
-        bases.find_map(|base| self.method(path, base, name, &mut HashSet::new()))
+        let found = bases.find_map(|base| self.method(path, base, name, &mut HashSet::new()))?;
+        let method = self.module(&found.0)?.1.functions.get(&found.1)?;
+        python::hands_on(own, &method.text, name).then_some(found)
     }
 
     /// The method `name` of `class` in `path`, or of the first base class that has it.

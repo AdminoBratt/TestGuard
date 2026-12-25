@@ -1093,7 +1093,7 @@ pub fn changed_files(
                 .any(|p| *p != file.path && can_hide(&file.path, p))
         };
         if file.before.is_some() || !is_python_test(&file.path, &files) || hides() {
-            names.extend(taking_over(file));
+            names.extend(taking_over(file, root, &tracked));
         }
         names.extend(overriding(root, file));
         weaker.insert(file.path.clone(), names);
@@ -1554,7 +1554,7 @@ fn package_of(path: &str, weaker: &BTreeMap<String, BTreeSet<String>>) -> bool {
 /// of the same name (`tests/a/h.py` for `tests/h.py`), and in one that was there a method that can
 /// replace an inherited one, a class with other bases, and a function or import in the place of an
 /// imported name.
-fn taking_over(file: &ChangedFile) -> BTreeSet<String> {
+fn taking_over(file: &ChangedFile, root: &Path, tracked: &[&str]) -> BTreeSet<String> {
     let side = |text: &Option<String>| text.as_deref().map(python::module);
     let (before, Some(after)) = (side(&file.before), side(&file.after)) else {
         return BTreeSet::new();
@@ -1597,15 +1597,24 @@ fn taking_over(file: &ChangedFile) -> BTreeSet<String> {
             python::in_standard_library(&i.module) && !i.module.starts_with("unittest")
         })
     };
-    let functions = code.functions.keys().filter(|id| {
-        !old.functions.contains_key(*id)
-            && match id.rsplit_once("::") {
-                Some((class, _)) => old
-                    .classes
-                    .get(class)
-                    .is_some_and(|bases| bases.iter().any(|b| !plain(b))),
-                None => imported(id),
-            }
+    let new = || {
+        let ids = code.functions.keys();
+        ids.filter(|id| !old.functions.contains_key(*id))
+    };
+    // A class with no such base replaces nothing by itself, only where `class T(Extra, Base)` puts
+    // it before a base that has the check.
+    let alone = |class: &str| {
+        let bases = old.classes.get(class);
+        bases.is_some_and(|bases| bases.iter().all(|b| plain(b)))
+    };
+    let mixins = new().filter_map(|id| Some(id.rsplit_once("::")?.0));
+    let mixins: BTreeSet<String> = mixins.filter(|c| alone(c)).map(str::to_string).collect();
+    let mixed = extended(root, tracked, mixins);
+    let functions = new().filter(|id| match id.rsplit_once("::") {
+        Some((class, _)) => {
+            old.classes.contains_key(class) && (!alone(class) || mixed.contains(class))
+        }
+        None => imported(id),
     });
     let classes = code.classes.iter().filter(|(id, bases)| {
         old.classes
@@ -1615,6 +1624,27 @@ fn taking_over(file: &ChangedFile) -> BTreeSet<String> {
     let more = now.iter().filter(|i| !had.contains(i) && imported(&i.0));
     let ids = functions.chain(classes.map(|(id, _)| id));
     names(ids.chain(more.map(|(local, ..)| local)).collect())
+}
+
+/// Those of `classes` that another class extends, in any test code.
+fn extended(root: &Path, tracked: &[&str], classes: BTreeSet<String>) -> BTreeSet<String> {
+    let code = tracked.iter().copied().filter(|p| python::test_code(p));
+    let mut out = BTreeSet::new();
+    for path in naming(root, &code.collect::<Vec<_>>(), &classes) {
+        let bytes = std::fs::read(root.join(path)).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        let headers = text.split("class ").skip(1);
+        let bases = headers.filter_map(|h| h.split_once("):")?.0.split_once('('));
+        for (_, bases) in bases {
+            let named = classes.iter();
+            out.extend(
+                named
+                    .filter(|c| !python::mentions(bases, c).is_empty())
+                    .cloned(),
+            );
+        }
+    }
+    out
 }
 
 /// The names in a changed test-code file that can check less than before: functions that lost
