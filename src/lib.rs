@@ -1094,9 +1094,13 @@ impl<'a> Helpers<'a> {
         let mut more = Vec::new();
         // The calls made for their checks first, so a function called both ways counts as those.
         let (first, rest): (Vec<_>, Vec<_>) = func.calls.iter().partition(|c| c.checking);
+        let mut parents = HashMap::new();
         for call in first.into_iter().chain(rest) {
             let found = match call.callee.rsplit_once('.') {
-                Some(("super()", name)) => self.parent(path, &of, name, &func.text),
+                Some(("super()", name)) => parents
+                    .entry(name)
+                    .or_insert_with(|| self.parent(path, &of, name, &func.text))
+                    .clone(),
                 _ => self.resolve(path, &call.callee, class),
             };
             let Some(found) = found else {
@@ -1817,8 +1821,18 @@ impl<'a> Helpers<'a> {
             {
                 return Some(Found::default());
             }
-            passed_on(module.imports().iter().rev(), base).find_map(|(from, base)| {
-                let paths = self.modules.paths(path, from);
+            // `helpers.Base`, or an imported `Base`.
+            let from: Vec<(String, &str)> = match base.rsplit_once('.') {
+                Some((object, base)) => {
+                    let imports = module.imports().iter().filter(|i| i.local == object);
+                    imports.map(|i| (i.as_module(), base)).collect()
+                }
+                None => passed_on(module.imports().iter().rev(), base)
+                    .map(|(from, base)| (from.to_string(), base))
+                    .collect(),
+            };
+            from.into_iter().find_map(|(from, base)| {
+                let paths = self.modules.paths(path, &from);
                 paths.iter().find_map(|p| self.method(p, base, name, seen))
             })
         })

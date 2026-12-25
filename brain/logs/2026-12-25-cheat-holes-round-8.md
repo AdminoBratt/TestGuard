@@ -80,6 +80,18 @@ ordinary list has a median of 88 ms (87 on `ffa20ca`), and the slow list takes 2
 (`assertGreaterEqual` and the like) were accepted before `super()` after that run, because one of the 10 honest look-alikes had started to warn. That
 can only take a finding away, so only the tests and probes were run again.
 
+A second look by the same reviewer found two more things, both fixed:
+
+- **A file with 3,000 overrides took 56 s** (1 s on `main`), because the whole file was read again for each `super()` call to see whether `print` or `super`
+  had been replaced. Each name is now looked up once per file: 1.0 s. A test keeps it so.
+- **A base class named through its module** (`class TestPay(base.Base)`) wasn't followed to its methods, so emptying `Base.verify` passed, on `main` too.
+  It blocks now, and so does a mixin named that way or under another name (`import Extra as E`).
+
+Run again on everything: no verdict changed on the 7,052 honest commits (two that block anyway have one more true warning), nor on the 445 cheats and the
+17 patches. The ordinary list has a median of 87 ms (86 on `ffa20ca`). The slow list takes 2% longer in total, but one of its five commits,
+`e08d1a800`, takes 10 to 14% longer: to know whether a class with a new method is used as a mixin, all test files are searched once more. That is
+at or just over the loop's limit of 10%. Doing that search together with the one for changed helpers would win it back.
+
 ## Decisions (and why)
 
 - **Both holes in one PR**, though the plan says one PR per fix: the coordinating agent gave them to one thread, and the two from PR 150 are one change.

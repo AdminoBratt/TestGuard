@@ -1443,6 +1443,24 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
         ("tests/extra.py", extra),
         ("tests/test_a.py", first),
     ];
+    let with = |test| {
+        [
+            ("tests/base.py", base),
+            ("tests/extra.py", extra),
+            ("tests/test_a.py", test),
+        ]
+    };
+    let renamed = first
+        .replace("import Extra", "import Extra as E")
+        .replace("(Extra,", "(E,");
+    let module = first
+        .replace("from tests.extra import Extra", "from tests import extra")
+        .replace("(Extra,", "(extra.Extra,");
+    let base_module = sub
+        .replace("from tests.mid import Mid", "from tests import base")
+        .replace("(Mid)", "(base.Base)");
+    let (mixed_as, mixed_in, dotted) = (with(&renamed), with(&module), with(&base_module));
+    let empty_extra = format!("{extra}\n    def verify(self, x):\n        pass\n");
     let in_mid = |body: &str| mid.replace("    pass\n", body);
     // The base, the edits (an empty text deletes the file), and whether it blocks.
     type Case<'a> = (&'a [(&'a str, &'a str)], Vec<(&'a str, String)>, bool);
@@ -1586,6 +1604,18 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
                 format!("{extra}\n    def save(self):\n        pass\n"),
             )],
             false,
+        ),
+        // The same under another name, and through its module.
+        (
+            &mixed_as,
+            vec![("tests/extra.py", empty_extra.clone())],
+            true,
+        ),
+        (&mixed_in, vec![("tests/extra.py", empty_extra)], true),
+        (
+            &dotted,
+            vec![("tests/base.py", base.replace("assert x == 3", "pass"))],
+            true,
         ),
     ];
     for (i, (files, edits, blocks)) in cases.iter().enumerate() {
@@ -1778,6 +1808,28 @@ fn an_override_counts_the_real_check_only_when_it_surely_runs() {
         );
         fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// The whole file was once read again for every override: a minute for this one.
+#[test]
+fn a_file_with_thousands_of_overrides_is_quick() {
+    let overrides: String = (0..3000)
+        .map(|i| {
+            format!("class Test{i}(Base):\n    def verify(self, x):\n        print(x)\n        super().verify(x)\n\n    def test_a(self):\n        self.verify({i})\n\n\n")
+        })
+        .collect();
+    let test = format!("from tests.base import Base\n\n\n{overrides}");
+    let base = "class Base:\n    def verify(self, x):\n        assert x == 3\n";
+    let dir = repo(
+        "many",
+        &[("tests/base.py", base), ("tests/test_a.py", &test)],
+    );
+    fs::write(dir.join("tests/test_a.py"), test + "x = 1\n").unwrap();
+    let start = std::time::Instant::now();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

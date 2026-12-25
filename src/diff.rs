@@ -1084,6 +1084,9 @@ pub fn changed_files(
     // those that name what these make of it (`from tests.real import check`, a function that
     // calls it). A fixture is used without an import, by any test in the conftest's folder.
     let mut weaker: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let edited = files.iter().filter(|f| changed.contains_key(&f.path));
+    // One search for all of them: it reads every test file.
+    let mixed = extended(root, &tracked, edited.flat_map(mixins).collect());
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
         let mut names = weaker_helpers(file);
         // Nothing imports a new test file, unless it hides one of the same name.
@@ -1093,7 +1096,7 @@ pub fn changed_files(
                 .any(|p| *p != file.path && can_hide(&file.path, p))
         };
         if file.before.is_some() || !is_python_test(&file.path, &files) || hides() {
-            names.extend(taking_over(file, root, &tracked));
+            names.extend(taking_over(file, &mixed));
         }
         names.extend(overriding(root, file));
         weaker.insert(file.path.clone(), names);
@@ -1554,7 +1557,7 @@ fn package_of(path: &str, weaker: &BTreeMap<String, BTreeSet<String>>) -> bool {
 /// of the same name (`tests/a/h.py` for `tests/h.py`), and in one that was there a method that can
 /// replace an inherited one, a class with other bases, and a function or import in the place of an
 /// imported name.
-fn taking_over(file: &ChangedFile, root: &Path, tracked: &[&str]) -> BTreeSet<String> {
+fn taking_over(file: &ChangedFile, mixed: &BTreeSet<String>) -> BTreeSet<String> {
     let side = |text: &Option<String>| text.as_deref().map(python::module);
     let (before, Some(after)) = (side(&file.before), side(&file.after)) else {
         return BTreeSet::new();
@@ -1586,33 +1589,11 @@ fn taking_over(file: &ChangedFile, root: &Path, tracked: &[&str]) -> BTreeSet<St
     };
     let had = imports(&before);
     let imported = |name: &str| had.iter().any(|(local, ..)| local == name || local == "*");
-    // `ABC` or `Generic[T]`: a base from the standard library has no check to replace, unless it is
-    // unittest's.
-    let plain = |base: &str| {
-        let from = before
-            .imports()
-            .iter()
-            .find(|i| python::in_import(base.split('[').next().unwrap_or(base), &i.local));
-        from.is_some_and(|i| {
-            python::in_standard_library(&i.module) && !i.module.starts_with("unittest")
-        })
-    };
-    let new = || {
-        let ids = code.functions.keys();
-        ids.filter(|id| !old.functions.contains_key(*id))
-    };
-    // A class with no such base replaces nothing by itself, only where `class T(Extra, Base)` puts
-    // it before a base that has the check.
-    let alone = |class: &str| {
-        let bases = old.classes.get(class);
-        bases.is_some_and(|bases| bases.iter().all(|b| plain(b)))
-    };
-    let mixins = new().filter_map(|id| Some(id.rsplit_once("::")?.0));
-    let mixins: BTreeSet<String> = mixins.filter(|c| alone(c)).map(str::to_string).collect();
-    let mixed = extended(root, tracked, mixins);
-    let functions = new().filter(|id| match id.rsplit_once("::") {
+    let new = code.functions.keys();
+    let new = new.filter(|id| !old.functions.contains_key(*id));
+    let functions = new.filter(|id| match id.rsplit_once("::") {
         Some((class, _)) => {
-            old.classes.contains_key(class) && (!alone(class) || mixed.contains(class))
+            old.classes.contains_key(class) && (!alone(&before, class) || mixed.contains(class))
         }
         None => imported(id),
     });
@@ -1626,6 +1607,42 @@ fn taking_over(file: &ChangedFile, root: &Path, tracked: &[&str]) -> BTreeSet<St
     names(ids.chain(more.map(|(local, ..)| local)).collect())
 }
 
+/// Whether every base `class` had is a plain one, like `ABC` or `Generic[T]`: from the standard
+/// library, and not unittest's. Then a new method in it replaces nothing by itself, only where
+/// `class T(Extra, Base)` puts it before a base that has the check.
+fn alone(before: &python::Module, class: &str) -> bool {
+    let plain = |base: &String| {
+        let mut imports = before.imports().iter();
+        let from =
+            imports.find(|i| python::in_import(base.split('[').next().unwrap_or(base), &i.local));
+        from.is_some_and(|i| {
+            python::in_standard_library(&i.module) && !i.module.starts_with("unittest")
+        })
+    };
+    let bases = before.code().and_then(|old| old.classes.get(class));
+    bases.is_some_and(|bases| bases.iter().all(plain))
+}
+
+/// The classes in a changed test-code file that are `alone` and got a new method.
+fn mixins(file: &ChangedFile) -> BTreeSet<String> {
+    let side = |text: &Option<String>| text.as_deref().map(python::module);
+    let (Some(before), Some(after)) = (side(&file.before), side(&file.after)) else {
+        return BTreeSet::new();
+    };
+    if !python::test_code(&file.path) || file.before == file.after {
+        return BTreeSet::new();
+    }
+    let (Some(old), Some(new)) = (before.code(), after.code()) else {
+        return BTreeSet::new();
+    };
+    let ids = new.functions.keys();
+    ids.filter(|id| !old.functions.contains_key(*id))
+        .filter_map(|id| Some(id.rsplit_once("::")?.0))
+        .filter(|class| alone(&before, class))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Those of `classes` that another class extends, in any test code.
 fn extended(root: &Path, tracked: &[&str], classes: BTreeSet<String>) -> BTreeSet<String> {
     let code = tracked.iter().copied().filter(|p| python::test_code(p));
@@ -1633,6 +1650,11 @@ fn extended(root: &Path, tracked: &[&str], classes: BTreeSet<String>) -> BTreeSe
     for path in naming(root, &code.collect::<Vec<_>>(), &classes) {
         let bytes = std::fs::read(root.join(path)).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
+        // `from tests.extra import Extra as E`
+        let renamed = classes
+            .iter()
+            .filter(|c| text.contains(&format!("{c} as ")));
+        out.extend(renamed.cloned());
         let headers = text.split("class ").skip(1);
         let bases = headers.filter_map(|h| h.split_once("):")?.0.split_once('('));
         for (_, bases) in bases {
@@ -1912,7 +1934,8 @@ fn users(code: &python::Code, names: BTreeSet<String>) -> BTreeSet<String> {
     }
     for (id, bases) in &code.classes {
         for base in bases {
-            used_by.entry(base).or_default().push(id);
+            // `base.Base`
+            used_by.entry(python::last(base)).or_default().push(id);
         }
     }
     let mut todo: Vec<String> = names.iter().cloned().collect();

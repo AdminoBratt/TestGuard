@@ -3,6 +3,7 @@
 use crate::expected::{self, Expected, own_code};
 use crate::fakes::{self, Fakes};
 use crate::parse::{matches, matches_at};
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tree_sitter::{Node, Parser, Query, Tree};
@@ -979,6 +980,7 @@ struct Ctx<'a> {
     hollow: HashSet<String>,
     /// What the names of the module and its classes are set to.
     values: expected::Scope<'a, 'a>,
+    own_names: OwnNames<'a>,
 }
 
 /// What the files show about whether a test runs.
@@ -1770,6 +1772,7 @@ pub fn tests(
         helpers: Vec::new(),
         hollow,
         values: expected::Scope::new(root, source),
+        own_names: OwnNames::new(root, source),
     };
     ctx.helpers = helpers(root, &ctx);
     let mut tests = Vec::new();
@@ -2091,7 +2094,14 @@ fn walk<'a>(
         if ctx.test_fns.contains(&def.id()) && !(ctx.unittest_only && prefix.is_empty()) {
             let body = def.child_by_field_name("body");
             let func = body.map_or_else(Func::default, |b| {
-                func(b, source, ctx.assertions, &ctx.hollow, false)
+                func(
+                    b,
+                    source,
+                    ctx.assertions,
+                    &ctx.hollow,
+                    false,
+                    &ctx.own_names,
+                )
             });
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
@@ -3100,6 +3110,7 @@ fn func(
     assertions: &Query,
     hollow: &HashSet<String>,
     helper: bool,
+    names: &OwnNames,
 ) -> Func {
     let mut defs = Vec::new();
     functions(body, source, &mut defs);
@@ -3210,7 +3221,7 @@ fn func(
             && !defs.iter().any(|d| name(d) == Some(&source[f.byte_range()]))
         {
             let of_parent =
-                passes_on(n, body, source).then(|| format!("super().{}", call_name(n, source)));
+                passes_on(n, body, names).then(|| format!("super().{}", call_name(n, source)));
             let callee = &source[f.byte_range()];
             let dotted = of_parent.is_some()
                 || callee
@@ -3354,7 +3365,8 @@ fn func(
 /// Whether `call` is a `super().check(x)` that surely runs in a method with this body, so that the
 /// test still gets the inherited check. It has to stand alone, with only `harmless` code before
 /// it: anything else can skip, return or change what the parent gets. `hands_on` reads the values.
-fn passes_on(call: Node, body: Node, source: &str) -> bool {
+fn passes_on(call: Node, body: Node, file: &OwnNames) -> bool {
+    let source = file.source;
     let text = |n: Node| &source[n.byte_range()];
     let function = call.child_by_field_name("function");
     let object = function.and_then(|f| f.child_by_field_name("object"));
@@ -3379,11 +3391,7 @@ fn passes_on(call: Node, body: Node, source: &str) -> bool {
     if !named.is_empty() && !named.iter().map(|n| Some(text(*n))).eq(own) {
         return false;
     }
-    let mut root = class;
-    while let Some(parent) = root.parent() {
-        root = parent;
-    }
-    let harmless = |n: Node| harmless(n, root, text(given), source);
+    let harmless = |n: Node| harmless(n, file, text(given));
     let mut awaited = false;
     let mut at = call;
     while at != body {
@@ -3402,8 +3410,10 @@ fn passes_on(call: Node, body: Node, source: &str) -> bool {
                 let left = parent.child_by_field_name("left");
                 part("right") && left.is_some_and(|l| l.kind() == "identifier")
             }
-            "block" => others()
-                .filter(|c| c.start_byte() < at.start_byte())
+            // Read only as far as needed: a method can have thousands of such calls.
+            "block" => parent
+                .named_children(&mut parent.walk())
+                .take_while(|c| *c != at)
                 .all(harmless),
             // A `return` in a `finally` drops the failure, and an `except` can catch it.
             "try_statement" => {
@@ -3417,7 +3427,7 @@ fn passes_on(call: Node, body: Node, source: &str) -> bool {
                         value.is_some_and(|v| {
                             v.kind() == "call"
                                 && call_text(v, source) == "self.subTest"
-                                && untouched("subTest", root, source)
+                                && file.untouched("subTest")
                                 && v.child_by_field_name("arguments").is_some_and(harmless)
                         })
                     })
@@ -3429,9 +3439,7 @@ fn passes_on(call: Node, body: Node, source: &str) -> bool {
         }
         at = parent;
     }
-    awaited == text(method).starts_with("async")
-        && !yields(body)
-        && untouched("super", root, source)
+    awaited == text(method).starts_with("async") && !yields(body) && file.untouched("super")
 }
 
 /// The function of a call as written: `self.subTest`.
@@ -3444,10 +3452,11 @@ fn call_text<'s>(call: Node, source: &'s str) -> &'s str {
 /// it only logs, looks at values and sets new names.
 /// shortcut: a base class in another file can replace `self.assertTrue` or `self.subTest`, follow
 /// those too when a cheat does it.
-fn harmless(node: Node, root: Node, given: &str, source: &str) -> bool {
+fn harmless(node: Node, file: &OwnNames, given: &str) -> bool {
+    let source = file.source;
     let all = |n: Node| {
         let mut inner = children(n).into_iter();
-        inner.all(|c| harmless(c, root, given, source))
+        inner.all(|c| harmless(c, file, given))
     };
     match node.kind() {
         "comment" | "pass_statement" | "identifier" | "integer" | "float" | "true" | "false"
@@ -3461,7 +3470,7 @@ fn harmless(node: Node, root: Node, given: &str, source: &str) -> bool {
                 l.kind() == "identifier" && mentions(given, &source[l.byte_range()]).is_empty()
             });
             let right = node.child_by_field_name("right");
-            own && right.is_none_or(|r| harmless(r, root, given, source))
+            own && right.is_none_or(|r| harmless(r, file, given))
         }
         "call" => {
             let callee = call_text(node, source);
@@ -3470,7 +3479,7 @@ fn harmless(node: Node, root: Node, given: &str, source: &str) -> bool {
                     matches!(
                         callee,
                         "print" | "isinstance" | "len" | "repr" | "str" | "type"
-                    ) && untouched(callee, root, source)
+                    ) && file.untouched(callee)
                 }
                 Some(("self", name)) => {
                     matches!(
@@ -3491,14 +3500,14 @@ fn harmless(node: Node, root: Node, given: &str, source: &str) -> bool {
                             | "assertLessEqual"
                             | "assertAlmostEqual"
                             | "assertNotAlmostEqual"
-                    ) && untouched(name, root, source)
+                    ) && file.untouched(name)
                 }
                 Some((object, name)) => {
                     let level = matches!(
                         name,
                         "debug" | "info" | "warning" | "error" | "exception" | "critical"
                     );
-                    level && mentions(given, object).is_empty() && logger(object, root, source)
+                    level && mentions(given, object).is_empty() && file.logger(object)
                 }
             };
             let arguments = node.child_by_field_name("arguments");
@@ -3532,41 +3541,74 @@ fn harmless(node: Node, root: Node, given: &str, source: &str) -> bool {
     }
 }
 
-/// Whether `name` is the `logging` module or a logger this file gets from it, and nothing else.
-fn logger(name: &str, root: Node, source: &str) -> bool {
-    let (before, after) = match name {
-        "logging" => ("import ", "\n"),
-        _ => ("", " = logging.getLogger("),
-    };
-    source.contains(&format!("{before}{name}{after}"))
-        && mentions(source, name).into_iter().all(|at| {
-            let node = root.descendant_for_byte_range(at, at + name.len());
-            let rest = &source[at + name.len()..];
-            rest.starts_with('.')
-                || node.is_none_or(|n| n.kind() != "identifier")
-                || source[..at].ends_with(before) && rest.starts_with(after)
-        })
+/// What a file does with names it may have replaced, such as `print`. Each is looked up once: a
+/// file can have thousands of methods that call `super()`.
+struct OwnNames<'a> {
+    root: Node<'a>,
+    source: &'a str,
+    known: RefCell<HashMap<String, bool>>,
 }
 
-/// Whether the builtin or inherited `name` is still Python's own in this file: it is only called or passed on.
-fn untouched(name: &str, root: Node, source: &str) -> bool {
-    mentions(source, name).into_iter().all(|at| {
-        let node = root.descendant_for_byte_range(at, at + name.len());
-        node.is_none_or(|n| {
-            n.kind() != "identifier"
-                || n.parent().is_some_and(|p| {
-                    matches!(
-                        p.kind(),
-                        "call"
-                            | "argument_list"
-                            | "keyword_argument"
-                            | "attribute"
-                            | "type"
-                            | "binary_operator"
-                    )
-                })
+impl<'a> OwnNames<'a> {
+    fn new(root: Node<'a>, source: &'a str) -> Self {
+        let known = RefCell::default();
+        OwnNames {
+            root,
+            source,
+            known,
+        }
+    }
+
+    /// Whether `fine` holds wherever `name` stands in the code, given its place and its node.
+    fn everywhere(&self, name: &str, fine: impl Fn(usize, Node) -> bool) -> bool {
+        if let Some(known) = self.known.borrow().get(name) {
+            return *known;
+        }
+        let answer = mentions(self.source, name).into_iter().all(|at| {
+            let node = self.root.descendant_for_byte_range(at, at + name.len());
+            node.is_none_or(|n| n.kind() != "identifier" || fine(at, n))
+        });
+        self.known.borrow_mut().insert(name.to_string(), answer);
+        answer
+    }
+
+    /// Whether the builtin or inherited `name` is still the original in this file: it is only
+    /// called or passed on.
+    fn untouched(&self, name: &str) -> bool {
+        self.everywhere(name, |_, n| {
+            n.parent().is_some_and(|p| {
+                matches!(
+                    p.kind(),
+                    "call"
+                        | "argument_list"
+                        | "keyword_argument"
+                        | "attribute"
+                        | "type"
+                        | "binary_operator"
+                )
+            })
         })
-    })
+    }
+
+    /// Whether `name` is the `logging` module or a logger this file gets from it, and is only
+    /// used to call something of it.
+    fn logger(&self, name: &str) -> bool {
+        let (before, after) = match name {
+            "logging" => ("import ", "\n"),
+            _ => ("", " = logging.getLogger("),
+        };
+        let source = self.source;
+        source.contains(&format!("{before}{name}{after}"))
+            && self.everywhere(name, |at, n| {
+                let calls = n
+                    .parent()
+                    .filter(|p| p.kind() == "attribute")
+                    .and_then(|p| p.parent())
+                    .is_some_and(|p| p.kind() == "call");
+                let rest = &source[at + name.len()..];
+                calls || source[..at].ends_with(before) && rest.starts_with(after)
+            })
+    }
 }
 
 /// Whether each `super().name(...)` in the method `own` gives the method `parent` what the caller
@@ -4054,6 +4096,7 @@ fn wraps(statement: Node, body: Node, source: &str) -> Vec<String> {
 fn code(root: Node, source: &str) -> Result<Code, String> {
     let assertions = ASSERTIONS.as_ref().map_err(|e| e.clone())?;
     let mut out = Code::default();
+    let names = OwnNames::new(root, source);
     let mut scopes = vec![(root, String::new())];
     while let Some((scope, prefix)) = scopes.pop() {
         let mut statements = Vec::new();
@@ -4096,7 +4139,8 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 match value.kind() {
                     "lambda" => {
                         if let Some(body) = value.child_by_field_name("body") {
-                            let mut f = func(body, source, assertions, &HashSet::new(), true);
+                            let mut f =
+                                func(body, source, assertions, &HashSet::new(), true, &names);
                             f.noop = !has_call(body);
                             out.functions.insert(id, f);
                         }
@@ -4145,7 +4189,7 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
             if def.kind() == "function_definition" {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.
-                let f = func(body, source, assertions, &HashSet::new(), true);
+                let f = func(body, source, assertions, &HashSet::new(), true, &names);
                 if source[name.byte_range()].to_lowercase().contains("setup") {
                     for n in own_code(body).iter().filter(|n| n.kind() == "assignment") {
                         if let Some(left) = n.child_by_field_name("left")
