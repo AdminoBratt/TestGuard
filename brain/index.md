@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-25-reworded-hooks]]: round 8, settings side: a tox command left behind under the old Python version blocks; a reworded pytest hook no longer does, honest commits blocked 148 to 144 of 5,733; why only 3 of the 21 "hooks that hide nothing" can go safely
 - [[2026-12-25-score-round-7]]: round 7 is scored: honest commits blocked go from 201 to 148 of 5,733, and all 148 were read: 108 are wrong; 16 of 24 fresh cheats block, the same as before the round; a typical Python check takes 93 ms; what round 8 fixes first
 - [[2026-12-25-settings-blocks]]: round 7's fix for wrong blocks: honest commits blocked go from 201 to 148 of 5,733, no known cheat drops a level; what still blocks and why, and what the round's scoring needs
 - [[2026-12-25-ordinary-python-speed]]: round 7's speed part: the ordinary list is drawn and profiled; a typical Python check goes from 154 to 85 ms on Linux and the slow list from 8.3 to 6.1 s, with the same output on all 7,052 honest commits; Windows not timed

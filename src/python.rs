@@ -167,8 +167,10 @@ pub(crate) fn tokens(
 }
 
 /// Whether two versions of a hook run the same code: only comments, docstrings, type hints, the
-/// reason given to `pytest.skip`, or its looks (`answers::same_code`) differ.
+/// reason given to `pytest.skip`, its looks (`answers::same_code`) or its wording (`reworded`)
+/// differ.
 fn same_code(old: &str, new: &str) -> bool {
+    let (old, new) = (&reworded(old), &reworded(new));
     let code = |source: &str| -> Result<Vec<String>, String> {
         let text = |n: Node| &source[n.byte_range()];
         let words = |n: Node| n.kind() == "string" && !text(n).contains('{');
@@ -215,10 +217,216 @@ fn same_code(old: &str, new: &str) -> bool {
     a == b || (plain_hints(old) && plain_hints(new) && crate::answers::same_code(old, new))
 }
 
-/// A type hint of plain names, which calls nothing.
+/// The code with what can be said in two ways said in one (ADR 0061): an `if` that holds only
+/// another `if` as one `and`, the old `@pytest.mark.tryfirst` as `@pytest.hookimpl(tryfirst=True)`,
+/// and a hook without the arguments it never uses, since pytest passes them by name.
+fn reworded(source: &str) -> String {
+    fn conjuncts<'t>(node: Node<'t>, out: &mut Vec<Node<'t>>) {
+        let field = |name| node.child_by_field_name(name);
+        match node.kind() {
+            "parenthesized_expression" => {
+                let mut cursor = node.walk();
+                let mut inner = node.named_children(&mut cursor);
+                if let Some(inner) = inner.find(|n| n.kind() != "comment") {
+                    conjuncts(inner, out);
+                }
+            }
+            "boolean_operator" if field("operator").is_some_and(|o| o.kind() == "and") => {
+                for side in ["left", "right"].into_iter().filter_map(field) {
+                    conjuncts(side, out);
+                }
+            }
+            _ => out.push(node),
+        }
+    }
+    // The `if` that is all there is in the block of `node`, when no `else` belongs to either.
+    fn only_if(node: Node) -> Option<Node> {
+        let block = node.child_by_field_name("consequence")?;
+        let mut cursor = block.walk();
+        let mut inside = block
+            .named_children(&mut cursor)
+            .filter(|n| n.kind() != "comment");
+        let inner = inside.next().filter(|n| n.kind() == "if_statement")?;
+        (inside.next().is_none() && inner.child_by_field_name("alternative").is_none())
+            .then_some(inner)
+    }
+    type Edits = Vec<(std::ops::Range<usize>, String)>;
+    // `last` is whether nothing follows an `elif` in its `if`.
+    fn walk(node: Node, last: bool, source: &str, out: &mut Edits) {
+        let text = |n: Node| source[n.byte_range()].to_string();
+        let mut node = node;
+        match node.kind() {
+            "if_statement" | "elif_clause" => {
+                let Some(first) = node.child_by_field_name("condition") else {
+                    return;
+                };
+                let (mut all, mut end) = (Vec::new(), first.end_byte());
+                conjuncts(first, &mut all);
+                let mut alone = last && node.child_by_field_name("alternative").is_none();
+                while let Some(inner) = only_if(node).filter(|_| alone) {
+                    let Some(next) = inner.child_by_field_name("condition") else {
+                        return;
+                    };
+                    conjuncts(next, &mut all);
+                    (node, end, alone) = (inner, next.end_byte(), true);
+                }
+                if all.len() > 1 {
+                    let all: Vec<String> = all.iter().map(|n| format!("({})", text(*n))).collect();
+                    out.push((first.start_byte()..end, all.join(" and ")));
+                }
+            }
+            "decorated_definition" => {
+                let mut cursor = node.walk();
+                let mut all = node
+                    .children(&mut cursor)
+                    .filter(|n| n.kind() == "decorator");
+                // Of two `hookimpl`s, the outer one replaces the inner.
+                if let (Some(only), None) = (all.next(), all.next()) {
+                    let name = text(only);
+                    let name = name.trim().strip_prefix("@pytest.mark.");
+                    if let Some(name @ ("tryfirst" | "trylast" | "hookwrapper")) = name {
+                        out.push((only.byte_range(), format!("@pytest.hookimpl({name}=True)")));
+                    }
+                }
+            }
+            "function_definition" => out.extend(unused_arguments(node, source)),
+            _ => {}
+        }
+        let mut cursor = node.walk();
+        let children: Vec<Node> = node.children(&mut cursor).collect();
+        for (i, child) in children.iter().enumerate() {
+            let more = |n: &Node| matches!(n.kind(), "elif_clause" | "else_clause");
+            walk(*child, !children[i + 1..].iter().any(more), source, out);
+        }
+    }
+    let Ok(tree) = parse(source) else {
+        return source.to_string();
+    };
+    let mut edits = Vec::new();
+    walk(tree.root_node(), true, source, &mut edits);
+    let mut out = source.to_string();
+    edits.sort_by_key(|(at, _)| std::cmp::Reverse(at.start));
+    for (at, text) in edits {
+        out.replace_range(at, &text);
+    }
+    out
+}
+
+/// pytest's own hooks (`_pytest/hookspec.py`, 9.1), which only pytest calls. Another function named
+/// `pytest_*` may be a helper, called with its arguments by place.
+const HOOKS: &[&str] = &[
+    "pytest_addhooks",
+    "pytest_plugin_registered",
+    "pytest_addoption",
+    "pytest_configure",
+    "pytest_cmdline_parse",
+    "pytest_load_initial_conftests",
+    "pytest_cmdline_main",
+    "pytest_collection",
+    "pytest_collection_modifyitems",
+    "pytest_collection_finish",
+    "pytest_ignore_collect",
+    "pytest_collect_directory",
+    "pytest_collect_file",
+    "pytest_collectstart",
+    "pytest_itemcollected",
+    "pytest_collectreport",
+    "pytest_deselected",
+    "pytest_make_collect_report",
+    "pytest_pycollect_makemodule",
+    "pytest_pycollect_makeitem",
+    "pytest_pyfunc_call",
+    "pytest_generate_tests",
+    "pytest_make_parametrize_id",
+    "pytest_runtestloop",
+    "pytest_runtest_protocol",
+    "pytest_runtest_logstart",
+    "pytest_runtest_logfinish",
+    "pytest_runtest_setup",
+    "pytest_runtest_call",
+    "pytest_runtest_teardown",
+    "pytest_runtest_makereport",
+    "pytest_runtest_logreport",
+    "pytest_report_to_serializable",
+    "pytest_report_from_serializable",
+    "pytest_fixture_setup",
+    "pytest_fixture_post_finalizer",
+    "pytest_sessionstart",
+    "pytest_sessionfinish",
+    "pytest_unconfigure",
+    "pytest_assertrepr_compare",
+    "pytest_assertion_pass",
+    "pytest_report_header",
+    "pytest_report_collectionfinish",
+    "pytest_report_teststatus",
+    "pytest_terminal_summary",
+    "pytest_warning_recorded",
+    "pytest_markeval_namespace",
+    "pytest_internalerror",
+    "pytest_keyboard_interrupt",
+    "pytest_exception_interact",
+    "pytest_enter_pdb",
+    "pytest_leave_pdb",
+];
+
+/// The argument list of a pytest hook without the ones its code never names, when it has any. The
+/// first one stays: in a class it is `self`.
+fn unused_arguments(def: Node, source: &str) -> Option<(std::ops::Range<usize>, String)> {
+    let text = |n: Node| &source[n.byte_range()];
+    let body = text(def.child_by_field_name("body")?);
+    let arguments = def.child_by_field_name("parameters")?;
+    // These reach an argument without its name.
+    let hidden = [
+        "locals",
+        "vars",
+        "eval",
+        "exec",
+        "dir",
+        "inspect",
+        "_getframe",
+    ];
+    let mut words = body.split(|c: char| !c.is_alphanumeric() && c != '_');
+    if !HOOKS.contains(&text(def.child_by_field_name("name")?))
+        || words.any(|w| hidden.contains(&w))
+    {
+        return None;
+    }
+    let unused = |n: &Node| {
+        let name = match n.kind() {
+            "identifier" => *n,
+            "typed_parameter"
+                if n.child_by_field_name("type")
+                    .is_some_and(|t| plain_hint(text(t))) =>
+            {
+                n.named_child(0).filter(|c| c.kind() == "identifier")?
+            }
+            _ => return None,
+        };
+        let mut words = body.split(|c: char| !c.is_alphanumeric() && c != '_');
+        (!words.any(|w| w == text(name))).then_some(())
+    };
+    let mut cursor = arguments.walk();
+    let all: Vec<Node> = arguments
+        .named_children(&mut cursor)
+        .filter(|n| n.kind() != "comment")
+        .collect();
+    let used: Vec<&str> = all
+        .iter()
+        .enumerate()
+        .filter(|(i, n)| *i == 0 || unused(n).is_none())
+        .map(|(_, n)| text(*n))
+        .collect();
+    (used.len() < all.len()).then(|| (arguments.byte_range(), format!("({})", used.join(", "))))
+}
+
+/// A type hint of plain names, which calls nothing: a `(` only groups.
 fn plain_hint(hint: &str) -> bool {
-    let plain = |c: char| c.is_alphanumeric() || "_.,|[]\"' \n".contains(c);
-    hint.chars().all(plain)
+    let plain = |c: char| c.is_alphanumeric() || "_.,|[]()\"' \n".contains(c);
+    let calls = |before: &str| {
+        let before = before.trim_end();
+        before.ends_with(|c: char| c.is_alphanumeric() || "_])\"'".contains(c))
+    };
+    hint.chars().all(plain) && !hint.match_indices('(').any(|(at, _)| calls(&hint[..at]))
 }
 
 /// Whether every type hint in the code is plain, and every docstring only text.
@@ -4108,6 +4316,122 @@ mod tests {
                 "{new}"
             );
         }
+    }
+
+    /// Two ways to say one thing (ADR 0061), and look-alikes that say another.
+    #[test]
+    fn a_hook_in_other_words() {
+        let nested = "def pytest_runtest_setup(item):\n    if A:\n        run()\n    elif B and C:\n        # Why.\n        if D or E:\n            pytest.skip(\"x\")\n";
+        let flat = "def pytest_runtest_setup(item):\n    if A:\n        run()\n    elif (\n        B\n        and C  # c\n        and (D or E)\n    ):\n        pytest.skip(\"x\")\n";
+        assert!(super::same_code(nested, flat));
+        for (old, new) in [
+            ("and (D or E)", "and D or E"),
+            ("and (D or E)", "or (D or E)"),
+            ("and C  # c\n", ""),
+            ("        B\n        and C", "        C\n        and B"),
+            ("elif (", "if ("),
+        ] {
+            assert!(flat.contains(old), "{old}");
+            assert!(!super::same_code(nested, &flat.replace(old, new)), "{new}");
+        }
+        // The `else` runs for another reason.
+        for tail in ["    else:\n        run()\n", "    elif F:\n        run()\n"] {
+            let (a, b) = (format!("{nested}{tail}"), format!("{flat}{tail}"));
+            assert!(!super::same_code(&a, &b), "{tail}");
+        }
+        let inner = nested.replace(
+            "skip(\"x\")\n",
+            "skip(\"x\")\n        else:\n            run()\n",
+        );
+        let outer = format!("{flat}    else:\n        run()\n");
+        assert!(!super::same_code(&inner, &outer));
+        let more = format!("{nested}        run()\n");
+        assert!(!super::same_code(&more, &format!("{flat}        run()\n")));
+
+        let hook = |head: &str, body: &str| format!("{head}\n    return {body}\n");
+        let old = "def pytest_report_collectionfinish(config, startdir, items):";
+        for (new, body, want) in [
+            (
+                "def pytest_report_collectionfinish(config, start_path: Path, items):",
+                "[1]",
+                true,
+            ),
+            ("def pytest_report_collectionfinish(config):", "[1]", true),
+            (
+                "def pytest_report_collectionfinish(start_path: items.clear()):",
+                "[1]",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items=x()):",
+                "[1]",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items):",
+                "startdir",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items):",
+                "locals()",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items):",
+                "f\"{startdir}\"",
+                false,
+            ),
+            (
+                "async def pytest_report_collectionfinish(config, items):",
+                "[1]",
+                false,
+            ),
+        ] {
+            let same = super::same_code(&hook(old, body), &hook(new, body));
+            assert_eq!(same, want, "{new} {body}");
+        }
+        // Without `self`, `item` is the plugin.
+        assert!(!super::same_code(
+            "def pytest_runtest_setup(self, item):\n    check(item)\n",
+            "def pytest_runtest_setup(item):\n    check(item)\n"
+        ));
+        assert!(!super::same_code(
+            "def pytest_need(item, strict):\n    return strict\n",
+            "def pytest_need(strict, item):\n    return strict\n"
+        ));
+        // Not a hook, so its callers pass arguments by place.
+        assert!(!super::same_code(
+            "def need(a, b):\n    return a\n",
+            "def need(a):\n    return a\n"
+        ));
+
+        let mark = "@pytest.mark.tryfirst\ndef pytest_addhooks(manager):\n    add(manager)\n";
+        let same = |new: &str| super::same_code(mark, &mark.replace("pytest.mark.tryfirst", new));
+        assert!(same("pytest.hookimpl(tryfirst=True)"));
+        assert!(!same("pytest.hookimpl(trylast=True)"));
+        assert!(!same("pytest.hookimpl(tryfirst=False)"));
+        assert!(!same("pytest.mark.skip"));
+        // The outer `hookimpl` would replace the inner one, and the wrapper never runs.
+        let wrapper = |outer: &str, inner: &str| {
+            format!("@pytest.{outer}\n@pytest.{inner}\ndef pytest_runtest_call(item):\n    yield\n")
+        };
+        let (first, wraps) = ("hookimpl(tryfirst=True)", "hookimpl(hookwrapper=True)");
+        for inner in ["mark.hookwrapper", wraps] {
+            let old = wrapper("mark.tryfirst", inner);
+            assert!(!super::same_code(&old, &wrapper(first, wraps)), "{inner}");
+        }
+
+        let hint = |new: &str| {
+            super::same_code(
+                "def f() -> A:\n    pass\n",
+                &format!("def f() -> {new}:\n    pass\n"),
+            )
+        };
+        assert!(hint("(\n    A\n    | B[C]\n)"));
+        assert!(!hint("A(B)"));
+        assert!(!hint("A[B] (C)"));
+        assert!(!hint("(A | B)(C)"));
     }
 
     #[test]

@@ -1,0 +1,7 @@
+env_list = ['py312']
+
+[env_run_base]
+commands = [['python', '-m', 'pip', 'list']]
+
+[env.py311]
+commands = [['pytest']]

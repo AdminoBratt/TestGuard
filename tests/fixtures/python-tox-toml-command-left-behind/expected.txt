@@ -1,0 +1,1 @@
+tox.toml: py312 has no test command, but the env it replaces had one, so tox passes without a test. Give py312 the test command too. If the change is intended, a human must approve it.

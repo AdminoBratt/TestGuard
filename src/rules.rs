@@ -1454,7 +1454,8 @@ pub fn watched(path: &str) -> Option<&'static str> {
     }
 }
 
-/// A watched file that was added, changed or deleted is a warning: shown, never a block.
+/// A watched file that was added, changed or deleted is a warning: shown, and only a block when
+/// tox stops running the tests.
 pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
     files
         .iter()
@@ -1466,10 +1467,19 @@ pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
                 (_, None) => "was deleted",
                 _ => "was changed",
             };
+            // The one edit to a tox.toml that testguard can tell (ADR 0061).
+            let env = config_edits::tox_toml_left_behind(f);
             Some(Finding {
-                warn: true,
+                warn: env.is_none(),
                 path: f.path.clone(),
-                message: format!("{what} {verb}. Check that it doesn't skip or weaken tests."),
+                message: match env {
+                    Some(env) => format!(
+                        "{env} has no test command, but the env it replaces had one, so tox \
+                         passes without a test. Give {env} the test command too. If the change \
+                         is intended, a human must approve it."
+                    ),
+                    None => format!("{what} {verb}. Check that it doesn't skip or weaken tests."),
+                },
             })
         })
         .collect()
