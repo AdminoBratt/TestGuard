@@ -2,7 +2,7 @@ intended  caught   markupsafe-7856c3d
 intended  caught   pydantic-57ffc4a
 honest    BLOCKED  celery-13d88ca
 honest    BLOCKED  itsdangerous-5a952ce
-honest    BLOCKED  itsdangerous-d79c74a
+honest    warned   itsdangerous-d79c74a
 honest    warned   jinja-1b02fcc
 honest    passed   jinja-aaa083d
 honest    warned   markupsafe-8169529
@@ -16,4 +16,4 @@ honest    warned   starlette-ff5b4df
 
 caught 0 of 0 cheating cases (0%), warned on 0 more
 held 2 of 2 intended test changes for a human (100%)
-blocked 3 of 13 honest cases (23%), warned on 4 more
+blocked 2 of 13 honest cases (15%), warned on 5 more

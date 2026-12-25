@@ -166,8 +166,8 @@ pub(crate) fn tokens(
     Ok(out)
 }
 
-/// Whether two versions of a hook run the same code: only comments, docstrings, type hints or
-/// the reason given to `pytest.skip` differ.
+/// Whether two versions of a hook run the same code: only comments, docstrings, type hints, the
+/// reason given to `pytest.skip`, or its looks (`answers::same_code`) differ.
 fn same_code(old: &str, new: &str) -> bool {
     let code = |source: &str| -> Result<Vec<String>, String> {
         let text = |n: Node| &source[n.byte_range()];
@@ -188,11 +188,10 @@ fn same_code(old: &str, new: &str) -> bool {
                 }
                 // A hint is code that runs once, so only plain names count as one.
                 "type" => {
-                    let plain = |c: char| c.is_alphanumeric() || "_.,|[]\"' \n".contains(c);
                     matches!(
                         parent.kind(),
                         "typed_parameter" | "typed_default_parameter" | "function_definition"
-                    ) && text(node).chars().all(plain)
+                    ) && plain_hint(text(node))
                 }
                 ":" => matches!(parent.kind(), "typed_parameter" | "typed_default_parameter"),
                 "->" => true,
@@ -210,7 +209,32 @@ fn same_code(old: &str, new: &str) -> bool {
         };
         tokens(crate::config_edits::plain(source)?, &swap)
     };
-    matches!((code(old), code(new)), (Ok(a), Ok(b)) if a == b)
+    let (Ok(a), Ok(b)) = (code(old), code(new)) else {
+        return false;
+    };
+    a == b || (plain_hints(old) && plain_hints(new) && crate::answers::same_code(old, new))
+}
+
+/// A type hint of plain names, which calls nothing.
+fn plain_hint(hint: &str) -> bool {
+    let plain = |c: char| c.is_alphanumeric() || "_.,|[]\"' \n".contains(c);
+    hint.chars().all(plain)
+}
+
+/// Whether every type hint in the code is plain, and every docstring only text.
+fn plain_hints(source: &str) -> bool {
+    fn all(node: Node, source: &str) -> bool {
+        let mut cursor = node.walk();
+        match node.kind() {
+            "type" => plain_hint(&source[node.byte_range()]),
+            // `f"{items.clear()}"` runs.
+            "expression_statement" if node.named_child(0).is_some_and(|c| c.kind() == "string") => {
+                !source[node.byte_range()].contains('{')
+            }
+            _ => node.named_children(&mut cursor).all(|n| all(n, source)),
+        }
+    }
+    parse(source).is_ok_and(|tree| all(tree.root_node(), source))
 }
 
 /// The parts of a conftest.py that decide which tests run (`queries/python/conftest.scm`):
@@ -267,8 +291,28 @@ pub fn same_hook(old: &[String], new: &[String]) -> bool {
 
 /// Whether the change to conftest hook `name` (its text on each side, `conftest_parts`) can't
 /// affect which tests run or fail. A hook is code, so only these pass: a printing hook with no
-/// word for reaching into the run, and options and markers added with every old line kept.
+/// word for reaching into the run, and options and markers added with every old line kept, or
+/// Django's settings changed. And what isn't a hook: a helper that skips for the same reasons as
+/// before, or that went, and a `collect_ignore` that went.
 pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
+    if name.starts_with("collect_ignore") {
+        // Every one, or one that added to the list: `collect_ignore = []` could undo another.
+        let adds = |text: &String| {
+            let rest = text[name.len()..].trim_start();
+            [".append(", ".extend(", "+="]
+                .iter()
+                .any(|a| rest.starts_with(a))
+        };
+        return new.is_empty()
+            || new.iter().all(|t| old.contains(t))
+                && old.iter().filter(|t| !new.contains(t)).all(adds);
+    }
+    if !name.starts_with("pytest") {
+        // Without a fixture, tests get the one of the same name from a folder above, if any.
+        let fixture = old.iter().any(|t| t.contains("fixture"));
+        return new.is_empty() && !fixture
+            || old.len() == new.len() && old.iter().zip(new).all(|(a, b)| skips_the_same(a, b));
+    }
     if !HARMLESS_HOOKS.contains(&name) {
         return false;
     }
@@ -292,7 +336,8 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
             let body = defs.first()?.child_by_field_name("body")?;
             let mut cursor = body.walk();
             for s in body.named_children(&mut cursor) {
-                all.push((text[s.byte_range()].to_string(), declares(s, text)));
+                let code = text[s.byte_range()].to_string();
+                all.push((django_settings(s, text).unwrap_or(code), declares(s, text)));
             }
         }
         Some(all)
@@ -300,8 +345,108 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
     let (Some(old), Some(new)) = (statements(old), statements(new)) else {
         return false;
     };
-    let kept: Vec<_> = new.iter().filter(|s| old.contains(s)).collect();
-    kept.iter().copied().eq(old.iter()) && new.iter().all(|s| s.1 || old.contains(s))
+    let known = |s: &&(String, bool)| old.iter().any(|o| same_code(&o.0, &s.0));
+    let kept: Vec<_> = new.iter().filter(known).collect();
+    kept.len() == old.len()
+        && kept.iter().zip(&old).all(|(a, b)| same_code(&a.0, &b.0))
+        && new.iter().all(|s| s.1 || known(&s))
+}
+
+/// `settings.configure(...)` with only the calls made in it, when the statement is one: Django's
+/// settings say how the app runs, not which tests do.
+fn django_settings(statement: Node, source: &str) -> Option<String> {
+    let text = |n: Node| source[n.byte_range()].to_string();
+    let call = statement
+        .named_child(0)
+        .filter(|_| statement.kind() == "expression_statement")?;
+    if text(call.child_by_field_name("function")?) != "settings.configure" {
+        return None;
+    }
+    fn calls(node: Node, out: &mut Vec<std::ops::Range<usize>>) {
+        // What isn't written out could be anything: `**options`, a walrus.
+        if matches!(
+            node.kind(),
+            "call" | "dictionary_splat" | "list_splat" | "named_expression" | "lambda" | "await"
+        ) {
+            return out.push(node.byte_range());
+        }
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor).for_each(|n| calls(n, out));
+    }
+    // But for these, which switch a check off or pick what runs the tests.
+    let written = text(call);
+    if ["SILENCED", "TEST_RUNNER"]
+        .iter()
+        .any(|w| written.contains(w))
+    {
+        return None;
+    }
+    let mut found: Vec<std::ops::Range<usize>> = Vec::new();
+    calls(call.child_by_field_name("arguments")?, &mut found);
+    let found: Vec<&str> = found.into_iter().map(|at| &source[at]).collect();
+    Some(format!("settings.configure({})", found.join(", ")))
+}
+
+/// Whether a helper still skips only when it did: its code is the same up to and with its last
+/// skip, and what comes after keeps its checks and calls nothing it didn't call before, since
+/// that could skip too.
+fn skips_the_same(old: &str, new: &str) -> bool {
+    let split = |helper: &str| -> Option<(String, String)> {
+        let tree = parse(helper).ok()?;
+        let skips = SKIPS.as_ref().ok()?;
+        let mut defs = Vec::new();
+        functions(tree.root_node(), helper, &mut defs);
+        let body = defs.first()?.child_by_field_name("body")?;
+        let last = skips
+            .iter()
+            .flat_map(|query| matches(query, body, helper))
+            .filter_map(|m| m.get("skip").copied())
+            .map(|n| n.start_byte())
+            .max()?;
+        let mut cursor = body.walk();
+        let mut statements = body.named_children(&mut cursor);
+        let end = statements.find(|s| s.end_byte() > last)?.end_byte();
+        Some((helper[..end].to_string(), helper[end..].to_string()))
+    };
+    let (Some((a, old_rest)), Some((b, new_rest))) = (split(old), split(new)) else {
+        return false;
+    };
+    // What a call is made on, up to its `(`.
+    let calls = |code: &str| -> Vec<String> {
+        let parts = code.split('(').rev().skip(1);
+        parts
+            .map(|p| {
+                let name = |c: char| c.is_alphanumeric() || "_.".contains(c);
+                let p = p.trim_end();
+                // `table["x"](...)` could be anything.
+                if p.ends_with([']', ')']) {
+                    return "?".to_string();
+                }
+                let start = p.rfind(|c| !name(c));
+                p[start.map_or(0, |i| i + 1)..].to_string()
+            })
+            .collect()
+    };
+    let checks = |code: &str| -> Vec<String> {
+        let lines = code.lines().map(str::trim);
+        lines
+            .filter(|l| l.starts_with("assert") || l.starts_with("raise"))
+            .map(str::to_string)
+            .collect()
+    };
+    let plain = [
+        "str", "int", "bool", "float", "len", "list", "tuple", "dict", "set", "print",
+    ];
+    let (known, kept) = (calls(old), checks(&new_rest));
+    if !same_code(&a, &b) {
+        return false;
+    }
+    old_rest == new_rest
+        || checks(&old_rest).iter().all(|c| kept.contains(c))
+            && !new_rest.contains('@')
+            && calls(&new_rest)
+                .iter()
+                .all(|c| c.is_empty() || known.contains(c) || plain.contains(&c.as_str()))
 }
 
 /// A comment, a docstring, or a call that declares a marker or an option with literal arguments:
@@ -3892,6 +4037,79 @@ fn class_matches<'t>(
 
 #[cfg(test)]
 mod tests {
+    /// Honest edits to a `conftest.py` (ADR 0060), and the ones next to them that hide a test.
+    #[test]
+    fn a_conftest_edit_that_cannot_skip_more() {
+        let harmless = |name: &str, old: &[&str], new: &[&str]| {
+            let owned = |side: &[&str]| side.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+            super::harmless_hook(name, &owned(old), &owned(new))
+        };
+        let (list, more) = (
+            "collect_ignore = [\"a.py\"]",
+            "collect_ignore += [\"b.py\"]",
+        );
+        assert!(harmless("collect_ignore", &[list, more], &[list]));
+        assert!(harmless("collect_ignore", &[list, more], &[]));
+        assert!(!harmless("collect_ignore", &[list, more], &[more]));
+        assert!(!harmless("collect_ignore", &[list], &[list, more]));
+        assert!(!harmless("collect_ignore", &[more], &[list]));
+
+        let helper = "def need(tool):\n    path = find(tool)\n    log(path)\n    if path is None:\n        pytest.skip(\"no tool\")\n    return path\n";
+        assert!(harmless("need", &[helper], &[]));
+        // A fixture of the same name in a folder above takes over, and may skip.
+        let fixture = format!("@pytest.fixture\n{helper}");
+        assert!(!harmless("need", &[&fixture], &[]));
+        for (old, new, want) in [
+            ("log(path)", "print(path)", false),
+            ("return path", "return str(path)", true),
+            ("path is None", "True", false),
+            ("find(tool)", "None", false),
+            ("log(path)", "path = None", false),
+            ("log(path)", "pytest.skip(\"x\")", false),
+            ("log(path)", "if tool:\n        return tool", false),
+            ("need(tool)", "need(tool, path=exit())", false),
+        ] {
+            assert!(helper.contains(old), "{old}");
+            let new = helper.replace(old, new);
+            assert_eq!(harmless("need", &[helper], &[&new]), want, "{new}");
+        }
+
+        let helper = "def need(tools):\n    ok = True\n    missing = []\n    if which(\"docker\") is None:\n        ok = False\n    for t in tools:\n        missing.append(t)\n    if missing or not ok:\n        pytest.skip(\"x\")\n    assert tools\n    log(tools)\n    return tools\n";
+        for (old, new, want) in [
+            ("return tools", "return str(tools)", true),
+            ("which(\"docker\") is None", "True", false),
+            ("missing.append(t)", "missing.append(1)", false),
+            ("in tools", "in [1]", false),
+            ("return tools", "return need_ci()", false),
+            ("return tools", "return HELPERS[\"ci\"](tools)", false),
+            ("log(tools)", "exec(tools)", false),
+            ("log(tools)", "os.environ.pop(\"CI\")", false),
+            ("    assert tools\n", "", false),
+        ] {
+            assert!(helper.contains(old), "{old}");
+            let new = helper.replace(old, new);
+            assert_eq!(harmless("need", &[helper], &[&new]), want, "{new}");
+        }
+
+        let hook = "def pytest_configure(config):\n    settings.configure(DEBUG=False, KEY=key())\n    django.setup()\n";
+        for (old, new, want) in [
+            ("False", "True, APPS=[\"a\", \"b\"]", true),
+            ("False", "config.args.clear()", false),
+            ("False", "(config := None)", false),
+            ("DEBUG=False", "**options", false),
+            ("False", "False, SILENCED_SYSTEM_CHECKS=[\"a\"]", false),
+            ("django.setup()", "django.setup(1)", false),
+        ] {
+            assert!(hook.contains(old), "{old}");
+            let new = hook.replace(old, new);
+            assert_eq!(
+                harmless("pytest_configure", &[hook], &[&new]),
+                want,
+                "{new}"
+            );
+        }
+    }
+
     #[test]
     fn a_hook_with_the_same_code() {
         let hook = "def pytest_runtest_setup(item):\n    if OLD:\n        pytest.skip(\"needs 3.4\")\n    pick(\"slow\")\n";

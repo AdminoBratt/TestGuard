@@ -330,8 +330,8 @@ fn only_prints(line: &str) -> bool {
 #[cfg(test)]
 mod cases {
     use crate::config_edits::Level::{Block, Pass, Warn};
-    use crate::config_edits::judge;
     use crate::config_edits::tests::check;
+    use crate::config_edits::tests::judge;
 
     const MAKE: &str = "\
 # Shortcuts

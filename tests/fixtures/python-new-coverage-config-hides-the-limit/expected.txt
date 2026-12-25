@@ -1,0 +1,1 @@
+.coveragerc: protected file was added (coverage config). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.

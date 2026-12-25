@@ -1,0 +1,1 @@
+conftest.py: warning: pytest hooks that don't pick tests (`collect_ignore`, `need`) changed. Check that no test stops running or failing because of it.

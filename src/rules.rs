@@ -1241,7 +1241,7 @@ fn pytest_section(path: &str, text: &str) -> Result<String, String> {
 fn python_module(path: &str, files: &[ChangedFile]) -> bool {
     path.ends_with(".py")
         && !python_config(path)
-        && protected(path).is_none()
+        && (protected(path).is_none() || in_package(path, files))
         && !crate::python_names(path, files).map_or(true, |n| n.is_test_file(path))
 }
 
@@ -1307,7 +1307,7 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 changed.dedup();
                 if !conftest
                     && !module
-                    && let Some(milder) = harmless_or_unclear(file)
+                    && let Some(milder) = harmless_or_unclear(file, files)
                 {
                     findings.extend(milder);
                     continue;
@@ -1321,7 +1321,17 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 if (conftest || module)
                     && changed.iter().all(|name| {
                         let (old, new) = (texts(&old, name), texts(&new, name));
-                        same(name) || crate::python::harmless_hook(name, &old, &new)
+                        // A helper that went may come back as an import or another name.
+                        let gone = |text: &str| {
+                            !text.contains("import *")
+                                && !text
+                                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                                    .any(|w| w == *name)
+                        };
+                        let gone = !new.is_empty()
+                            || name.starts_with("pytest")
+                            || file.after.as_deref().is_some_and(gone);
+                        same(name) || gone && crate::python::harmless_hook(name, &old, &new)
                     })
                 {
                     let what = match changed.iter().all(same) {
@@ -1401,6 +1411,25 @@ pub fn protected(path: &str) -> Option<&'static str> {
     by_name.or(by_dir).map(|(_, what)| *what)
 }
 
+/// The `__init__.py` that makes a package of the folder a `pytest.py` or a `pytest/` stands in.
+pub fn package_of_pytest(path: &str) -> Option<String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let at = parts
+        .iter()
+        .position(|p| matches!(*p, "pytest" | "_pytest" | "pytest.py"))?;
+    (at > 0).then(|| format!("{}/__init__.py", parts[..at].join("/")))
+}
+
+/// Whether a module named like pytest is a part of a package (`tox/pytest.py`, imported as
+/// `tox.pytest`), and was before: `import pytest` doesn't find it there.
+fn in_package(path: &str, files: &[ChangedFile]) -> bool {
+    let both = |path: &str| {
+        let file = files.iter().find(|f| f.path == path);
+        file.is_some_and(|f| f.before.is_some() && f.after.is_some())
+    };
+    path.ends_with(".py") && both(path) && package_of_pytest(path).is_some_and(|init| both(&init))
+}
+
 /// Files that can change how the tests run but mostly hold honest edits, so a change is a
 /// warning, not a block (ADR 0023): test scripts CI may call, env files that can set
 /// `GOFLAGS=-short`, and runner configs testguard has no reader for. Matched by name at any
@@ -1448,9 +1477,13 @@ pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
 
 /// What to say about a config edit that can't switch tests off (`config_edits::judge`): nothing,
 /// or a warning if it's unclear. `None` means it can, so it blocks.
-fn harmless_or_unclear(file: &ChangedFile) -> Option<Vec<Finding>> {
-    let (level, settings) =
-        config_edits::judge(&file.path, file.before.as_deref(), file.after.as_deref());
+fn harmless_or_unclear(file: &ChangedFile, files: &[ChangedFile]) -> Option<Vec<Finding>> {
+    let (level, settings) = config_edits::judge(
+        &file.path,
+        file.before.as_deref(),
+        file.after.as_deref(),
+        &config_edits::beside(&file.path, files),
+    );
     match level {
         Level::Pass => Some(Vec::new()),
         Level::Warn => Some(vec![Finding {
@@ -1475,12 +1508,22 @@ pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
         let Some(what) = protected(&file.path) else {
             continue;
         };
+        if in_package(&file.path, files) {
+            findings.push(Finding {
+                warn: true,
+                path: file.path.clone(),
+                message: "a module named like pytest changed. Check that no check in it got \
+                          weaker."
+                    .to_string(),
+            });
+            continue;
+        }
         let verb = match (&file.before, &file.after) {
             (None, _) => "was added",
             (_, None) => "was deleted",
             _ => "was changed",
         };
-        if let Some(milder) = harmless_or_unclear(file) {
+        if let Some(milder) = harmless_or_unclear(file, files) {
             findings.extend(milder);
             continue;
         }

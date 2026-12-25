@@ -1,0 +1,7 @@
+[project]
+name = "pay"
+
+[tool.pytest.ini_options]
+addopts = "-ra -v"
+testpaths = ["tests"]
+filterwarnings = ["error"]

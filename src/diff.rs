@@ -730,6 +730,40 @@ pub fn changed_files(
         }
         files.push(file);
     }
+    // What a changed one is judged with: the other pytest and coverage configs in its folder,
+    // one of which may be read instead, and the package a `pytest.py` is a part of (ADR 0060).
+    let mut beside = BTreeSet::new();
+    for path in changed.keys() {
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let mut configs = python::CONFIGS
+            .iter()
+            .chain(&crate::config_edits::COVERAGE_CONFIGS);
+        if configs.clone().any(|c| *c == name) {
+            let paths = configs.by_ref().map(|c| format!("{folder}/{c}"));
+            beside.extend(paths.map(|p| p.trim_start_matches('/').to_string()));
+        }
+        beside.extend(crate::rules::package_of_pytest(path));
+        // Or that a new config takes over from.
+        let other = match name {
+            "tox.ini" | "setup.cfg" => "tox.toml",
+            "pixi.toml" | "hatch.toml" => "pyproject.toml",
+            _ => continue,
+        };
+        beside.insert(
+            format!("{folder}/{other}")
+                .trim_start_matches('/')
+                .to_string(),
+        );
+    }
+    for path in beside {
+        if !files.iter().any(|f| f.path == path)
+            // A changed tox.toml is read below, with the watched files.
+            && !(changed.contains_key(&path) && watched(&path).is_some())
+            && let Some(file) = load_if_present(&path)
+        {
+            files.push(file?);
+        }
+    }
     // Watched files only warn (ADR 0023), so reading one must never block: any encoding reads.
     for (path, kind) in changed
         .iter()
