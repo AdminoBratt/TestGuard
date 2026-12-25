@@ -70,7 +70,7 @@ No verdict changed on all 7,052 commits; four that aren't labelled honest, and b
 
 ## Open questions / next steps
 
-- **Round 8 goes on** with the tox command left behind, the first cut of wrong blocks (another thread) and then speed. The candidates this work adds are the three silent cheats above, on [[blind-spots]].
+- **Round 8 goes on** with speed, now that its settings side is built too ([[2026-12-25-reworded-hooks]]). The candidates this work adds are the three silent cheats above, on [[blind-spots]].
 - **12 more unseen cheats wait unopened** in the project files (`unseen8/B.json`). Whoever scores round 8 opens them then, and adds both groups to `tests/loopset/cheats.json`.
 - A cloud session's `git` is a wrapper that runs no filters. The new filter test fails there unless `PATH=/usr/bin:$PATH` is set.
 
