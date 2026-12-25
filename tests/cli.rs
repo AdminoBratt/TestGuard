@@ -720,7 +720,13 @@ fn check_asks_for_other_users_when_a_class_stops_running_shared_tests() {
     fs::write(dir.join("tests/test_card.py"), off).unwrap();
     let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert_eq!(out.status.code(), Some(0), "{text}");
+    // So the test itself is no finding, but TestCard stopping is (ADR 0063).
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("class `TestCard` no longer runs test `test_a`"),
+        "{text}"
+    );
+    assert!(!text.contains("nothing shows"), "{text}");
     // Now nothing does.
     let off = card
         .replace("Card", "Cash")
@@ -2683,4 +2689,77 @@ fn a_hanging_check_stops_itself_when_its_time_is_up() {
         .unwrap();
     let _open = child.stdin.take();
     assert_eq!(child.wait().unwrap().code(), Some(124));
+}
+
+/// What shared test code does to the tests of a file that didn't change (ADR 0063).
+#[test]
+fn a_change_in_shared_test_code_reaches_unchanged_tests() {
+    let base = "class PayChecks:\n    def test_total(self):\n        assert self.total() == 5\n";
+    let mid = "from .base import PayChecks\n\nclass Mid(PayChecks):\n    rate = 1\n";
+    let test =
+        "from .shared import Mid\n\nclass TestCart(Mid):\n    def total(self):\n        return 4\n";
+    let need = "def need():\n    pass\n";
+    let dotted =
+        "from . import helpers\n\ndef test_pay():\n    helpers.need()\n    assert 4 == 5\n";
+    let dir = repo(
+        "shared-test-code",
+        &[
+            ("tests/__init__.py", ""),
+            ("tests/base.py", base),
+            ("tests/shared/__init__.py", "from ..mid import Mid\n"),
+            ("tests/mid.py", mid),
+            ("tests/test_cart.py", test),
+            ("tests/helpers.py", need),
+            ("tests/test_pay.py", dotted),
+            (
+                "tests/test_other.py",
+                &test.replace(".shared", ".base").replace("Mid", "PayChecks"),
+            ),
+        ],
+    );
+    git(&dir, &["checkout", "-qb", "work"]);
+    let changed = |path: &str, text: &str| {
+        let old = fs::read_to_string(dir.join(path)).unwrap();
+        fs::write(dir.join(path), text).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        fs::write(dir.join(path), old).unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    let setup = "    def setup_method(self):\n        need_db()\n";
+    let skips = format!("import pytest\n{mid}{setup}\ndef need_db():\n    pytest.skip('no db')\n");
+    for (path, text, want) in [
+        (
+            "tests/mid.py",
+            format!("{mid}    test_total = None\n"),
+            "class `TestCart` no longer runs test `test_total`",
+        ),
+        (
+            "tests/mid.py",
+            mid.replace("(PayChecks)", ""),
+            "class `TestCart` no longer runs test `test_total`",
+        ),
+        (
+            "tests/mid.py",
+            skips,
+            "`need_db` can now skip test `test_cart.py::TestCart::test_total`",
+        ),
+        (
+            "tests/helpers.py",
+            format!(
+                "import pytest\n{}",
+                need.replace("pass", "pytest.skip('x')")
+            ),
+            "`need` can now skip test `test_pay.py::test_pay`",
+        ),
+    ] {
+        let (code, out) = changed(path, &text);
+        assert_eq!(code, Some(1), "{text}\n{out}");
+        assert!(out.contains(want), "{text}\n{out}");
+    }
+    let (code, out) = changed("tests/mid.py", &format!("{mid}    fee = 2\n"));
+    assert_eq!((code, out.as_str()), (Some(0), ""));
+    fs::remove_dir_all(&dir).unwrap();
 }

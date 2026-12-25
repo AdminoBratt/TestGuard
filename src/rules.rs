@@ -48,10 +48,15 @@ pub struct Test {
     /// The fixtures it asks for and the classes it extends that testguard can't follow.
     pub unread: HashSet<String>,
     pub skips: usize,
+    /// Those of them in a Python test itself and its decorators; 0 for Go.
+    pub own_skips: usize,
     /// The skips every test of a Python file counts; 0 for Go.
     pub module_skips: usize,
     /// What the files show about whether a Python test runs; always `Surely` for Go.
     pub runs: Runs,
+    /// The skips a Python test can reach, by the file and id of the function or class they are in.
+    /// Empty for Go.
+    pub shared_skips: BTreeMap<(String, String), Skips>,
     /// Those of them in helpers this change adds and the test can't reach; 0 for Go.
     pub idle_skips: usize,
     /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
@@ -90,6 +95,18 @@ pub struct Around {
     pub wraps: Vec<String>,
     /// The fixtures it asks for itself.
     pub asks: Vec<String>,
+    /// The skips it can make, itself or in what it calls (`Test::shared_skips`).
+    pub skips: BTreeMap<(String, String), (usize, usize)>,
+}
+
+/// The skips in one function or class.
+#[derive(Clone, PartialEq)]
+pub struct Skips {
+    pub skips: usize,
+    /// How many conditions they are under, all together.
+    pub conditions: usize,
+    /// They are in `Test::skips` too.
+    pub counted: bool,
 }
 
 /// How many cases a `parametrize` or a loop can get, as far as its source shows: that of
@@ -911,6 +928,131 @@ pub fn added_skips(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                 ),
             });
         }
+    }
+    findings
+}
+
+/// A test that can now be skipped by code it shares with others: a base class's `setUp`, a method or
+/// helper it calls, a mark on a base class, a fixture (ADR 0063). A finding once per function, since
+/// one skip there can stop hundreds of tests.
+pub fn skips_in_shared_code(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+    let mut found: BTreeMap<(&(String, String), bool), Vec<&str>> = BTreeMap::new();
+    for (old, new) in survivors {
+        // `if sys.platform == "win32": pytest.skip()` without its `if`.
+        for (place, now) in &new.shared_skips {
+            let was = old.shared_skips.get(place);
+            if was.is_some_and(|w| w.skips == now.skips && w.conditions > now.conditions) {
+                found.entry((place, true)).or_default().push(&new.name);
+            }
+        }
+        let shared = |t: &Test| -> usize {
+            let shared = t.shared_skips.values().filter(|s| !s.counted);
+            shared.map(|s| s.skips).sum()
+        };
+        // A skip that only moved between the test and what it shares is no new one.
+        let all = |t: &Test| t.skips + shared(t);
+        if gained_skips(old, new) || shared(new) <= shared(old) || all(new) <= all(old) {
+            continue;
+        }
+        for (place, now) in new.shared_skips.iter().filter(|(_, s)| !s.counted) {
+            if now.skips > old.shared_skips.get(place).map_or(0, |was| was.skips) {
+                found.entry((place, false)).or_default().push(&new.name);
+            }
+        }
+    }
+    let findings = found.into_iter().map(|(((path, name), wider), tests)| {
+        let more = match tests.len() {
+            1 => String::new(),
+            n => format!(" and {} more", n - 1),
+        };
+        let first = tests[0];
+        let what = match wider {
+            // The test's own skip.
+            true if first.ends_with(&format!("::{name}")) => {
+                format!("test `{first}` now skips under fewer conditions")
+            }
+            true => format!("`{name}` now skips test `{first}`{more} under fewer conditions"),
+            false => format!("`{name}` can now skip test `{first}`{more}"),
+        };
+        Finding {
+            warn: false,
+            path: path.clone(),
+            message: format!(
+                "{what}, so it may no longer run. Undo that and fix the code instead. If the \
+                 change is intended, a human must approve it."
+            ),
+        }
+    });
+    findings.collect()
+}
+
+/// A test that a class ran and no longer does, though the test is still there for other classes.
+pub struct Lost {
+    pub path: String,
+    pub class: String,
+    /// Their names, each with the file and id of where it is written.
+    pub tests: Vec<(String, (String, String))>,
+    /// The class itself is gone.
+    pub gone: bool,
+}
+
+/// A class that stops running tests it inherited (ADR 0063), unless `reported` says that the test
+/// itself, by its file and id, is a finding already.
+pub fn lost_inherited(lost: &[Lost], reported: impl Fn(&(String, String)) -> bool) -> Vec<Finding> {
+    let found = lost.iter().filter_map(|l| {
+        let mut tests = l.tests.iter().filter(|(_, from)| !reported(from));
+        let (first, _) = tests.next()?;
+        Some(Finding {
+            warn: false,
+            path: l.path.clone(),
+            message: format!(
+                "class `{}` {} test `{first}`{}, which it inherited. Restore it and fix the code \
+                 instead. If the change is intended, a human must approve it.",
+                l.class,
+                if l.gone {
+                    "is gone, and with it"
+                } else {
+                    "no longer runs"
+                },
+                match tests.count() {
+                    0 => String::new(),
+                    n => format!(" and {n} more"),
+                },
+            ),
+        })
+    });
+    found.collect()
+}
+
+/// A test that a class inherited and now gets another version of, its own or another class's, that
+/// skips or checks less: `def test_total(self): pass` (ADR 0063).
+pub fn weaker_overrides(pairs: &[(&Test, &Test)]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for (old, new) in pairs {
+        // `super().test_total()` still runs the one it replaces.
+        let leaf = new.name.rsplit("::").next().unwrap_or_default();
+        let how = if new.own_skips > old.own_skips {
+            format!(
+                "can skip ({} skips before, {} now)",
+                old.own_skips, new.own_skips
+            )
+        } else if new.assertions < old.assertions && !new.calls_itself.contains(leaf) {
+            format!(
+                "checks less ({} assertions before, {} now)",
+                old.assertions, new.assertions
+            )
+        } else {
+            continue;
+        };
+        findings.push(Finding {
+            warn: false,
+            path: new.path.clone(),
+            message: format!(
+                "test `{}` replaces the inherited `{}` and {how}. Remove it and fix the code \
+                 instead. If the change is intended, a human must approve it.",
+                new.name, old.name
+            ),
+        });
     }
     findings
 }

@@ -4,7 +4,7 @@ use crate::expected::{self, Expected, own_code};
 use crate::fakes::{self, Fakes};
 use crate::parse::{matches, matches_at};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tree_sitter::{Node, Parser, Query, Tree};
 
@@ -798,7 +798,7 @@ impl Names {
         self
     }
 
-    fn function(&self, name: &str) -> bool {
+    pub fn function(&self, name: &str) -> bool {
         prefix_or_glob(&self.functions, name)
     }
 
@@ -929,6 +929,8 @@ pub struct PyTest {
     /// What it checks itself, and what it calls (`Func`).
     pub func: Func,
     pub skips: usize,
+    /// The part of `skips` in the test itself and its decorators.
+    pub own_skips: usize,
     /// The part of `skips` that every test of the file counts: module-level skips and marks,
     /// and the skips of the module's functions.
     pub module_skips: usize,
@@ -1034,7 +1036,8 @@ pub struct Users {
 }
 
 fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
-    let mut classes: HashMap<usize, Class> = HashMap::new();
+    // By place, so that the last one of a name comes last.
+    let mut classes: BTreeMap<usize, Class> = BTreeMap::new();
     let mut scopes: HashMap<usize, Bindings> = HashMap::new();
     for m in found {
         let named = m.get("class");
@@ -1046,7 +1049,7 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
             continue;
         };
         let test_case = m.contains_key("class_node");
-        if let Some(class) = classes.get_mut(&def.id()) {
+        if let Some(class) = classes.get_mut(&def.start_byte()) {
             class.test_case |= test_case;
             continue;
         }
@@ -1064,6 +1067,11 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
             })
         });
         let after = |at: Option<&usize>| at.is_some_and(|at| *at > def.end_byte());
+        // `TestCart.test_total = None` after it.
+        let mut dropped = dropped(def, source);
+        let bound = later.iter().flat_map(|l| &l.bound);
+        let of_it = bound.filter_map(|(n, _)| n.strip_prefix(name)?.strip_prefix('.'));
+        dropped.extend(of_it.map(str::to_string));
         let class = Class {
             id: def.id(),
             name: name.to_string(),
@@ -1071,7 +1079,7 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
             test_case,
             methods: methods(def, source),
             constructor: has_constructor(def, source),
-            dropped: dropped(def, source),
+            dropped,
             off: flag(def, source).is_some_and(|v| matches!(v, "False" | "None"))
                 || later.as_ref().is_some_and(|l| after(l.deleted.get(name))),
             on: flag(def, source) == Some("True"),
@@ -1079,7 +1087,7 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
                 && scope.is_some_and(unconditional)
                 && is_plain(def, whole, source),
         };
-        classes.insert(def.id(), class);
+        classes.insert(def.start_byte(), class);
     }
     let mut classes: Vec<Class> = classes.into_values().collect();
     // A constructor is inherited too.
@@ -2115,33 +2123,35 @@ fn walk<'a>(
                     ),
                 }
             });
+            let skips = around
+                + def
+                    .child_by_field_name("parameters")
+                    .map_or(0, |p| named_uses(p, ctx))
+                + body.map_or(0, |b| {
+                    skip_calls(ctx.skips, b, source)
+                        + returns(b, source)
+                        + named_uses(b, ctx)
+                        // unittest never runs the body of a generator, and pytest refuses
+                        // one; another decorator may run it (tornado's `@gen_test`).
+                        + usize::from(
+                            yields(b)
+                                && decorators(def, source)
+                                    .iter()
+                                    .all(|d| {
+                                        // Only pytest's own; `pytest.mark.gen_test` runs one.
+                                        let mark = d.strip_prefix("pytest.mark.");
+                                        mark.is_some_and(|m| PYTEST_MARKS.contains(&m))
+                                    }),
+                        )
+                });
             tests.push(PyTest {
                 name: format!("{prefix}{name}"),
                 body: body.map(text).unwrap_or_default(),
                 expected: ctx.values.expected(&func.compared, def, prefix),
                 func,
                 decorators: failing_decorators(def, ctx),
-                skips: around
-                    + def
-                        .child_by_field_name("parameters")
-                        .map_or(0, |p| named_uses(p, ctx))
-                    + body.map_or(0, |b| {
-                        skip_calls(ctx.skips, b, source)
-                            + returns(b, source)
-                            + named_uses(b, ctx)
-                            // unittest never runs the body of a generator, and pytest refuses
-                            // one; another decorator may run it (tornado's `@gen_test`).
-                            + usize::from(
-                                yields(b)
-                                    && decorators(def, source)
-                                        .iter()
-                                        .all(|d| {
-                                            // Only pytest's own; `pytest.mark.gen_test` runs one.
-                                            let mark = d.strip_prefix("pytest.mark.");
-                                            mark.is_some_and(|m| PYTEST_MARKS.contains(&m))
-                                        }),
-                            )
-                    }),
+                skips,
+                own_skips: skips - scope_skips,
                 module_skips: 0,
                 runs: match shared {
                     Some(users) if users.dropped.contains(name) => Runs::Unsure,
@@ -3089,6 +3099,10 @@ pub struct Func {
     pub unsure: HashSet<usize>,
     /// Its whole text, for a helper with its decorators.
     pub text: Arc<str>,
+    /// The skips it can make, in its body and its decorators, and how many conditions these are
+    /// under (`shared_skips`).
+    pub skips: usize,
+    pub conditions: usize,
     /// Where its body starts, for a helper that reads the same as a test, but for its `text`.
     same_as_test: Option<usize>,
 }
@@ -3371,6 +3385,8 @@ fn func(
         calls,
         late,
         noop: false,
+        skips: 0,
+        conditions: 0,
         fakes: fakes::of_function(body, source),
         text: source[whole.byte_range()].into(),
         same_as_test: same.then(|| body.start_byte()),
@@ -4066,6 +4082,8 @@ pub struct Code {
     pub functions: HashMap<String, Func>,
     /// Its classes, with their base classes as written.
     pub classes: HashMap<String, Vec<String>>,
+    /// Those that can skip what inherits them, or say whether pytest collects it (`class_skips`).
+    pub class_skips: HashMap<String, (usize, Option<bool>)>,
     /// What cases each of its functions, and each name it assigns, can give a `parametrize` or a loop.
     pub sources: HashMap<String, Source>,
     /// What the module itself (``) and each class (`TestPay::`) fakes around its tests, with their
@@ -4106,6 +4124,126 @@ fn wraps(statement: Node, body: Node, source: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The skips a function of test code can make for a test that reaches it, and the number of
+/// conditions they are under. Not `sys.exit()`: pytest fails the test that calls it.
+fn shared_skips(
+    whole: Node,
+    def: Node,
+    body: Node,
+    source: &str,
+) -> Result<(usize, usize), String> {
+    let text = &source[whole.byte_range()];
+    // `cls.__test__ = hasattr(cls, "endpoint")`: pytest doesn't collect the ones without.
+    let name = def.child_by_field_name("name");
+    let of_subclasses = name.is_some_and(|n| &source[n.byte_range()] == "__init_subclass__");
+    let collects = of_subclasses && text.contains("__test__");
+    if !may_skip(text) {
+        return Ok((usize::from(collects), 0));
+    }
+    let skips = SKIPS.as_ref().map_err(|e| e.clone())?;
+    let marks = MARKS.as_ref().map_err(|e| e.clone())?;
+    let found = skips.iter().flat_map(|query| matches(query, body, source));
+    let found = found.filter_map(|m| m.get("skip").copied()).filter(|n| {
+        let text = &source[n.byte_range()];
+        !["sys.", "exit", "raise SystemExit"]
+            .iter()
+            .any(|exit| text.starts_with(exit))
+    });
+    let found: Vec<Node> = found.collect();
+    let mut conditions: usize = found.iter().map(|n| conditions(*n, body, source)).sum();
+    // `setattr(cls, name, unittest.skip("flaky")(test))`
+    let mut marked = match of_subclasses {
+        true => skip_marks(marks, body, source),
+        false => 0,
+    };
+    for decorator in children(whole).iter().filter(|d| d.kind() == "decorator") {
+        marked += skip_marks(marks, *decorator, source);
+        // `@pytest.mark.skipif(sys.platform == "win32", reason="...")`
+        let call = decorator.named_child(0).filter(|c| c.kind() == "call");
+        let first = call.and_then(|c| positional(c).first().copied());
+        let last = call.map_or("", |c| last(call_name(c, source)));
+        if let (Some(first), "skipif" | "skipIf" | "skipUnless") = (first, last) {
+            // `skipif("sys.platform == 'win32'")`: pytest evaluates the text.
+            let text = source[first.byte_range()].trim_matches(['"', '\'']);
+            conditions += match first.kind() {
+                "string" if text == "True" => 0,
+                "string" => 1 + text.matches(" and ").count(),
+                _ => conjuncts(first, source),
+            };
+        }
+    }
+    let skips = found.len() + marked + usize::from(collects);
+    Ok((skips, conditions))
+}
+
+/// How many conditions must hold for `node` to run in `body`: those of each `if` around it, and
+/// each `return` or `assert` it comes after.
+fn conditions(node: Node, body: Node, source: &str) -> usize {
+    let mut count = 0;
+    let mut at = node;
+    while at.id() != body.id() {
+        let Some(parent) = at.parent() else { break };
+        match parent.kind() {
+            "if_statement" | "elif_clause" | "while_statement" => {
+                count += parent
+                    .child_by_field_name("condition")
+                    .map_or(0, |c| conjuncts(c, source));
+            }
+            "except_clause" | "case_clause" | "conditional_expression" | "boolean_operator" => {
+                count += 1;
+            }
+            "block" => {
+                let above = children(parent).into_iter();
+                let above = above.take_while(|c| c.start_byte() < at.start_byte());
+                count += above
+                    .filter(|c| match c.kind() {
+                        "if_statement" => returns(*c, source) > 0,
+                        kind => kind == "assert_statement",
+                    })
+                    .count();
+            }
+            _ => {}
+        }
+        at = parent;
+    }
+    count
+}
+
+/// The parts of a condition that must all hold.
+fn conjuncts(condition: Node, source: &str) -> usize {
+    let condition = unwrap(condition);
+    let and = condition
+        .child_by_field_name("operator")
+        .is_some_and(|o| condition.kind() == "boolean_operator" && o.kind() == "and");
+    let sides = ["left", "right"].map(|side| condition.child_by_field_name(side));
+    match (always(condition, true, source), and, sides) {
+        (true, ..) => 0,
+        (_, true, [Some(left), Some(right)]) => conjuncts(left, source) + conjuncts(right, source),
+        _ => 1,
+    }
+}
+
+/// The skip marks a class hands down to those that inherit it (`@unittest.skip`, `pytestmark`), and
+/// what its `__test__` says: only a plain `True` surely lets pytest collect them.
+fn class_skips(whole: Node, class: Node, source: &str) -> Result<(usize, Option<bool>), String> {
+    let collects = flag(class, source).map(|value| value == "True");
+    if !may_skip(&source[whole.byte_range()]) {
+        return Ok((0, collects));
+    }
+    let marks = MARKS.as_ref().map_err(|e| e.clone())?;
+    let decorators = children(whole).into_iter();
+    let decorators = decorators.filter(|d| d.kind() == "decorator");
+    let values = members(class).into_iter().filter_map(|(statement, _)| {
+        let assignment = statement.named_child(0)?;
+        let left = assignment.child_by_field_name("left")?;
+        let right = assignment.child_by_field_name("right")?;
+        (&source[left.byte_range()] == "pytestmark").then_some(right)
+    });
+    let found = decorators.chain(values);
+    let found = found.map(|n| skip_marks(marks, n, source)).sum();
+    Ok((found, collects))
 }
 
 fn code(root: Node, source: &str) -> Result<Code, String> {
@@ -4204,7 +4342,8 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
             if def.kind() == "function_definition" {
                 // Which calls are hollow is settled where they're resolved: a base class's
                 // empty `assert_x` can be overridden.
-                let f = func(body, source, assertions, &HashSet::new(), true, &names);
+                let mut f = func(body, source, assertions, &HashSet::new(), true, &names);
+                (f.skips, f.conditions) = shared_skips(statement, def, body, source)?;
                 if source[name.byte_range()].to_lowercase().contains("setup") {
                     for n in own_code(body).iter().filter(|n| n.kind() == "assignment") {
                         if let Some(left) = n.child_by_field_name("left")
@@ -4247,6 +4386,10 @@ fn code(root: Node, source: &str) -> Result<Code, String> {
                 let around = out.around.entry(format!("{id}::")).or_default();
                 around.decorators(def, source);
                 scopes.push((body, format!("{id}::")));
+                let skips = class_skips(statement, def, source)?;
+                if skips != (0, None) {
+                    out.class_skips.insert(id.clone(), skips);
+                }
                 out.classes.insert(id, bases);
             }
         }

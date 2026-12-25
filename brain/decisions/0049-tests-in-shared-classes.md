@@ -4,14 +4,15 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [shared test classes, mixins, inherited tests]
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-25
 source: "[[2026-12-22-shared-test-classes]]"
 status: seed
 ---
 
 # ADR 0049: a shared class's tests count once, where they are written
 
-Status: accepted (Python).
+Status: accepted (Python). Since [[0063-skips-and-lost-tests-in-shared-code]] a class that stops running an inherited test blocks,
+even while another class still runs it.
 
 ## Context
 
