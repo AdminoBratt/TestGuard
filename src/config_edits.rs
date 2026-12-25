@@ -79,13 +79,13 @@ pub fn judge(
         .any(|(dir, what)| *what == "CI config" && format!("/{path}").contains(&format!("/{dir}")));
     let by_name = PROTECTED_NAMES.iter().any(|(n, _)| *n == name);
     let config = [".yml", ".yaml", ".json"].iter().any(|e| name.ends_with(e));
+    // Buildkite runs a hook in place of a step's own command, and CI may call the script that
+    // runs the tests.
+    let runs_tests = path.contains("/hooks/") || before.is_some_and(tests);
     let edits = match (name, before, after) {
         _ if workflow => workflow_edits(before, after),
         // CI reads only the YAML in there; a script warns as it does anywhere else.
-        // But for a hook, which Buildkite runs in place of a step's own command.
-        _ if in_ci && !by_name && !config && !path.contains("/hooks/") => {
-            Ok(vec![(Warn, name.to_string())])
-        }
+        _ if in_ci && !by_name && !config && !runs_tests => Ok(vec![(Warn, name.to_string())]),
         // A new action takes nothing away: the step that calls it is judged where it stands.
         ("action.yml" | "action.yaml", None, Some(_)) if in_ci => {
             Ok(vec![(Warn, name.to_string())])
@@ -3151,6 +3151,16 @@ commands = pytest
         );
         // CI reads only the YAML there, but Buildkite runs a hook instead of the step.
         assert_eq!(judge(".buildkite/hooks/command", None, Some("b")).0, Block);
+        let run = "sys.exit(run(['pytest']).returncode)";
+        assert_eq!(
+            judge(
+                ".github/actions/run/run.py",
+                Some(run),
+                Some("run(['pytest'])")
+            )
+            .0,
+            Block
+        );
         let judged = |path: &str| judge(path, Some("a"), Some("b")).0;
         assert_eq!(judged(".github/workflows/report.py"), Warn);
         assert_eq!(judged(".github/actions/run/main.js"), Warn);
