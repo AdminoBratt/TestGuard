@@ -87,6 +87,9 @@ A second look by the same reviewer found two more things, both fixed:
 - **A base class named through its module** (`class TestPay(base.Base)`) wasn't followed to its methods, so emptying `Base.verify` passed, on `main` too.
   It blocks now, and so does a mixin named that way or under another name (`import Extra as E`).
 
+A third look found one more: an override in a class in between that already called `super().verify(x)` could change it to `super().verify(3)`, and the tests
+under it weren't read, because the name of the call stayed the same. Its values are compared too now.
+
 Run again on everything: no verdict changed on the 7,052 honest commits (two that block anyway have one more true warning), nor on the 445 cheats and the
 17 patches. The ordinary list has a median of 87 ms (86 on `ffa20ca`). The slow list takes 2% longer in total, but one of its five commits,
 `e08d1a800`, takes 10 to 14% longer: to know whether a class with a new method is used as a mixin, all test files are searched once more. That is

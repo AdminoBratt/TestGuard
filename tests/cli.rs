@@ -1435,6 +1435,15 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
         ("tests/a/h.py", check),
         ("tests/a/test_a.py", by_name),
     ];
+    let passing = mid.replace(
+        "pass\n",
+        "def verify(self, x):\n        super().verify(x)\n",
+    );
+    let over = [
+        ("tests/base.py", base),
+        ("tests/mid.py", &passing),
+        ("tests/test_a.py", sub),
+    ];
     let near = [("tests/a/h.py", check), ("tests/a/test_a.py", by_name)];
     let extra = "class Extra:\n    def load(self):\n        pass\n";
     let first = "from tests.base import Base\nfrom tests.extra import Extra\n\n\nclass TestPay(Extra, Base):\n    def test_a(self):\n        self.verify(total())\n";
@@ -1602,6 +1611,30 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
             vec![(
                 "tests/extra.py",
                 format!("{extra}\n    def save(self):\n        pass\n"),
+            )],
+            false,
+        ),
+        // An override that was there already hands on another value, or the same ones.
+        (
+            &over,
+            vec![("tests/mid.py", passing.replace("verify(x)", "verify(3)"))],
+            true,
+        ),
+        (
+            &over,
+            vec![(
+                "tests/mid.py",
+                passing
+                    .replace("self, x)", "self, x, y=None)")
+                    .replace("verify(x)", "verify(3)"),
+            )],
+            true,
+        ),
+        (
+            &over,
+            vec![(
+                "tests/mid.py",
+                passing.replace("        super", "        print(x)\n        super"),
             )],
             false,
         ),

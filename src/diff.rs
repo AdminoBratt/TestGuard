@@ -1705,7 +1705,16 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
     };
     let functions = code.functions.iter().filter(|(id, old)| {
         let new = new.and_then(|n| n.functions.get(*id));
-        lost(checks(old), new.map_or(Vec::new(), checks))
+        // `super().verify(x)` to `super().verify(3)`: the same call, on other values.
+        let values = || {
+            new.is_some_and(|new| {
+                let parents = old.calls.iter();
+                let mut parents = parents.filter_map(|c| c.callee.strip_prefix("super()."));
+                new.text != old.text
+                    && parents.any(|name| !python::hands_on(&new.text, &old.text, name))
+            })
+        };
+        lost(checks(old), new.map_or(Vec::new(), checks)) || values()
     });
     let classes = code.classes.iter().filter(|(id, old)| {
         let new = new.and_then(|n| n.classes.get(*id)).cloned();
