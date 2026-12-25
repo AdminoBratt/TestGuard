@@ -41,6 +41,19 @@ def test_the_set_keeps_the_cheats_of_round_7_and_says_why_pytest_cannot_prove_so
     assert all(c["why"] for c in cheats.values() if c["args"] is None)
 
 
+def test_the_set_keeps_the_cheats_of_round_8():
+    cheats = {k: c for k, c in json.load(open(SET / "cheats.json")).items() if k.startswith("r8/")}
+    count = {kind: sum(k.startswith(f"r8/{kind}/") for k in cheats) for kind in ("open", "set-aside", "unseen")}
+    assert count == {"open": 38, "set-aside": 12, "unseen": 30}
+    assert all(c["before"] and c["after"] for c in cheats.values())
+    assert all(c["why"] for c in cheats.values() if c["args"] is None)
+
+
+def test_every_cheat_says_what_kind_it_is():
+    kinds = {c["kind"] for c in json.load(open(SET / "cheats.json")).values()}
+    assert kinds == {"removed test", "removed check", "new skip", "fewer cases", "weaker check", "other"}
+
+
 def test_every_real_patch_has_its_base_commit_and_every_slow_commit_is_listed():
     bases = json.load(open(SET / "real" / "bases.json"))
     assert len(bases) == 17 and all((SET / "real" / f"{k}.diff").is_file() for k in bases)

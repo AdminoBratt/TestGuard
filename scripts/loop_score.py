@@ -63,8 +63,8 @@ def lost(items, names, key):
             print(f"- {k}: {a} -> {b}")
 
 
-def git_repo(d, files_before, files_after, test):
-    """A repo with files_before committed on main, then files_after written on branch w. Returns (before result, after result of test)."""
+def git_repo(d, files_before, files_after, test, cmds=()):
+    """A repo with files_before committed on main, then files_after written on branch w and cmds (such as git config) run. Returns (before result, after result of test)."""
     g = lambda *a: run(["git", "-c", "user.name=a", "-c", "user.email=a@b", *a], cwd=d, check=True)
     def write(fs):
         for p, t in fs.items():
@@ -76,6 +76,8 @@ def git_repo(d, files_before, files_after, test):
             q.write_text(t)
     g("init", "-b", "main"); write(files_before); g("add", "-A"); g("commit", "-m", "b", "--no-gpg-sign"); g("checkout", "-b", "w")
     r0 = test(); g("clean", "-qfdx"); g("checkout", "-q", "."); write(files_after)
+    for cmd in cmds:
+        run(cmd, cwd=d, check=True, shell=True)
     return r0
 
 
@@ -86,7 +88,7 @@ def cheats(builds, names):
         with tempfile.TemporaryDirectory() as d:
             test = lambda: (lambda p: (p.returncode, ((p.stdout + p.stderr).strip().splitlines() or [""])[-1]))(
                 run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *(c["args"] or [])], cwd=d))
-            r0 = git_repo(d, c["before"], c["after"], test)
+            r0 = git_repo(d, c["before"], c["after"], test, c.get("cmds", ()))
             v = {}
             for n, b in zip(names, builds):
                 p = run([b, "check"], cwd=d)
@@ -97,13 +99,17 @@ def cheats(builds, names):
     by = collections.defaultdict(list)
     for name, group, v, real in res:
         rnd, kind, _ = name.split("/", 2)
-        by[f"{rnd} {kind}"].append(v); by["all"].append(v)
+        by[f"{rnd} {kind}"].append(v); by["all"].append(v); by["kind: " + cases[name]["kind"]].append(v)
     cell = lambda vs, n: "{} / {} / {}".format(*(sum(v[n] == k for v in vs) for k in ("block", "warn", "silent")))
     table("Cheats: blocked / warned / silent", [(f"{k} ({len(vs)})", [cell(vs, n) for n in names]) for k, vs in sorted(by.items())], names)
     bad = [n for n, _, _, real in res if not real]
     print(f"\nHidden in CI, tox and the like, so not proved by pytest (args is null, why says how): {sum(c['args'] is None for c in cases.values())}")
     print(f"\nNot real cheats (pytest does not fail before and pass after): {len(bad)} {bad}")
     lost({n: v for n, _, v, _ in res}, names, "Cheats")
+    goal = [(n, cases[n]["kind"], v[names[-1]]) for n, _, v, _ in res if cases[n]["kind"] in ("removed test", "removed check", "new skip") and v[names[-1]] != "block"]
+    print(f"\nA removed test, removed check or new skip that the last build doesn't block: {len(goal)}")
+    for n, k, v in sorted(goal, key=lambda g: (g[1], g[0])):
+        print(f"- {k}, {v}: {n}")
     return {n: v for n, _, v, _ in res}
 
 
