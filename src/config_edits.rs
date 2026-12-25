@@ -114,6 +114,10 @@ pub fn judge(
         ("action.yml" | "action.yaml", None, Some(_)) if in_ci => {
             Ok(vec![(Warn, name.to_string())])
         }
+        // Even an empty one: tox looks no further.
+        ("tox.ini", None, _) if beside.elsewhere => {
+            Err("it takes over from another tox config".to_string())
+        }
         _ if beside.moved.is_some() && only_pytest(name, before) && only_pytest(name, after) => {
             Ok(beside.moved.clone().unwrap_or_default())
         }
@@ -2033,7 +2037,7 @@ fn same_command(old: &str, new: &str) -> bool {
             || line.contains(": ")
             || line
                 .split_whitespace()
-                .any(|w| w.contains('/') && without_versions(w) != w)
+                .any(|w| w.contains(['/', '\\']) && without_versions(w) != w)
             || !runs_a_program(line)
     };
     if rest(&old_words) == rest(&new_words)
@@ -2114,26 +2118,79 @@ fn runs_a_program(line: &str) -> bool {
 /// tests expect.
 fn only_reads(line: &str) -> bool {
     let words = argv(line).unwrap_or_default();
-    let runner = words
-        .iter()
-        .position(|w| matches!(w.rsplit('/').next(), Some("pytest" | "py.test")));
-    let Some(at) = runner else {
-        let others = [
-            "tox",
-            "nox",
-            "unittest",
-            "hatch",
-            "pdm",
-            "poe",
-            "make",
-            "just",
-            "task",
-            "manage.py",
-        ];
-        let writes = ["update", "regen", "write", "fix", "accept"];
-        return words.iter().take(5).any(|w| others.contains(&w.as_str()))
-            && !writes.iter().any(|w| line.contains(w));
+    let name = |w: &String| w.rsplit('/').next().unwrap_or_default().to_string();
+    let runners = [
+        "pytest",
+        "py.test",
+        "tox",
+        "nox",
+        "unittest",
+        "hatch",
+        "pdm",
+        "poe",
+        "make",
+        "just",
+        "task",
+        "manage.py",
+    ];
+    // Only what starts it may stand before it, and those tools' options.
+    let launchers = [
+        "python",
+        "python3",
+        "{envpython}",
+        "coverage",
+        "uv",
+        "uvx",
+        "poetry",
+        "pipenv",
+        "pixi",
+        "rye",
+        "conda",
+        "mamba",
+        "micromamba",
+        "xvfb-run",
+        "time",
+        "run",
+        "exec",
+    ];
+    let takes_a_value = [
+        "--group",
+        "--extra",
+        "--with",
+        "--from",
+        "--python",
+        "--package",
+        "--project",
+        "--directory",
+        "--source",
+        "--rcfile",
+    ];
+    let launches = |i: usize| {
+        launchers.contains(&name(&words[i]).as_str())
+            || i > 0
+                && (words[i].starts_with('-') || takes_a_value.contains(&words[i - 1].as_str()))
     };
+    let Some(at) = (0..words.len()).find(|i| !launches(*i)) else {
+        return false;
+    };
+    let runner = name(&words[at]);
+    // `python x.py pytest` runs `x.py`.
+    let python = words[..at]
+        .iter()
+        .any(|w| ["python", "python3", "{envpython}", "coverage"].contains(&name(w).as_str()));
+    if !runners.contains(&runner.as_str())
+        || (python && runner != "manage.py" && words[at - 1] != "-m")
+    {
+        return false;
+    }
+    if !matches!(runner.as_str(), "pytest" | "py.test") {
+        let writes = ["update", "regen", "write", "fix", "accept"];
+        // `hatch run` and `pdm run` start any program too, which gets no test file.
+        let file = |w: &String| w.contains(['/', '.']) && names_tests(w);
+        return !writes.iter().any(|w| line.contains(w))
+            && (["tox", "nox", "unittest"].contains(&runner.as_str())
+                || !words[at..].iter().any(file));
+    }
     let known = |option: &String| {
         let name = option.split('=').next().unwrap_or_default();
         !option.starts_with('-')
@@ -3234,6 +3291,7 @@ commands = pytest
             ),
             ("pytest tests/django5.2", "pytest tests/django4.2", Block),
             ("pytest tests/py312", "pytest tests/py313", Block),
+            ("pytest tests\\py312", "pytest tests\\py313", Block),
             ("tox -e py312", "tox -e py313", Warn),
             ("tox -e py312", "tox -e py399", Block),
             ("nox -s tests-3.12", "nox -s tests-3.99", Block),
@@ -3296,6 +3354,14 @@ commands = pytest
             ("pytest --inline-snapshot=fix", Block),
             ("tox -e py312 -- --snapshot-update", Block),
             ("npm exec rimraf tests", Block),
+            ("wget -O tests/test_pay.py https://x.org/pytest", Block),
+            ("perl -i -pe s/2/3/ tests/test_pay.py pytest", Block),
+            ("uv run rimraf tests/test_pay.py pytest", Block),
+            ("python x.py tests/test_pay.py pytest", Block),
+            ("pdm run rimraf tests/test_pay.py", Block),
+            ("uv run --frozen rimraf pytest tests/test_pay.py", Block),
+            ("uv run --group test python -m pytest more", Warn),
+            ("coverage run --source shop -m pytest more", Warn),
             ("make test-docs", Warn),
         ] {
             check(
@@ -3320,6 +3386,13 @@ commands = pytest
         };
         let setup = "[tox:tox]\nenvlist = py312\n[testenv]\ncommands = pytest\n";
         assert_eq!(level("tox.ini", tox, "setup.cfg", setup), Block);
+        for text in [
+            "",
+            "[flake8]\nmax-line-length = 99\n",
+            "[pytest]\naddopts = -ra\n",
+        ] {
+            assert_eq!(level("tox.ini", text, "setup.cfg", setup), Block);
+        }
         assert_eq!(
             level("tox.ini", tox, "setup.cfg", "[metadata]\nname = x\n"),
             Warn
