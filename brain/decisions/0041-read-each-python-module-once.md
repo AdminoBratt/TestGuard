@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [parse cache, Python speed, module memo]
 created: 2026-12-22
-updated: 2026-12-23
+updated: 2026-12-25
 source: "[[2026-12-22-python-parse-cache]]"
 status: seed
 ---
@@ -80,6 +80,14 @@ Extended on 2026-12-23, for `conftest.py` edits ([[2026-12-23-fast-conftest-edit
 - **A test file is parsed once for its tests and its functions**, not twice, and a guessed module path with no
   file is looked for once per run.
 
+Extended on 2026-12-25 ([[2026-12-25-names-by-reach]]):
+
+- **A changed name counts only for the test files that can reach the file it changed in.** Before, one list of
+  names held for the whole project, so an edited `__init__` in one helper brought in every test file
+  that leads to *any* changed file and says `__init__`. Now the test files are grouped by the changed files they
+  lead to, and each group gets its own list, made from every file that group can reach. That still holds the two
+  cases that the review of PR 129 found: the test reaches both the base class and the subclass, and both conftest.py files.
+
 Rust choices:
 
 - **`static LazyLock<Mutex<HashMap<..>>>`** for the two memos: one shared table, made on first
@@ -122,6 +130,8 @@ Rust choices:
 - After the 2026-12-23 extension an unused fixture added to pydantic-ai's `conftest.py` takes 1.6 s
   instead of 20 s, the same as any other edit there. Changing a helper that most of its tests
   use still takes about 15 s: those tests do have to be compared.
+- After the 2026-12-25 extension music-assistant `90e315582` compares 31 test files instead of 1,014
+  and takes 5.0 s instead of 11.9 s ([[2026-12-25-names-by-reach]]).
 
 ## In short
 
