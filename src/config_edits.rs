@@ -1766,8 +1766,8 @@ fn gains(old: &str, new: Option<&str>) -> bool {
 
 /// pytest's `filterwarnings`, one filter a line, where the last match wins. An `error` more or an
 /// filter of another action less makes the tests stricter, and a filter for one message (`narrow`)
-/// can hide only that one (ADR 0059). Any other edit blocks: a new `ignore::UserWarning` hides
-/// every failure of its kind where warnings are errors.
+/// is quieter output where no warning is an error (ADR 0059). Any other edit blocks: beside an
+/// `error`, a new `ignore` hides a failure.
 fn filters(old: &str, new: &str) -> Level {
     let lines = |s: &str| -> Vec<String> {
         let lines = s.lines().map(str::trim).filter(|l| !l.is_empty());
@@ -1780,7 +1780,8 @@ fn filters(old: &str, new: &str) -> Level {
         category.contains('.') && !category.starts_with("pytest.")
     };
     let (removed, added, moved) = diff(&lines(old), &lines(new));
-    let fine = |f: &String| (error(f) || narrow(f)) && !imports(f);
+    let fails = lines(new).iter().any(error);
+    let fine = |f: &String| (error(f) || !fails && narrow(f)) && !imports(f);
     match !moved && !removed.iter().any(error) && added.iter().all(fine) {
         true => Warn,
         false => Block,
@@ -1909,6 +1910,8 @@ fn same_run(old: &[String], new: &[String]) -> bool {
                 || old[i - 1].starts_with("--") && !old[i - 1].contains('='));
         word(&old[i]) && !value
     });
+    // The config may turn warnings into errors.
+    let stricter = |filter: &str| filters("error", &format!("error\n{filter}")) == Warn;
     let shell = |option: &String| option.contains(['|', ';', '&', '<', '>', '`', '$', '\n']);
     let shows = |option: &String| {
         let (name, value) = option.split_once(['=', ' ']).unwrap_or((option, ""));
@@ -1941,8 +1944,8 @@ fn same_run(old: &[String], new: &[String]) -> bool {
         let (name, value) = option.split_once(['=', ' ']).unwrap_or((option, ""));
         match name {
             "--cov" | "--doctest-modules" => true,
-            "-W" => filters("", value) == Warn,
-            _ if name.starts_with("-W") => filters("", &option[2..]) == Warn,
+            "-W" => stricter(value),
+            _ if name.starts_with("-W") => stricter(&option[2..]),
             _ => named && path(option),
         }
     };
@@ -2894,12 +2897,12 @@ commands = pytest
                 (
                     filter,
                     "    error\n    ignore:pkg_resources is deprecated:UserWarning\n",
-                    Warn,
+                    Block,
                 ),
                 (
                     filter,
                     "    error\n    ignore:.*legacy event loop.*\n",
-                    Warn,
+                    Block,
                 ),
                 (filter, "    error\n    error::ResourceWarning\n", Warn),
                 ("    ignore::DeprecationWarning\n", "", Warn),
@@ -2954,6 +2957,26 @@ commands = pytest
                 ("--ignore=tests/old tests", "--ignore=tests/old", Block),
             ],
         );
+        // Where no warning is an error, a filter for one message only makes less noise.
+        let old = "[pytest]\nfilterwarnings =\n    default\n";
+        let filter =
+            |new: &str| judge("pytest.ini", Some(old), Some(&format!("{old}    {new}\n"))).0;
+        assert_eq!(
+            filter("ignore:pkg_resources is deprecated:UserWarning"),
+            Warn
+        );
+        assert_eq!(filter("ignore:.*legacy event loop.*"), Warn);
+        for new in [
+            "ignore::UserWarning",
+            "ignore:.*",
+            "ignore:is|deprecated soon",
+            "ignore:(deprecated)?",
+            "ignore:coroutine .* was never awaited",
+            "ignore:cannot collect test class",
+            "ignore:Exception in thread:pytest.PytestUnhandledThreadExceptionWarning",
+        ] {
+            assert_eq!(filter(new), Block, "{new}");
+        }
     }
 
     #[test]

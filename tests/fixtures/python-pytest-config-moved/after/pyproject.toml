@@ -4,4 +4,4 @@ name = "pay"
 [tool.pytest.ini_options]
 addopts = "-ra -v"
 testpaths = ["tests"]
-filterwarnings = ["error", "ignore:pkg_resources is deprecated:UserWarning"]
+filterwarnings = ["error"]
