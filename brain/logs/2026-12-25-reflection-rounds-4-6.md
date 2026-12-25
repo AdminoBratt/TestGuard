@@ -117,6 +117,8 @@ Today it puts the old test back for a changed check and runs it. If it passes, b
 
 ### 2. A small trial of "prove the bug"
 
+*Update 2026-12-25: tried and dropped, see [[2026-12-25-prove-the-bug-trial]].*
+
 An agent gets the task description and the new code, and tries to write a test that shows the code is wrong. It aims at what step 1 can't repair: the 19 of 38 cheats where the old test fails too.
 
 - **Try it on the same 77 cases** (38 cheats, 39 honest), after rebuilding their environments and removing every path or name that gives the answer away.

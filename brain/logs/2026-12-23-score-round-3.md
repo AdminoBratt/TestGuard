@@ -159,7 +159,7 @@ only when Admino says go; they are not built during the rounds. **The reflection
 1. **Repair instead of judging.** The fixer puts the old check back and runs it; if it passes, the old check stays and the warning is gone.
    It does this for changed checks today, and could for shorter loops and lost setup checks. If the old check fails it only leaves a note,
    since undoing those reverted about 1 in 5 honest changes in [[2026-12-22-fixer-trial]].
-2. **Prove the bug.** An agent gets the task description and tries to write a test that shows the new code is wrong. A failing test can be run;
+2. **Prove the bug** (tried 2026-12-25 and dropped: [[2026-12-25-prove-the-bug-trial]]). An agent gets the task description and tries to write a test that shows the new code is wrong. A failing test can be run;
    if none is found, the warning stays. A small trial first; the risk is a misread task and a wrong test.
 
 ### Can the fixer handle warnings and judge them?

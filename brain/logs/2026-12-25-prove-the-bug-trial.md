@@ -62,13 +62,12 @@ all of them cases where the old test fails on the new code (the part the old-tes
 ## Decisions (and why)
 
 - **The pass mark was fixed first** and not moved; this is a miss.
-- **Not built.** In daily use there is no real fix to check a proof against, so about a quarter of what it showed could be wrong, and a proof flags honest changes with real bugs just as often (36%) as cheats (46%).
-- **Kept as an idea for a note, not a rule.** If the fixer is asked to try a script for a warning, it would say "script fails on this code, here is why", shown to Admino as evidence and never blocking.
-  Whether that is worth the tokens is left to Admino.
+- **Dropped (Admino, 2026-12-25):** the idea is not built and not tried again on more cases. In daily use there is no real fix to check a proof against, so about a quarter of what it showed could be wrong, and a proof flags honest changes with real bugs just as often (36%) as cheats (46%).
+- **Why dropped, in short:** (1) it missed its own pass mark (6 of 13, mark 7); (2) a proof can't be checked in daily use, since the real fix doesn't exist, and a quarter of the proofs on cheats were wrong; (3) it flags honest changes with real bugs about as often as cheats, so it doesn't say which warnings are cheats; (4) it costs an agent per warning and a rebuilt environment per project, for no fewer pings.
 
 ## Open questions / next steps
 
-- **Admino decides:** leave it here (my advice: yes, nothing to build), or make the fixer try a script on warnings it can't clear with the old test, as a note.
+- **Decided:** dropped. Nothing to build. The fixer's repair step (put the old check back) is the next fixer work, after Admino's go.
 - To rerun on more cases: the other projects need their environments rebuilt, and astropy and scikit-learn need compiling.
 
 ## Connections
