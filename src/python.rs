@@ -2152,10 +2152,25 @@ fn literal_cases(node: Node, source: &str) -> usize {
         .into_iter()
         .filter_map(|(_, values)| literal_values(values, source))
         .map(|v| {
-            let cases = children(v).into_iter().map(|c| &source[c.byte_range()]);
+            let cases = children(v).into_iter().map(|c| case_key(c, source));
             cases.collect::<HashSet<_>>().len()
         })
         .fold(1, usize::saturating_mul)
+}
+
+/// The same for two copies of a case, whatever their spacing, quotes and comments. A case that
+/// calls something is no copy: `next(ROWS)` gives another value each time.
+fn case_key(case: Node, source: &str) -> (u16, String, usize) {
+    let calls = own_code(case).into_iter().any(|n| match n.kind() {
+        "call" => n.child_by_field_name("function").is_none_or(|f| {
+            let name = &source[f.byte_range()];
+            name != "pytest.param" && !name.starts_with("pytest.mark.")
+        }),
+        kind => kind == "lambda",
+    });
+    let place = if calls { case.start_byte() } else { 0 };
+    // The kind tells `(5,)` from `(5)`: the text has no trailing commas.
+    (case.kind_id(), expected::value(case, source).text, place)
 }
 
 /// The list or tuple `values` is, or names.

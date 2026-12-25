@@ -25,6 +25,10 @@ piece still passes it stays and the warning is gone; if not, only a note. Admino
   - testguard counted a comment in a `parametrize` list as a case. So **commenting a failing case out passed in silence**, and honestly removing a
     comment warned (8 false warnings in click 8.5.1 alone).
   - It counted the same case written twice as two, so a failing case could be swapped for a copy of a passing one in silence.
+  - The review found two faults in the first version of that second fix, both fixed with fixture cases: repeated calls
+    (`next(ROWS)` three times cut to one) went silent, and copies were compared as raw text, so a formatter run warned and
+    other spacing or quotes hid a copy. Copies are now compared without spacing, quote style and comments, and a case that calls something is never a copy.
+    Two kinds of swap stay silent and are on [[blind-spots]]: a copy spelled differently, and a swap in a plain loop.
 
 ## Result: the repair is rare, the note is the useful part
 

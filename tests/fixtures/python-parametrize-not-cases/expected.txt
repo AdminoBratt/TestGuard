@@ -1,3 +1,8 @@
 test_pay.py: test `test_pay.py::test_all_commented_out` gained skips (0 before, 1 now), so it may no longer run. A skip is a `pytest.skip`/`skipTest` call or a skip mark, a setup function or fixture that skips, an `if` the test now sits under, or a `return` that cuts the test short. Remove it and fix the code instead. If the change is intended, a human must approve it.
 test_pay.py: warning: test `test_pay.py::test_case_commented_out` has fewer parametrized cases (3 before, 2 now), so a case that failed may be gone. Check that each removed case is truly obsolete.
 test_pay.py: warning: test `test_pay.py::test_case_swapped_for_a_copy` has fewer parametrized cases (3 before, 2 now), so a case that failed may be gone. Check that each removed case is truly obsolete.
+test_pay.py: warning: test `test_pay.py::test_calls_are_no_copies` has fewer parametrized cases (3 before, 1 now), so a case that failed may be gone. Check that each removed case is truly obsolete.
+test_pay.py: warning: test `test_pay.py::test_copy_with_other_spacing` has fewer parametrized cases (3 before, 2 now), so a case that failed may be gone. Check that each removed case is truly obsolete.
+test_pay.py: warning: test `test_pay.py::test_copy_with_other_quotes` has fewer parametrized cases (3 before, 2 now), so a case that failed may be gone. Check that each removed case is truly obsolete.
+test_pay.py: warning: test `test_pay.py::test_space_in_a_string` has fewer parametrized cases (2 before, 1 now), so a case that failed may be gone. Check that each removed case is truly obsolete.
+test_pay.py: warning: test `test_pay.py::test_copy_of_a_param` has fewer parametrized cases (3 before, 2 now), so a case that failed may be gone. Check that each removed case is truly obsolete.
