@@ -6,7 +6,7 @@
 ((identifier) @mark
   (#match? @mark "^(skip|skipif|skipIf|skipUnless|xfail|expectedFailure)$"))
 
-; `@pytest.mark.parametrize("x", [])`: an empty literal list of values gives the test no
+; `@pytest.mark.parametrize("x", [])`: an empty literal list of values, comments aside, gives the test no
 ; cases, so pytest skips it.
 (call
   function: (attribute attribute: (identifier) @mark)
@@ -19,4 +19,4 @@
       (#eq? @key "argvalues"))
   ]
   (#eq? @mark "parametrize")
-  (#match? @empty "^[\\[(]\\s*[\\])]$"))
+  (#match? @empty "^[\\[(](\\s|#[^\\n]*\\n)*[\\])]$"))

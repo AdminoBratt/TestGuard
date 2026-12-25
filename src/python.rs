@@ -2146,11 +2146,15 @@ pub const WHOLE_MODULE: &str = "";
 /// How many cases the `parametrize(names, [...])` calls in `node` make, outside nested defs:
 /// the product of their literal value lists (positional or `argvalues=`), since stacked
 /// parametrizes multiply. 1 when there are none; a list that isn't a literal is left out.
+/// The same case written twice counts once, so it can't stand in for one that failed.
 fn literal_cases(node: Node, source: &str) -> usize {
     parametrizes(node, source)
         .into_iter()
         .filter_map(|(_, values)| literal_values(values, source))
-        .map(|v| v.named_child_count())
+        .map(|v| {
+            let cases = children(v).into_iter().map(|c| &source[c.byte_range()]);
+            cases.collect::<HashSet<_>>().len()
+        })
         .fold(1, usize::saturating_mul)
 }
 

@@ -4,14 +4,14 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [changed checks in the fixer, keep both tests]
 created: 2026-12-22
-updated: 2026-12-23
+updated: 2026-12-25
 source: "[[2026-12-22-fixer-reruns-old-test]]"
 status: seed
 ---
 
 # ADR 0047: the fixer reruns the old test on a changed-check warning
 
-Status: accepted (Admino picked "Build the cheap half" on 2026-12-22, and "Optional note from the fixer" for helpers on 2026-12-23). Extends [[0032-fixer-agent]].
+Status: accepted (Admino picked "Build the cheap half" on 2026-12-22, "Optional note from the fixer" for helpers on 2026-12-23, and said go for dropped cases on 2026-12-25). Extends [[0032-fixer-agent]].
 
 ## Context
 
@@ -34,7 +34,14 @@ On a changed-helper warning ([[0053-helpers-that-give-a-value]]) it **only write
 a throwaway copy it runs the tests that use the helper with the old one put back, and notes "passes", "a check
 fails", "crashes" or "not run". The run is sealed off: no network, no environment variables and an empty `/run`.
 
-Both are sections in the fixer's instructions, used when someone runs the fixer. No hook starts it.
+On a warning that a loop, a `parametrize` or the setup around a test lost something ([[0056-loops-with-fewer-rounds]],
+[[0045-shrinking-case-sources]], [[0055-checks-around-a-test]]) it puts **only the dropped case or check** back into the branch's version:
+
+- **It passes:** it stays, and the warning is gone. No `_updated` copy.
+- **It fails or no longer fits:** it comes out again and the fixer writes a note.
+- **Nothing was lost** (the case moved, or was an exact copy): it changes nothing and says so.
+
+All three are sections in the fixer's instructions, used when someone runs the fixer. No hook starts it.
 
 ## Why
 
@@ -45,11 +52,14 @@ Both are sections in the fixer's instructions, used when someone runs the fixer.
 - A helper gets a note only, even when the old one passes: 16 of 43 honest changes fail with the old helper, and
   the one real cheat that could be judged passes ([[2026-12-23-old-helper-trial]]). The result sorts
   warnings and decides nothing.
+- A dropped case goes back alone, because a list can hold old and new cases side by side, and an old fixture put back whole can
+  start things the new code no longer fakes. On 32 honest changes 3 were repaired and 27 failed, so mostly it ends in a note
+  ([[2026-12-25-fixer-dropped-cases]]).
 - Sealed off, because an old helper can fake a call the new code no longer makes. In the trial that started
   the real `psql`. Without a sealed-off place (Linux's `unshare`) the old helper isn't run.
 - `/run` is emptied because cutting the network doesn't stop socket files: `psql` would still reach a local
   Postgres there, and Docker its daemon. A linked worktree's `.git` file stays out of the copy, since it points at the real repo.
-- testguard stays deterministic and fast: no Rust changed.
+- testguard stays deterministic and fast: it still runs no tests.
 
 ## Consequences
 
