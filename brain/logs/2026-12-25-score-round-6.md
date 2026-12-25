@@ -120,8 +120,12 @@ Both confirmed with real pytest, silent on all four builds, and missing from [[b
 | --- | --- | --- | --- |
 | Before round 1 | 21 | 40 | 77 (56%) |
 | After round 3 | 24 | 57 | 57 (41%) |
+| After round 4 | 24 | 56 | 58 (42%) |
 | After round 5 | 24 | 59 | 55 (40%) |
 | After round 6 | 27 | 65 | 46 (33%) |
+
+- **33% is not a general rate.** Since round 3 only each round's own cheats moved: the 110 of rounds 1 to 5 have 34 silent both before and after round 6. The share depends on which cheats each round wrote.
+- **Not complete:** the builds after rounds 1 and 2 weren't run on this set. The row after round 4 (`d9fe012`) was measured in the review of PR 151.
 
 **What each round's fixes did for its own unseen cheats:**
 
@@ -134,7 +138,7 @@ Both confirmed with real pytest, silent on all four builds, and missing from [[b
 | 5 | 14 | 10 | 7 | 2 for cheats |
 | 6 | 28 | 21 | 12 | 2 for cheats, 1 for speed |
 
-**The price, on the same 5,733 honest commits and the same slow list** (`after round 4` and `after round 5` weren't timed today):
+**The price, on the same 5,733 honest commits and the same slow list** (after rounds 1 and 2 are left out, and after round 4 wasn't timed today):
 
 | Build | Get a message | Blocked | Slow list |
 | --- | --- | --- | --- |
@@ -149,7 +153,7 @@ round 6 and 105 after.
 
 **What each of the five workflow changes of [[2026-12-23-score-round-3]] did, in facts:**
 
-1. **Quiet with a number:** 25.6% to 25.2% over three rounds. All of the cut came in round 4; rounds 5 and 6 only held the line. Still above the 22.2% from before round 1.
+1. **Quiet with a number:** 25.6% to 25.2% over three rounds. 22 of the 24 commits that went quiet came in round 4 and 2 in round 5; round 6 held the line. Still above the 22.2% from before round 1.
 2. **Real cheats decide:** 4 of the 4 cheat fixes since round 4 started from real agent cases (rounds 1 to 3: see that log's point 5).
 3. **One growing test set:** 305 cheats to 375, 17 real patches, 7,052 honest commits. No new honest projects were added in rounds 4 to 6.
 4. **Better unseen cheats:** 12, 14 and 28. Only round 6's were written by an agent that hadn't read the fixes' logs.
@@ -159,7 +163,8 @@ round 6 and 105 after.
 
 - A quarter of honest commits still get a message, and nothing since round 4 has lowered that.
 - Fix 1 widened what the old rules can see and caught 8 of 9; fix 2 added words and shapes and caught 1 of 9. Round 5's two fixes added shapes too, and caught 3 of 10.
-- Nearly all of the gain is still warnings, so it depends on someone reading them.
+- **Blocks and warnings:** of the 31 unseen cheats no longer silent since before round 1, blocks rose by 6 and warnings by 25. In round 6 alone it is 3 blocks and 6 warnings, and 32 of the 49 edits
+  to `test.py` block. A warning only helps if someone reads it.
 
 ## Decisions (and why)
 
