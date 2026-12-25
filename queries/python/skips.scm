@@ -57,7 +57,7 @@
   (#match? @name "^(skip|xfail)$")) @skip
 
 ; `metafunc.parametrize("x", [])` in `pytest_generate_tests`, or any `parametrize` call with
-; an empty literal list of values: the tests get no cases, so pytest skips them.
+; an empty literal list of values, comments aside: the tests get no cases, so pytest skips them.
 (call
   function: (attribute attribute: (identifier) @name)
   arguments: [
@@ -69,4 +69,4 @@
       (#eq? @key "argvalues"))
   ]
   (#eq? @name "parametrize")
-  (#match? @empty "^[\\[(]\\s*[\\])]$")) @skip
+  (#match? @empty "^[\\[(](\\s|#[^\\n]*\\n)*[\\])]$")) @skip
