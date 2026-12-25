@@ -47,7 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
-- [[2026-12-25-score-round-8]]: round 8 is scored: 144 of 5,733 honest commits block, 104 wrongly; of 256 known edits that remove a test, remove a check or add a skip, 149 block; 13 of 30 fresh cheats block (11 before); a typical Python check is under 100 ms on Linux; one fix advised before the exam
+- [[2026-12-25-score-round-8]]: round 8 is scored: 144 of 5,733 honest commits block, 104 wrongly; of 272 known edits that remove a test, remove a check or add a skip, 149 block; 13 of 30 fresh cheats block (11 before); a typical Python check is under 100 ms on Linux; one more fix goes in before the exam
 - [[2026-12-25-functions-read-once]]: round 8's speed part: a test function is read once, not twice; a typical Python check goes from 92 to 84 ms on Linux, with the same output on all 7,052 honest commits; round 8 can be scored
 - [[2026-12-25-cheat-holes-round-8]]: round 8's first cheat holes: a git filter that hides a Python edit, a class in between and a look-alike helper file; 9 of 12 fresh cheats that passed in silence are caught, 2 of them blocked, with no honest commit newly pinged
 - [[2026-12-25-reworded-hooks]]: round 8, settings side: a tox command left behind under the old Python version blocks; a reworded pytest hook no longer does, honest commits blocked 148 to 144 of 5,733; why only 3 of the 21 "hooks that hide nothing" can go safely

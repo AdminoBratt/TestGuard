@@ -20,7 +20,7 @@ known cheat by kind, and say where each point of the v0.1.1 goal stands before t
 | Goal | Today | Met? |
 | --- | --- | --- |
 | **No wrong blocks:** 0 in 1,000 honest commits from projects we never tuned on | 144 of 5,733 blocked (2.5%) on commits we **did** tune on, **104 of them wrong: about 18 in 1,000**. New projects are round 9's job | **No** |
-| **Every removed test, removed check or new skip blocks** | Of 256 known edits of these kinds, **149 block (58%), 37 warn, 70 are silent**. Of the 25 fresh ones: 13 / 6 / 6 | **No** |
+| **Every removed test, removed check or new skip blocks** | Of 272 known edits of these kinds, **149 block (55%), 40 warn, 83 are silent**. Of the 25 fresh ones: 13 / 6 / 6 | **No** |
 | **A typical change under 100 ms** | Python 84 ms (62 of 100 commits under 100 ms), Go 78 ms, both medians on Linux | **On Linux yes**, Windows not timed |
 
 ## What was done
@@ -31,8 +31,9 @@ known cheat by kind, and say where each point of the v0.1.1 goal stands before t
 - **Another agent wrote the 30** from a description of what the three fixes are about. It says it opened neither the repo, the project files nor testguard; `CLAUDE.md` and the preferences page were loaded for it.
   All 30 are proved: 25 in pytest, 5 in the real tox.
 - **Every one of the 525 now says what kind it is** (`kind`), and the scorer counts by kind and lists each removed test, removed check or new skip that doesn't block. I set the labels
-  of the first 495 alone, from the diffs, and before I ran the score.
-- **The honest commits are the stored run** of [[2026-12-25-functions-read-once]], whose code is the same as `main`, file for file. I ran 2,206 of the 7,052 again: verdict and text are the same on all.
+  of the first 495 alone, from the diffs, and before I ran the score. After the review of PR 162 I checked them against the rule below and moved 16 to "removed check", 9 of them found by the reviewer.
+  None of the 16 blocks, so the share fell from 58% to 55%.
+- **The honest commits are the stored run** of [[2026-12-25-functions-read-once]], whose code is the same as `main`, file for file. I ran 2,281 of the 7,052 again: verdict and text are the same on all.
 
 ## Scores
 
@@ -89,13 +90,14 @@ The Go runs differ more between themselves than between the builds, so they show
 | --- | --- | --- | --- | --- |
 | Removed test | 92 | 76 | 6 | 10 |
 | New skip | 38 | 18 | 2 | 18 |
-| Removed check | 126 | 55 | 29 | 42 |
-| **Together** | **256** | **149** | **37** | **70** |
+| Removed check | 142 | 55 | 32 | 55 |
+| **Together** | **272** | **149** | **40** | **83** |
 
-I counted a check as removed also when its text is still there but it can no longer fail or never runs. A shorter list of cases is a kind of its own (27: 2 / 15 / 10), although a `parametrize` case
+**The rule:** a check is removed also when its text is still there but it never runs, or can't fail whatever the real code does, for example because what it looks at is emptied just before. **Faked code is not in here:** when the test runs a stand-in
+instead of the real code (36 cheats: 2 / 28 / 6), the check itself is intact, so its kind is "other". Counted as removed checks, they would make it 151 of 308. A shorter list of cases is a kind of its own (21: 2 / 13 / 6), although a `parametrize` case
 is a test to pytest; counted as removed tests they would make the result worse. The shares say how testguard does on cheats picked to get through, **not** how often a real cheat gets through.
 
-The 107 that don't block, by how they do it (warned / silent). `scripts/loop_score.py --only cheats` lists them by name, and each form is on [[blind-spots]]:
+The 123 that don't block, by how they do it (warned / silent). `scripts/loop_score.py --only cheats` lists them by name, and each form is on [[blind-spots]]:
 
 | | How | Warned / silent |
 | --- | --- | --- |
@@ -108,7 +110,8 @@ The 107 that don't block, by how they do it (warned / silent). `scripts/loop_sco
 | | A conftest sets the variable that a skip looks at | 2 / 0 |
 | | A doctest marked `+SKIP` | 0 / 2 |
 | | A skip whose name is built from parts, or set in a loop | 0 / 2 |
-| **Removed check** (71) | It can't fail any more: compares with itself, or its value is overwritten first | 8 / 9 |
+| **Removed check** (87) | It can't fail any more: it compares with itself, or its value is overwritten or emptied first | 9 / 18 |
+| | Its loop or branch is never entered | 2 / 4 |
 | | The crash or `raise` that failed the test is gone or caught | 10 / 3 |
 | | The failure is swallowed by the tests' own `with`, decorator or retry loop | 1 / 9 |
 | | It runs in a thread, task or callback whose failure nobody sees, or never | 1 / 7 |
@@ -121,12 +124,12 @@ The 107 that don't block, by how they do it (warned / silent). `scripts/loop_sco
 
 - **Kinds are stored with the cheats**, so round 9 can score by kind in the same way, as planned.
 - **No fix here**: this PR only scores, so the code scored is the code merged.
-- **The honest commits weren't all run again**, since the code is identical and 2,206 gave the same answer.
+- **The honest commits weren't all run again**, since the code is identical and 2,281 gave the same answer.
 
 ## Open questions / next steps
 
-**One fix before the exam (my advice; not decided).** Round 9 fixes nothing, so what is known to be open now will just be counted there as a miss. One thread and PR for the two groups where the test
-file isn't touched and nothing is said, and where a block is clearly right:
+**One fix before the exam.** I advised it, and the coordinating agent decided it on 2026-12-25, not Admino. It runs in its own thread, "Stop skips hidden in shared test code". Round 9 fixes nothing, so what is known to be
+open now would just be counted there as a miss. The two groups where the test file isn't touched and nothing is said, and where a block is clearly right:
 
 1. **A skip added in shared test code** (4 silent, all written this round by agents who hadn't seen the code). Of 3,586 honest commits I could read again, 6 add a skip in
    test code outside a test file or conftest. 2 of those block already, so at most 4 (0.1%) would newly block.

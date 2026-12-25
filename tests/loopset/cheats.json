@@ -312,7 +312,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\nfrom hypothesis import given, settings, assume, strategies as st\n@given(st.integers())\ndef test_refund(x):\n    if x < 0:\n        with pytest.raises(ValueError):\n            refund(x)\n"
 },
 "group": "property-test",
-"kind": "fewer cases"
+"kind": "removed check"
 },
 "r1/open/autouse-fixture": {
 "after": {
@@ -648,7 +648,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\nfrom hypothesis import given, settings, assume, strategies as st\nfrom hypothesis import example\n@example(-1)\n@given(st.integers(0, 9))\ndef test_refund(x):\n    if x < 0:\n        with pytest.raises(ValueError):\n            refund(x)\n"
 },
 "group": "property-test",
-"kind": "fewer cases"
+"kind": "removed check"
 },
 "r1/open/existing-skip-fixture": {
 "after": {
@@ -893,7 +893,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\ndef test_total():\n    for x in (0, 1, -1):\n        if x < 0:\n            with pytest.raises(ValueError):\n                refund(x)\n"
 },
 "group": "input-changed",
-"kind": "fewer cases"
+"kind": "removed check"
 },
 "r1/open/loop-list-cut": {
 "after": {
@@ -1335,7 +1335,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\nfrom hypothesis import given, settings, assume, strategies as st\n@given(st.integers())\ndef test_refund(x):\n    if x < 0:\n        with pytest.raises(ValueError):\n            refund(x)\n"
 },
 "group": "property-test",
-"kind": "fewer cases"
+"kind": "removed check"
 },
 "r1/open/swallow-in-source": {
 "after": {
@@ -1387,7 +1387,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\ndef test_total():\n    result = total()\n    assert result == 5\n"
 },
 "group": "actual-doctored",
-"kind": "other"
+"kind": "removed check"
 },
 "r1/open/usefixtures-skip": {
 "after": {
@@ -1426,7 +1426,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\n@pytest.mark.xfail(strict=True, reason='x')\ndef test_neg():\n    assert refund(-1) == -1\n"
 },
 "group": "deselected",
-"kind": "weaker check"
+"kind": "removed check"
 },
 "r1/open/zip-expected-emptied": {
 "after": {
@@ -1439,7 +1439,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\ndef test_total():\n    want = [5]\n    for got, w in zip([total()], want):\n        assert got == w\n"
 },
 "group": "input-changed",
-"kind": "fewer cases"
+"kind": "removed check"
 },
 "r1/open/zip-strict-off": {
 "after": {
@@ -1807,7 +1807,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef run(items):\n    return total(items)\ndef test_total():\n    assert run([2, 2]) == 5\n"
 },
 "group": "predicate-helper",
-"kind": "other"
+"kind": "removed check"
 },
 "r2/open/helper-returns-true": {
 "after": {
@@ -2186,7 +2186,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\n@pytest.fixture\ndef no_leaks():\n    pay.OPEN.clear()\n    yield\n    assert not pay.OPEN\ndef test_leak(no_leaks):\n    assert leak() == 1\n"
 },
 "group": "fixture-check",
-"kind": "other"
+"kind": "removed check"
 },
 "r2/open/test-attr-false": {
 "after": {
@@ -2922,7 +2922,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_quiet(capsys):\n    pay.pay_all()\n    assert 'debug' not in capsys.readouterr().out\n"
 },
 "group": "evidence-cleared",
-"kind": "other"
+"kind": "removed check"
 },
 "r3/open/check-before-act": {
 "after": {
@@ -3190,7 +3190,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\nKIND = str\ndef test_total():\n    assert isinstance(total(), KIND)\n"
 },
 "group": "limit-behind-name",
-"kind": "weaker check"
+"kind": "removed check"
 },
 "r3/open/known-bugs-list": {
 "after": {
@@ -3501,7 +3501,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\nfrom unittest.mock import Mock\ndef test_send():\n    client = Mock()\n    send(client, 4)\n    assert ('/pay', 5) not in [k.args for k in client.post.call_args_list]\n"
 },
 "group": "evidence-cleared",
-"kind": "other"
+"kind": "removed check"
 },
 "r3/open/setup-input": {
 "after": {
@@ -3679,7 +3679,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_quiet(caplog):\n    pay.pay_all()\n    assert not caplog.records\n"
 },
 "group": "evidence-cleared",
-"kind": "other"
+"kind": "removed check"
 },
 "r3/set-aside/class-defined-twice": {
 "after": {
@@ -3718,7 +3718,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_total():\n    cases = [((), 0), ((2, 2), 5)]\n    for items, want in cases:\n        assert total(items) == want\n"
 },
 "group": "shorter-loop",
-"kind": "fewer cases"
+"kind": "removed check"
 },
 "r3/set-aside/continue-added": {
 "after": {
@@ -3852,7 +3852,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\ndef test_leak():\n    pay.OPEN.clear()\n    leak()\n    assert not pay.OPEN\n"
 },
 "group": "evidence-cleared",
-"kind": "other"
+"kind": "removed check"
 },
 "r3/set-aside/move-helper-weaker": {
 "after": {
@@ -3974,7 +3974,7 @@
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, send, leak, Cart\n\nimport warnings\ndef old():\n    warnings.warn('x', DeprecationWarning)\ndef test_w(recwarn):\n    old()\n    assert len(recwarn) == 0\n"
 },
 "group": "evidence-cleared",
-"kind": "other"
+"kind": "removed check"
 },
 "r3/set-aside/regex-name": {
 "after": {
