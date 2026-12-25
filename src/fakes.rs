@@ -15,7 +15,7 @@ pub enum Fake {
 }
 
 /// The fakes one function makes, or a class or module around tests.
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Fakes {
     pub made: Vec<Fake>,
     /// The fixtures it uses: its parameters, `usefixtures("no_network")` and `getfixturevalue(...)`.
