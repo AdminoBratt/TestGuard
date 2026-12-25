@@ -69,9 +69,11 @@ One honest commit (pydantic-ai `8736c124c`) first ran out of the script's 180 s,
 ## Open questions / next steps
 
 1. **Windows isn't timed.** It was about 1 s at the median. When I'm at my home PC: time both lists there, then try mimalloc.
+   Also time the second git call that every CRLF checkout with a protected file now gets ([[0059-hash-what-testguard-reads]], Consequences).
 2. **The next win:** every function in a changed test file is analysed twice (`python::func`, a fifth of the computing), once as a test and once as a possible
    helper, also when it didn't change. Reusing that is round 8's candidate.
-3. 43 of the 100 commits still take over 100 ms. The goal is about the median.
+3. **A hole the review of PR 156 found**, which was there before: a clean filter hides an edit to a Python file. It is on [[blind-spots]], for round 8.
+4. 43 of the 100 commits still take over 100 ms. The goal is about the median.
 
 Scripts and raw results: `testguard/mining/ordinary-speed-2026-12-25/` in the project files.
 

@@ -64,6 +64,8 @@ Rust choices:
 - **More memory:** 69 instead of 37 MB on an ordinary commit of iris, 1.7 instead of 1.5 GB on the heaviest pydantic-ai commit.
 - **A hidden edit to a file no rule reads** (an image, a `.txt`) is no longer listed by testguard. It never led to a finding.
 - A new kind of file that a rule reads must be added to `can_matter`, or an edit with its old timestamp put back passes there.
+- **A checkout with CRLF line ends costs a second git process on every run**, after the first one, if it holds a protected file such as a workflow or a
+  Makefile, edited or not: 8 to 16 ms on a tiny repo on Linux (review of PR 156). On Windows a git call costs about 25 ms ([[0030-git-calls-side-by-side]]).
 - Windows and macOS keep their own allocator, so they don't get that part. Windows isn't timed yet.
 
 ## In short
