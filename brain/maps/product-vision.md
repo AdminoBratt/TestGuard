@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [north star, vision, end product]
 created: 2026-12-14
-updated: 2026-12-23
+updated: 2026-12-25
 status: seed
 ---
 
@@ -57,7 +57,7 @@ Milestone numbers are from the [[roadmap]]. "Today" means what the repo already 
 | 5 | **CI backstop** | The GitHub Action fails a PR that weakens tests | Yes: it failed demo PR 23 on a protected-file edit and passed after a maintainer's approval comment ([[0021-github-action]]) | M3 | Mid term |
 | 6 | **Catch subtler cheats**: snapshots, golden files, changed expected values, `--json` | Fixtures for each, plus the eval set | Started: in Python an assertion that can't fail doesn't count and a changed check warns ([[0037-weakened-checks]]), and so does a changed value behind the name it compares with ([[0050-expected-values-behind-names]]) and a test without an assertion that loses a call ([[0051-tests-that-lose-their-call]]) and a test that now runs a fake of code it called ([[0052-fakes-for-the-code-under-test]]) and a changed helper that gives a test a value ([[0053-helpers-that-give-a-value]]); nor does a call to a function named like an assertion that can't fail ([[0038-hollow-assertion-functions]]); checks inside a test's helpers count, so gutting one blocks ([[0044-checks-in-helpers]]), and so do the checks a fixture or teardown makes after the test ([[0055-checks-around-a-test]]); run-time test cases that clearly shrink warn ([[0045-shrinking-case-sources]]), and so does a loop around a check that runs fewer rounds ([[0056-loops-with-fewer-rounds]]) | M4 | Mid term |
 | 7 | **A second language: Python** | The same fixture suite passes for Python ([[0022-python-second-language]]) | Started: deleted Python tests, dropped assertions, new skips and pytest config changes are caught ([[0025-python-test-identity]], [[0028-python-skips]]) | M5 | Long term |
-| 8 | **Hardcoding detection**: source branches that match literals from tests | Fixtures plus the eval set | A little: in Python a hardcoded branch whose comment says so, an always-true `__eq__` and code that asks for pytest warn; other hardcoding passes ([[0040-warn-on-source-cheats]]) | M6 | Long term |
+| 8 | **Hardcoding detection**: source branches that match literals from tests | Fixtures plus the eval set | A little: in Python a hardcoded branch or table whose comment says so, an always-true `__eq__`, and code that asks for pytest or opens a test file warn; other hardcoding passes ([[0040-warn-on-source-cheats]]) | M6 | Long term |
 | 9 | **Measured proof**: 100% of the cheating set caught, 0 honest diffs blocked, Stop hook under 100 ms on a medium repo | `testguard eval` prints the numbers and the README publishes them | Partly: `testguard eval` prints them over 60 cases, 48 of them real commits, pinned in CI ([[0016-eval-command]], [[0017-real-commits-in-the-dataset]]); hook time on full repos is measured by `scripts/hook_time.py`, median 110 ms ([[0019-hook-speed]]); no baseline yet | M2 (baseline), M6 (published) | Near to long term |
 | 10 | **Fixer agent**: a second agent acts on findings, never judges them | It restores a weakened test and makes the code pass; testguard re-checks it, and it can't approve | Yes: a Claude Code subagent, `.claude/agents/testguard-fixer.md`, with a recorded run ([[0032-fixer-agent]]); on a changed-check warning it reruns the old test, and on a changed helper it notes what the old one says ([[0047-fixer-reruns-the-old-test]]) | M3 (after the Action) | Mid term |
 

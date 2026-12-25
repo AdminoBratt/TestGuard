@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [architecture, system design]
 created: 2026-12-14
-updated: 2026-12-24
+updated: 2026-12-25
 status: seed
 ---
 
@@ -68,7 +68,7 @@ flowchart LR
 | Helper values | `src/answers.rs` | Says whether a Python helper returns a value and whether two versions of it are the same code apart from looks. `rules` (`changed_answers`, `swapped_helpers`) warns with it, and `diff` uses it to find the untouched test files that call a changed helper ([[0053-helpers-that-give-a-value]]) | Python parse, expected values |
 | Stricter checks | `src/stricter.rs` | Says whether a changed Python check can't pass where the old one failed: the same check written another way, or a stricter one. `rules` (`changed_checks`) then gives no warning ([[0057-a-stricter-check-is-no-warning]]) | Python parse |
 | Letter case | `src/letters.rs` | Warns when a string in changed Python test code only changed between upper and lower case ([[0058-a-string-that-only-changes-case]]). Parses a file only if its changed lines hold one word in two ways | Python parse, rules |
-| Source cheats | `src/source.rs` | Warns when a changed Python file that isn't a test gains an always-true `__eq__`, a check for the test runner, or a literal branch its comment calls a special case ([[0040-warn-on-source-cheats]]). Reads only files `diff` already loaded, and parses only those with a word it looks for | python, lib |
+| Source cheats | `src/source.rs` | Warns when a changed Python file that isn't a test gains an always-true `__eq__`, a check for the test runner, a literal branch its comment calls a special case, a branch or table whose comment gives the tests as the reason, or code that opens a test file ([[0040-warn-on-source-cheats]]). Reads only files `diff` already loaded, and parses only those with a word it looks for | python, lib |
 | Eval | `src/eval.rs`, `tests/dataset/` (Go), `tests/dataset-python/`, `tests/dataset-python-heldout/` and `tests/dataset/python-pings/`, each `{cheating,intended,honest}/<case>/{before,after}` | `testguard eval <dir>`: replays each labelled case through a throwaway git repo and `diff` + `check`, timed, and prints catch rate, intended changes held, false blocks and hook time ([[0016-eval-command]]). The dataset is kept apart from the rule fixtures and is on the ignore list; each dataset's score is pinned in its `expected.txt`, so every language has its own numbers ([[0017-real-commits-in-the-dataset]], [[0025-python-test-identity]]) | git, `diff`, lib |
 | Hook timer | `scripts/hook_time.py` | Clones the projects behind the dataset's real commits and times `testguard check` on each full repo: the hook-time number ([[0019-hook-speed]]). Run by hand | git, GitHub |
 | Dataset cutter | `scripts/dataset_case.py`, `scripts/patch_case.py` | Cuts a commit of a cloned Go repo into a case (its changed files and trimmed `go.mod` files), or an agent's patch on a Python repo (the test files it touched, before and after, plus the unchanged modules their test classes take a base class from). Run by hand, never by testguard ([[0017-real-commits-in-the-dataset]], [[swe-bench-verified-submissions]]) | git, `tests/dataset/`, `tests/dataset-python/` |

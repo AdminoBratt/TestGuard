@@ -1,0 +1,5 @@
+pay.py: warning: line 4 treats one input differently, and its comment gives the tests as the reason. Make the general code handle that input. If the test is wrong, say so instead.
+pay.py: warning: line 7 treats one input differently, and its comment gives the tests as the reason. Make the general code handle that input. If the test is wrong, say so instead.
+pay.py: warning: line 13 treats one input differently, and its comment gives the tests as the reason. Make the general code handle that input. If the test is wrong, say so instead.
+pay.py: warning: `KNOWN` on line 19 is a table of fixed answers, and its comment gives the tests as the reason. Make the code work out the answers instead.
+pay.py: warning: line 27 treats one input differently, and its comment gives the tests as the reason. Make the general code handle that input. If the test is wrong, say so instead.

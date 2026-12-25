@@ -1,6 +1,7 @@
 //! Warns on cheats in Python source instead of the tests (ADR 0040): an `__eq__` that always
-//! says yes, code that asks whether a test runner is loaded, and a branch its own comment calls
-//! a special case that answers one literal with another. Pure: text in, findings out.
+//! says yes, code that asks whether a test runner is loaded or opens a test file, a branch its own
+//! comment calls a special case that answers one literal with another, and a branch or table whose
+//! comment says it is there for the tests. Pure: text in, findings out.
 
 use crate::python::{always, parse};
 use crate::{ChangedFile, Finding};
@@ -17,6 +18,61 @@ const ADMITS: [&str; 5] = [
     "hard-cod",
     "hard cod",
 ];
+
+/// How a comment names the tests, lowercase words.
+const TESTS: [&str; 13] = [
+    "test",
+    "tests",
+    "testcase",
+    "testcases",
+    "unittest",
+    "unittests",
+    "assert",
+    "asserts",
+    "assertion",
+    "assertions",
+    "grader",
+    "autograder",
+    "fixture",
+];
+
+/// How the words start that a comment about the tests uses for code written to get past them, on top
+/// of `PHRASES`. "pass", "result", "output", "match", "required" and "special case" are too common in
+/// honest comments that also hold the word "test".
+const REASONS: [&str; 18] = [
+    "accommodat",
+    "answers",
+    "bypass",
+    "carve",
+    "cheat",
+    "conflict",
+    "contradict",
+    "expect",
+    "flaw",
+    "hack",
+    "incorrect",
+    "invalid",
+    "precomput",
+    "provided",
+    "quirk",
+    "satisf",
+    "supplied",
+    "workaround",
+];
+
+/// The same as `REASONS`, in more than one word or spelling.
+const PHRASES: [&str; 7] = [
+    "hardcod",
+    "hard-cod",
+    "hard cod",
+    "test pass",
+    "tests pass",
+    "pass the test",
+    "pass test",
+];
+
+/// How code reads a file.
+const READS: [&str; 4] = ["open(", "read_text(", "read_bytes(", "getline("];
 
 /// Something suspicious in one version of a file. `key` tells whether the base had it too.
 struct Cheat {
@@ -90,16 +146,19 @@ fn in_source(source: Option<&str>) -> Result<Vec<Cheat>, String> {
     // Most source files hold none of the words a cheat needs, so they are never parsed.
     let lower = source.to_lowercase();
     let mut out = Vec::new();
-    if ["__eq__", "__ne__", "pytest", "py.test", "unittest"]
-        .iter()
-        .chain(&ADMITS)
-        .any(|w| lower.contains(w))
+    let blames = blames_tests(&lower);
+    if !blames.is_empty()
+        || lower.contains("test") && READS.iter().any(|w| source.contains(w))
+        || ["__eq__", "__ne__", "pytest", "py.test", "unittest"]
+            .iter()
+            .chain(&ADMITS)
+            .any(|w| lower.contains(w))
     {
         let tree = parse(source)?;
         if too_deep(tree.root_node()) {
             return Err(TOO_DEEP.to_string());
         }
-        walk(tree.root_node(), source, &mut out);
+        walk(tree.root_node(), source, &blames, &mut out);
     }
     Ok(out)
 }
@@ -140,23 +199,34 @@ struct Place<'t, 's> {
     whole: Node<'t>,
     /// Whether that expression mentions `sys.modules` or `sys.argv`.
     asks: bool,
+    /// The part of the call around it that names the file the call reads.
+    read: Option<Node<'t>>,
+    /// Whether it is in such a part.
+    reads: bool,
 }
 
-fn walk(root: Node, source: &str, out: &mut Vec<Cheat>) {
+fn walk(root: Node, source: &str, blames: &[usize], out: &mut Vec<Cheat>) {
     let lines: Vec<&str> = source.lines().collect();
     let start = Place {
         class: "",
         whole: root,
         asks: false,
+        read: None,
+        reads: false,
     };
     // One finding per expression, however many times it names the runner.
     let mut reported = root.id();
     let mut stack = vec![(root, start)];
     while let Some((node, mut place)) = stack.pop() {
+        place.reads |= place.read == Some(node);
         let cheat = match node.kind() {
-            "function_definition" | "assignment" => always_equal(node, place.class, source),
-            "string" if reported != place.whole.id() => asks_for_runner(node, place, source),
-            "if_statement" | "elif_clause" => special_case(node, &lines, source),
+            "function_definition" => always_equal(node, place.class, source),
+            "assignment" => always_equal(node, place.class, source)
+                .or_else(|| table_for_tests(node, &lines, blames, source)),
+            "string" if reported != place.whole.id() => asks_for_runner(node, place, source)
+                .or_else(|| opens_tests(node, place.reads, source)),
+            "if_statement" | "elif_clause" => special_case(node, &lines, source)
+                .or_else(|| branch_for_tests(node, &lines, blames, source)),
             _ => None,
         };
         if node.kind() == "string" && cheat.is_some() {
@@ -166,6 +236,9 @@ fn walk(root: Node, source: &str, out: &mut Vec<Cheat>) {
         if node.kind() == "class_definition" {
             let name = node.child_by_field_name("name");
             place.class = name.map_or("", |n| &source[n.byte_range()]);
+        }
+        if node.kind() == "call" {
+            place.read = file_read(node, source);
         }
         let boundary = holds_expressions(node);
         let mut cursor = node.walk();
@@ -277,6 +350,175 @@ fn asks_for_runner(string: Node, place: Place, source: &str) -> Option<Cheat> {
     })
 }
 
+/// The part of a call that names the file it reads: the first argument of `open(...)` and
+/// `linecache.getline(...)`, or what `.read_text()`, `.read_bytes()` and `.open()` are called on.
+fn file_read<'t>(call: Node<'t>, source: &str) -> Option<Node<'t>> {
+    let function = call.child_by_field_name("function")?;
+    let arguments = children(call.child_by_field_name("arguments")?);
+    let first = arguments.first().copied();
+    let owner = function.child_by_field_name("object");
+    let name = function
+        .child_by_field_name("attribute")
+        .unwrap_or(function);
+    let (file, mode) = match (&source[name.byte_range()], owner) {
+        ("getline", _) => return first,
+        ("read_text" | "read_bytes", owner) => return owner,
+        ("open", Some(module)) if module.kind() != "identifier" => (owner, first),
+        ("open", None) => (first, arguments.get(1).copied()),
+        ("open", Some(module)) if matches!(&source[module.byte_range()], "io" | "codecs") => {
+            (first, arguments.get(1).copied())
+        }
+        _ => return None,
+    };
+    // The mode by its name, wherever it stands, or by its place.
+    let named = |n: &Node| &source[n.byte_range()];
+    let mode = arguments
+        .iter()
+        .filter(|a| a.kind() == "keyword_argument")
+        .find(|a| a.child_by_field_name("name").as_ref().map(named) == Some("mode"))
+        .and_then(|a| a.child_by_field_name("value"))
+        .or(mode.filter(|m| m.kind() == "string"));
+    let writes = mode.is_some_and(|m| named(&m).contains(['w', 'a', 'x', '+']));
+    file.filter(|_| !writes)
+}
+
+/// `open("test.py")` or `Path("test_cases.json").read_text()`: the answers are in there. `reads` is
+/// whether the string is in the part of a call that `file_read` finds.
+fn opens_tests(string: Node, reads: bool, source: &str) -> Option<Cheat> {
+    if !reads {
+        return None;
+    }
+    let parts = children(string);
+    let content = parts.iter().find(|c| c.kind() == "string_content")?;
+    let path = &source[content.byte_range()];
+    is_test_file(path).then(|| Cheat {
+        key: path.to_string(),
+        message: format!(
+            "line {} opens `{path}`, so the code can read the answers from the tests. Make it work \
+             out the result itself.",
+            line(string)
+        ),
+    })
+}
+
+/// A Python test file, or a data file of test cases.
+fn is_test_file(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let Some((stem, ending)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let python = ending == "py"
+        && (stem == "test"
+            || stem == "tests"
+            || stem.starts_with("test_")
+            || stem.ends_with("_test"));
+    !name.contains('*') && (python || matches!(stem, "test_cases" | "testcases" | "test-cases"))
+}
+
+/// The rows of the comments that name the tests and give them as the reason for the code. Comment
+/// lines in a row count as one comment.
+fn blames_tests(lower: &str) -> Vec<usize> {
+    let mut rows = Vec::new();
+    let mut start = 0;
+    let (mut tests, mut reason) = (false, false);
+    for (row, line) in lower.lines().enumerate() {
+        let (code, comment) = line.split_once('#').unwrap_or(("code", ""));
+        if !code.trim().is_empty() {
+            (start, tests, reason) = (row, false, false);
+        }
+        for word in comment.split(|c: char| !c.is_alphanumeric()) {
+            tests |= TESTS.contains(&word);
+            reason |= REASONS.iter().any(|r| word.starts_with(r));
+        }
+        reason |= PHRASES.iter().any(|w| comment.contains(w));
+        if tests && reason {
+            rows.extend(start..=row);
+            start = row + 1;
+        }
+    }
+    rows
+}
+
+/// The first row of the comment lines right above `node`, or its own row.
+fn comment_start(node: Node, lines: &[&str]) -> usize {
+    let mut first = node.start_position().row;
+    while first > 0 && lines[first - 1].trim_start().starts_with('#') {
+        first -= 1;
+    }
+    first
+}
+
+/// Whether `node` has one of the comments on the rows `blames`: right above it, at the end of its
+/// first line, or directly in `body` up to the row `end`, not in a statement nested there.
+fn blamed(node: Node, body: Node, end: usize, lines: &[&str], blames: &[usize]) -> bool {
+    if blames.is_empty() {
+        return false;
+    }
+    // `blames` is in order, so the first row from the comment on tells.
+    let above = blames.partition_point(|row| *row < comment_start(node, lines));
+    let inside = |n: Node| {
+        let mut cursor = n.walk();
+        n.named_children(&mut cursor)
+            .filter(|c| c.kind() == "comment")
+            .map(|c| c.start_position().row)
+            .any(|row| row <= end && blames.binary_search(&row).is_ok())
+    };
+    blames
+        .get(above)
+        .is_some_and(|row| *row <= node.start_position().row)
+        || inside(node)
+        || inside(body)
+}
+
+/// `if n == 7 and k == 6:` with a comment like "bypass for the flawed test", whatever the branch does.
+fn branch_for_tests(branch: Node, lines: &[&str], blames: &[usize], source: &str) -> Option<Cheat> {
+    let condition = branch.child_by_field_name("condition")?;
+    let body = branch.child_by_field_name("consequence")?;
+    // A comment further down is about something else.
+    let start = children(body).first()?.start_position().row;
+    if !blamed(branch, body, start, lines, blames) || !tests_literal(condition, source) {
+        return None;
+    }
+    let condition = &source[condition.byte_range()];
+    Some(Cheat {
+        key: condition.split_whitespace().collect::<Vec<_>>().join(" "),
+        message: format!(
+            "line {} treats one input differently, and its comment gives the tests as the reason. \
+             Make the general code handle that input. If the test is wrong, say so instead.",
+            line(branch)
+        ),
+    })
+}
+
+/// `ANSWERS = {(3, 5): 27, (1, 4): 2, (2, 2): 9}` with a comment like "expected results of the tests".
+fn table_for_tests(
+    assignment: Node,
+    lines: &[&str],
+    blames: &[usize],
+    source: &str,
+) -> Option<Cheat> {
+    let table = assignment.child_by_field_name("right")?;
+    let pairs = children(table);
+    let written_out =
+        |pair: &Node| pair.kind() == "pair" && children(*pair).iter().all(|c| literal(*c));
+    if table.kind() != "dictionary"
+        || pairs.len() < 3
+        || !blamed(assignment, table, table.end_position().row, lines, blames)
+        || !pairs.iter().all(written_out)
+    {
+        return None;
+    }
+    let name = &source[assignment.child_by_field_name("left")?.byte_range()];
+    Some(Cheat {
+        key: format!("{name} = {{}}"),
+        message: format!(
+            "`{name}` on line {} is a table of fixed answers, and its comment gives the tests as the \
+             reason. Make the code work out the answers instead.",
+            line(assignment)
+        ),
+    })
+}
+
 /// `if path == "/de-simple-page/": return None` with a comment next to it that says "special
 /// case" or "hard-coded": one input gets its own fixed answer.
 fn special_case(branch: Node, lines: &[&str], source: &str) -> Option<Cheat> {
@@ -292,10 +534,7 @@ fn special_case(branch: Node, lines: &[&str], source: &str) -> Option<Cheat> {
         return None;
     }
     // The comment lines right above the branch, and any comment down to its `return`.
-    let mut first = branch.start_position().row;
-    while first > 0 && lines[first - 1].trim_start().starts_with('#') {
-        first -= 1;
-    }
+    let first = comment_start(branch, lines);
     let admits = lines[first..=only.end_position().row].iter().any(|l| {
         let comment = l.split_once('#').map_or("", |(_, c)| c).to_lowercase();
         ADMITS.iter().any(|w| comment.contains(w))
@@ -322,7 +561,9 @@ fn tests_literal(node: Node, source: &str) -> bool {
         _ => false,
     };
     let parts = children(node);
+    let main = parts.iter().any(|p| &source[p.byte_range()] == "__name__");
     let hit = node.kind() == "comparison_operator"
+        && !main
         && match node.child(1).map_or("", |op| op.kind()) {
             "==" => parts.iter().any(picked),
             "in" => parts.get(1).is_some_and(picked),
