@@ -3001,10 +3001,13 @@ fn func(
             // A nested def's own assertions are already in this body's.
             && !defs.iter().any(|d| name(d) == Some(&source[f.byte_range()]))
         {
+            let of_parent =
+                passes_on(n, body, source).then(|| format!("super().{}", call_name(n, source)));
             let callee = &source[f.byte_range()];
-            let dotted = callee
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
+            let dotted = of_parent.is_some()
+                || callee
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
             let check = place(n);
             // An assertion that was left out checks nothing, whatever it calls.
             if check.is_some() || !found.iter().any(|a| a.id() == n.id()) && !only_writes(n, callee)
@@ -3020,7 +3023,7 @@ fn func(
                 calls.push(Call {
                     // Not all of `a.b().c()`: in a long chain that text would be copied at each call.
                     callee: match dotted {
-                        true => callee.to_string(),
+                        true => of_parent.unwrap_or_else(|| callee.to_string()),
                         false => match f.child_by_field_name("attribute") {
                             Some(name) => format!(".{}", &source[name.byte_range()]),
                             None => "(...)".to_string(),
@@ -3137,6 +3140,60 @@ fn func(
         fakes: fakes::of_function(body, source),
         text: source[whole.byte_range()].into(),
     }
+}
+
+/// Whether `call` is a `super().check(x)` that surely runs in a method with this body, with the
+/// values the method was given: then the test still gets the inherited check. Not one under a
+/// condition or after a `return`, nor one with another value.
+fn passes_on(call: Node, body: Node, source: &str) -> bool {
+    let text = |n: Node| &source[n.byte_range()];
+    let function = call.child_by_field_name("function");
+    let object = function.and_then(|f| f.child_by_field_name("object"));
+    if !object.is_some_and(|o| o.kind() == "call" && call_name(o, source) == "super") {
+        return false;
+    }
+    let mut statement = call.parent();
+    while let Some(n) = statement.filter(|n| {
+        matches!(
+            n.kind(),
+            "await" | "return_statement" | "expression_statement"
+        )
+    }) {
+        statement = n.parent();
+    }
+    let method = body.parent();
+    let given = method.and_then(|m| m.child_by_field_name("parameters"));
+    let (true, Some(given), Some(args)) = (
+        statement == Some(body),
+        given,
+        call.child_by_field_name("arguments"),
+    ) else {
+        return false;
+    };
+    let mut before = own_code(body);
+    before.retain(|n| n.start_byte() < call.start_byte());
+    let returns = before
+        .iter()
+        .any(|n| n.kind() == "return_statement" && !n.byte_range().contains(&call.start_byte()));
+    let set = |name: &str| {
+        let mut left = before.iter().filter_map(|n| match n.kind() {
+            "named_expression" => n.child_by_field_name("name"),
+            _ => n.child_by_field_name("left"),
+        });
+        left.any(|l| !mentions(text(l), name).is_empty())
+    };
+    let own = |arg: Node| {
+        // `x`, `*args`, `**kwargs` or `x=x`.
+        let value = match arg.kind() {
+            "keyword_argument" => arg.child_by_field_name("value"),
+            "list_splat" | "dictionary_splat" => arg.named_child(0),
+            _ => Some(arg),
+        };
+        value.is_some_and(|v| {
+            v.kind() == "identifier" && !mentions(text(given), text(v)).is_empty() && !set(text(v))
+        })
+    };
+    !returns && children(args).into_iter().all(own)
 }
 
 /// Whether what is in this node may not run: under a condition, or in a loop, an `except` or a

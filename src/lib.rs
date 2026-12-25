@@ -1072,7 +1072,11 @@ impl<'a> Helpers<'a> {
         // The calls made for their checks first, so a function called both ways counts as those.
         let (first, rest): (Vec<_>, Vec<_>) = func.calls.iter().partition(|c| c.checking);
         for call in first.into_iter().chain(rest) {
-            let Some(found) = self.resolve(path, &call.callee, class) else {
+            let found = match call.callee.rsplit_once('.') {
+                Some(("super()", name)) => self.parent(path, &of, name),
+                _ => self.resolve(path, &call.callee, class),
+            };
+            let Some(found) = found else {
                 continue;
             };
             let Some((module, helper)) = self
@@ -1743,6 +1747,18 @@ impl<'a> Helpers<'a> {
         }
         passed_on(module.imports().iter().rev(), name)
             .find_map(|(from, name)| self.function(path, from, name, seen))
+    }
+
+    /// The method that `super().name()` runs in the method `id` of `path`. Not of a setup or
+    /// teardown, which `providers` follows.
+    fn parent(&self, path: &str, id: &str, name: &str) -> Option<Found> {
+        if METHODS.contains(&name) {
+            return None;
+        }
+        let (class, _) = id.rsplit_once("::")?;
+        let (_, code) = self.module(path)?;
+        let mut bases = code.classes.get(class)?.iter();
+        bases.find_map(|base| self.method(path, base, name, &mut HashSet::new()))
     }
 
     /// The method `name` of `class` in `path`, or of the first base class that has it.

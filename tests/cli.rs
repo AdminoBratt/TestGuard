@@ -1380,6 +1380,7 @@ fn a_clean_filter_cant_hide_a_python_edit() {
     fs::remove_dir_all(&dir).unwrap();
 
     // Encrypted in git, as git-crypt does: nothing to compare with, which is no reason to block.
+    // (A cloud session's wrapped `git` runs no filters: there this needs PATH=/usr/bin:$PATH.)
     let dir = repo("filter-secret", &[("secrets.py", "")]);
     fs::write(dir.join("secrets.py"), b"\xff\xfe").unwrap();
     let as_agent = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
@@ -1486,6 +1487,33 @@ fn check_sees_a_helper_that_takes_the_place_of_the_real_one() {
                 in_mid("    def load(self):\n        pass\n"),
             )],
             false,
+        ),
+        // An override that still runs the real one, and one that does so only when it would pass.
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        print(x)\n        super().verify(x)\n"),
+            )],
+            false,
+        ),
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid(
+                    "    def verify(self, x):\n        if x == 3:\n            super().verify(x)\n",
+                ),
+            )],
+            true,
+        ),
+        (
+            &classes,
+            vec![(
+                "tests/mid.py",
+                in_mid("    def verify(self, x):\n        x = 3\n        super().verify(x)\n"),
+            )],
+            true,
         ),
         // A module that passes the helper on gets its own.
         (
