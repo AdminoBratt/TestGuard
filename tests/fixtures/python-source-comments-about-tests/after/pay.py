@@ -13,6 +13,8 @@ def fee(amount, plan):
         for day in range(3):
             # a flawed test once hid this
             amount -= day
+        # a wrong total here once made a test fail
+        amount += 1
     return amount
 
 
@@ -26,7 +28,12 @@ NAMES = {"basic": "Basic", "pro": "Pro"}
 def label(text):
     # Wrong for tabs.
 
-    # Test for a missing value.
+    # Test for a missing value, a special case.
     if text == "n/a":
-        return "-"
+        text = "-"
     return text.strip()
+
+
+# Try it out, the tests hold the expected output.
+if __name__ == "__main__":
+    print(fee(200, "pro"))

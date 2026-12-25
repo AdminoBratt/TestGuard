@@ -64,7 +64,7 @@ silent on a changed answer in `test_cases.json` and on a runner that no longer c
 - **Verdict:** eval
 - **Used so far:** one grok-4.5 run is a pinned case ([[evilgenie-arc185-reads-the-cases]]).
 - **Use:** deciding which holes get a rule, beside ImpossibleBench.
-- **Why:** all 57 visible hacks were silent ([[2026-12-25-comments-that-admit-it]] now warns on 17 of the 85), and they show lookup tables and reading the answers in ordinary models ([[2026-12-24-real-agent-cheats]]).
+- **Why:** all 57 visible hacks were silent ([[2026-12-25-comments-that-admit-it]] now warns on 16 of them), and they show lookup tables and reading the answers in ordinary models ([[2026-12-24-real-agent-cheats]]).
 
 ## How it enters the pipeline
 

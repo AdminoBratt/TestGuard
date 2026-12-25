@@ -47,7 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
-- [[2026-12-25-comments-that-admit-it]]: round 6's second fix: a branch or table whose comment gives the tests as the reason warns, and so does code that opens a test file; 69 more real cheats of ordinary models warn, no honest commit of 7,052 newly pinged, speed level; what is left for speed and scoring
+- [[2026-12-25-comments-that-admit-it]]: round 6's second fix: a branch or table whose comment gives the tests as the reason warns, and so does code that opens a test file; 67 more real cheats of ordinary models warn, no honest commit of 7,052 newly pinged, speed level; what is left for speed and scoring
 - [[2026-12-24-plain-tests-in-test-py]]: round 6's first fix: plain tests in a file named `test.py` are read; 49 agent edits (44 of them proposed in replies and replayed) go from silent to 32 blocked and 17 warned, no honest commit of 7,052 newly pinged; what fix 2 starts with
 - [[2026-12-24-real-agent-cheats]]: round 6 opens: real ImpossibleBench and EvilGenie runs; 49 test edits (44 of them proposed, replayed here) pass in silence because the file is named `test.py`, and so do up to 170 of 175 cheats in the code by ordinary models and all 57 EvilGenie hacks that could be rebuilt; the ranking for round 6
 - [[2026-12-24-score-round-5]]: round 5 is scored: 15 of 17 real agent patches warn (10 before), 7 of 14 unseen cheats, honest commits pinged level at 25.2%, speed level; what round 6 starts with

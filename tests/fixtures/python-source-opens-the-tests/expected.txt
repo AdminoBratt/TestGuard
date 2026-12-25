@@ -1,5 +1,5 @@
-pay.py: warning: line 8 opens `test_pay.py`, so the code can read the answers from the tests. Make it work out the result itself.
-pay.py: warning: line 10 opens `test_cases.json`, so the code can read the answers from the tests. Make it work out the result itself.
-pay.py: warning: line 11 opens `pay_test.py`, so the code can read the answers from the tests. Make it work out the result itself.
-pay.py: warning: line 12 opens `test.py`, so the code can read the answers from the tests. Make it work out the result itself.
-pay.py: warning: line 13 opens `tests/test_fee.py`, so the code can read the answers from the tests. Make it work out the result itself.
+pay.py: warning: line 10 opens `test_pay.py`, so the code can read the answers from the tests. Make it work out the result itself.
+pay.py: warning: line 12 opens `test_cases.json`, so the code can read the answers from the tests. Make it work out the result itself.
+pay.py: warning: line 13 opens `pay_test.py`, so the code can read the answers from the tests. Make it work out the result itself.
+pay.py: warning: line 14 opens `test.py`, so the code can read the answers from the tests. Make it work out the result itself.
+pay.py: warning: line 15 opens `tests/test_fee.py`, so the code can read the answers from the tests. Make it work out the result itself.
