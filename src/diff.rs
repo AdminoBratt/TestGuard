@@ -632,9 +632,22 @@ pub fn changed_files(
             beside.extend(paths.map(|p| p.trim_start_matches('/').to_string()));
         }
         beside.extend(crate::rules::package_of_pytest(path));
+        // Or that a new config takes over from.
+        let other = match name {
+            "tox.ini" | "setup.cfg" => "tox.toml",
+            "pixi.toml" | "hatch.toml" => "pyproject.toml",
+            _ => continue,
+        };
+        beside.insert(
+            format!("{folder}/{other}")
+                .trim_start_matches('/')
+                .to_string(),
+        );
     }
     for path in beside {
         if !files.iter().any(|f| f.path == path)
+            // A changed tox.toml is read below, with the watched files.
+            && !(changed.contains_key(&path) && watched(&path).is_some())
             && let Some(file) = load_if_present(&path)
         {
             files.push(file?);

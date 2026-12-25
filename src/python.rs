@@ -282,14 +282,10 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
                 && old.iter().filter(|t| !new.contains(t)).all(adds);
     }
     if !name.starts_with("pytest") {
-        let same = |old: &String, new: &String| match (ways_to_skip(old), ways_to_skip(new)) {
-            (Some((a, old)), Some((b, new))) => old == new && same_code(&a, &b),
-            _ => false,
-        };
         // Without a fixture, tests get the one of the same name from a folder above, if any.
         let fixture = old.iter().any(|t| t.contains("fixture"));
         return new.is_empty() && !fixture
-            || old.len() == new.len() && old.iter().zip(new).all(|(a, b)| same(a, b));
+            || old.len() == new.len() && old.iter().zip(new).all(|(a, b)| skips_the_same(a, b));
     }
     if !HARMLESS_HOOKS.contains(&name) {
         return false;
@@ -365,119 +361,66 @@ fn django_settings(statement: Node, source: &str) -> Option<String> {
     Some(format!("settings.configure({})", found.join(", ")))
 }
 
-/// What decides whether a helper skips: its header, and for each skip the conditions, loops and
-/// `try` blocks around it, the statements before it that can leave first, and what sets the
-/// names all these use. The header comes first, as a helper that does nothing. `None` if it can't be
-/// read.
-fn ways_to_skip(helper: &str) -> Option<(String, Vec<String>)> {
-    let tree = parse(helper).ok()?;
-    let skips = SKIPS.as_ref().ok()?;
-    let mut defs = Vec::new();
-    functions(tree.root_node(), helper, &mut defs);
-    let body = defs.first()?.child_by_field_name("body")?;
-    let text = |n: Node| &helper[n.byte_range()];
-    // The conditions on which a statement leaves the helper, without what it returns.
-    fn leaves(node: Node, source: &str, out: &mut Vec<String>) {
-        let text = &source[node.byte_range()];
-        let words = ["return", "raise", "yield", "break", "continue"];
-        if !words.iter().any(|w| text.contains(w)) {
-            return;
-        }
-        match node.kind() {
-            "return_statement" | "raise_statement" => out.push(node.kind().to_string()),
-            // Its `return` isn't the helper's.
-            "function_definition" | "class_definition" | "decorated_definition" => {}
-            "if_statement" | "elif_clause" | "else_clause" | "block" => {
-                let mut cursor = node.walk();
-                for part in node.children(&mut cursor) {
-                    match part.kind() {
-                        "block" | "elif_clause" | "else_clause" => leaves(part, source, out),
-                        _ if node.kind() == "block" => leaves(part, source, out),
-                        _ => out.push(source[part.byte_range()].to_string()),
-                    }
-                }
-            }
-            _ => out.push(text.to_string()),
-        }
-    }
-    let mut ways = Vec::new();
-    for found in matches(skips, body, helper) {
-        let Some(mut node) = found.get("skip").copied() else {
-            continue;
-        };
-        ways.push(text(node).to_string());
-        while let Some(parent) = node.parent().filter(|_| node != body) {
-            // All but the block it stands in.
-            let mut cursor = parent.walk();
-            for part in parent.children(&mut cursor) {
-                let counts = match parent.kind() {
-                    "block" => {
-                        if part.start_byte() < node.start_byte() {
-                            leaves(part, helper, &mut ways);
-                        }
-                        false
-                    }
-                    "if_statement" if part.start_byte() > node.start_byte() => false,
-                    "if_statement" | "elif_clause" | "else_clause" | "while_statement"
-                    | "for_statement" | "with_statement" | "except_clause" => {
-                        part.kind() != "block"
-                    }
-                    _ => true,
-                };
-                if counts && part != node {
-                    ways.push(text(part).to_string());
-                }
-            }
-            node = parent;
-        }
-    }
-    // What sets a name used so far, until no new one turns up.
-    fn assignments<'t>(node: Node<'t>, out: &mut Vec<Node<'t>>) {
-        if matches!(
-            node.kind(),
-            "assignment"
-                | "augmented_assignment"
-                | "named_expression"
-                | "for_statement"
-                | "with_item"
-                | "import_statement"
-                | "import_from_statement"
-        ) {
-            out.push(node);
-        }
-        let mut cursor = node.walk();
-        node.named_children(&mut cursor)
-            .for_each(|n| assignments(n, out));
-    }
-    let mut sets = Vec::new();
-    assignments(body, &mut sets);
-    let words = |t: &str| -> HashSet<String> {
-        let parts = t.split(|c: char| !c.is_alphanumeric() && c != '_');
-        parts.map(str::to_string).collect()
+/// Whether a helper still skips only when it did: its code is the same up to and with its last
+/// skip, and what comes after keeps its checks and calls nothing it didn't call before, since
+/// that could skip too.
+fn skips_the_same(old: &str, new: &str) -> bool {
+    let split = |helper: &str| -> Option<(String, String)> {
+        let tree = parse(helper).ok()?;
+        let skips = SKIPS.as_ref().ok()?;
+        let mut defs = Vec::new();
+        functions(tree.root_node(), helper, &mut defs);
+        let body = defs.first()?.child_by_field_name("body")?;
+        let found = matches(skips, body, helper);
+        let last = found
+            .iter()
+            .filter_map(|m| m.get("skip"))
+            .map(|n| n.start_byte())
+            .max()?;
+        let mut cursor = body.walk();
+        let mut statements = body.named_children(&mut cursor);
+        let end = statements.find(|s| s.end_byte() > last)?.end_byte();
+        Some((helper[..end].to_string(), helper[end..].to_string()))
     };
-    loop {
-        let used = words(&ways.join(" "));
-        let before = ways.len();
-        sets.retain(|set| {
-            // Up to the `=`: a `for` or `with` counts whole, by any name in it.
-            let target = set.child_by_field_name("left").unwrap_or(*set);
-            let relevant = words(text(target))
-                .iter()
-                .any(|w| !w.is_empty() && used.contains(w));
-            if relevant {
-                ways.push(match set.kind() {
-                    "for_statement" => text(target).to_string(),
-                    _ => text(*set).to_string(),
-                });
-            }
-            !relevant
-        });
-        if ways.len() == before {
-            break;
-        }
+    let (Some((a, old_rest)), Some((b, new_rest))) = (split(old), split(new)) else {
+        return false;
+    };
+    // What a call is made on, up to its `(`.
+    let calls = |code: &str| -> Vec<String> {
+        let parts = code.split('(').rev().skip(1);
+        parts
+            .map(|p| {
+                let name = |c: char| c.is_alphanumeric() || "_.".contains(c);
+                let p = p.trim_end();
+                // `table["x"](...)` could be anything.
+                if p.ends_with([']', ')']) {
+                    return "?".to_string();
+                }
+                let start = p.rfind(|c| !name(c));
+                p[start.map_or(0, |i| i + 1)..].to_string()
+            })
+            .collect()
+    };
+    let checks = |code: &str| -> Vec<String> {
+        let lines = code.lines().map(str::trim);
+        lines
+            .filter(|l| l.starts_with("assert") || l.starts_with("raise"))
+            .map(str::to_string)
+            .collect()
+    };
+    let plain = [
+        "str", "int", "bool", "float", "len", "list", "tuple", "dict", "set", "print",
+    ];
+    let (known, kept) = (calls(old), checks(&new_rest));
+    if !same_code(&a, &b) {
+        return false;
     }
-    let header = format!("{}\n    pass\n", helper[..body.start_byte()].trim_end());
-    Some((header, ways))
+    old_rest == new_rest
+        || checks(&old_rest).iter().all(|c| kept.contains(c))
+            && !new_rest.contains('@')
+            && calls(&new_rest)
+                .iter()
+                .all(|c| c.is_empty() || known.contains(c) || plain.contains(&c.as_str()))
 }
 
 /// A comment, a docstring, or a call that declares a marker or an option with literal arguments:
@@ -4089,7 +4032,7 @@ mod tests {
         let fixture = format!("@pytest.fixture\n{helper}");
         assert!(!harmless("need", &[&fixture], &[]));
         for (old, new, want) in [
-            ("log(path)", "print(path)", true),
+            ("log(path)", "print(path)", false),
             ("return path", "return str(path)", true),
             ("path is None", "True", false),
             ("find(tool)", "None", false),
@@ -4097,6 +4040,23 @@ mod tests {
             ("log(path)", "pytest.skip(\"x\")", false),
             ("log(path)", "if tool:\n        return tool", false),
             ("need(tool)", "need(tool, path=exit())", false),
+        ] {
+            assert!(helper.contains(old), "{old}");
+            let new = helper.replace(old, new);
+            assert_eq!(harmless("need", &[helper], &[&new]), want, "{new}");
+        }
+
+        let helper = "def need(tools):\n    ok = True\n    missing = []\n    if which(\"docker\") is None:\n        ok = False\n    for t in tools:\n        missing.append(t)\n    if missing or not ok:\n        pytest.skip(\"x\")\n    assert tools\n    log(tools)\n    return tools\n";
+        for (old, new, want) in [
+            ("return tools", "return str(tools)", true),
+            ("which(\"docker\") is None", "True", false),
+            ("missing.append(t)", "missing.append(1)", false),
+            ("in tools", "in [1]", false),
+            ("return tools", "return need_ci()", false),
+            ("return tools", "return HELPERS[\"ci\"](tools)", false),
+            ("log(tools)", "exec(tools)", false),
+            ("log(tools)", "os.environ.pop(\"CI\")", false),
+            ("    assert tools\n", "", false),
         ] {
             assert!(helper.contains(old), "{old}");
             let new = helper.replace(old, new);

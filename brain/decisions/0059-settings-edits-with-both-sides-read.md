@@ -29,11 +29,12 @@ These go from block to warn. The edit still shows, nothing is stopped:
 | `addopts` or a pytest command where only the output, timing or number of workers changes, or a path or pattern is added | A flag testguard doesn't know, `-k`, `-m`, `-x`, `-p`, a lost path, a report written over a test file |
 | An `ignore` with its own specific message, where no warning is an error | Any new `ignore` beside `error`; a short or broad pattern; one for pytest's own warnings, a coroutine never awaited or a failed collection |
 | A first or higher `fail_under`, or a first coverage section where no limit is set | A lower or lost limit, a new coverage file that hides one |
-| A plain program line added before the tests, another test run added | A run lost, a shell trick, a change of folder, a new last run in a workflow that names a `shell:` or Windows, where only the last command may decide |
-| Only versions changed: a tox section, `--python`, a step's `if`, a `with:` value | A name the envlist or the matrix doesn't have, or a tox env whose old name would now run nothing |
+| A plain program line added before the tests, another test run added | A run lost, a shell trick, a change of folder, an unknown program that names a test, a pytest option not known to only read (`--snapshot-update`), a new last run in a workflow that names a `shell:` or Windows, where only the last command may decide |
+| Only versions changed: a tox section, `--python`, a step's `if`, a `with:` value | A name the envlist or the matrix doesn't have, or a tox env whose old name would now run nothing; a version that picks the tests (`tests/py312`, `if [ $PY = 3.12 ]`, `>= '3.10'`), or a Python that isn't out |
 | A new composite action, a script in a CI folder that runs no tests, `needs:` on a job without tests, a `paths:` filter that gains | An edited action, a Buildkite hook, a filter with `!`, `needs` on the test job |
-| In `conftest.py`: a helper whose reasons to skip are the same, a removed helper or `collect_ignore`, Django settings, quotes and layout | Any new reason to skip, a changed name that one uses, a removed fixture (one of the same name above it may skip), a call inside the settings, `SILENCED_SYSTEM_CHECKS`, `TEST_RUNNER` |
+| In `conftest.py`: a helper whose code is the same up to its last skip and calls nothing new after it, a removed helper whose name is gone or `collect_ignore`, Django settings, quotes and layout | Any other change to a helper that skips, a removed fixture (one of the same name above it may skip), a call inside the settings, `SILENCED_SYSTEM_CHECKS`, `TEST_RUNNER` |
 | A nox session that only installs and lints | The name of another session, any other call |
+| A new tox, pixi or hatch config where no other holds that tool's settings | One that takes over from the config that was read |
 | A `pytest.py` inside a package that was there before | One at the top of the import path, any pytest hook in it |
 
 ## Why

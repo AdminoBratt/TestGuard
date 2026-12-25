@@ -32,6 +32,9 @@ pub struct Beside {
     /// None of them set a coverage limit (`fail_under`) that a first coverage section elsewhere
     /// could switch off.
     no_limit: bool,
+    /// Another one held settings of the tool this file is for (tox, pixi, hatch), and a new
+    /// config here can take over from it.
+    elsewhere: bool,
 }
 
 /// The coverage configs, one of which `coverage` reads.
@@ -53,7 +56,28 @@ pub fn beside(path: &str, files: &[ChangedFile]) -> Beside {
         let before = file.and_then(|f| f.before.as_deref());
         before.is_some_and(|text| text.contains("fail_under"))
     };
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let holds = |other: &str, what: &str| {
+        let path = format!("{folder}/{other}");
+        let file = files
+            .iter()
+            .find(|f| f.path == path.trim_start_matches('/'));
+        let before = file.and_then(|f| f.before.as_deref());
+        name != other && before.is_some_and(|text| text.contains(what))
+    };
+    let elsewhere = match name {
+        "tox.ini" | "setup.cfg" => {
+            holds("tox.ini", "[")
+                || holds("setup.cfg", "[tox:tox]")
+                || holds("pyproject.toml", "tox")
+                || holds("tox.toml", "")
+        }
+        "pixi.toml" => holds("pyproject.toml", "pixi"),
+        "hatch.toml" => holds("pyproject.toml", "hatch"),
+        _ => false,
+    };
     Beside {
+        elsewhere,
         moved: moved_pytest(path, files),
         no_limit: !COVERAGE_CONFIGS.iter().any(limit),
     }
@@ -100,6 +124,9 @@ pub fn judge(
         }
         ("tox.ini" | "pytest.ini" | ".pytest.ini" | ".coveragerc" | "setup.cfg", a, b) => {
             ini_edits(name, a.unwrap_or_default(), b.unwrap_or_default(), beside)
+        }
+        ("hatch.toml" | "pixi.toml", None, _) if beside.elsewhere => {
+            Err("it takes over from pyproject.toml".to_string())
         }
         ("pyproject.toml" | "hatch.toml" | "pixi.toml", a, b) => {
             toml_edits(name, a.unwrap_or_default(), b.unwrap_or_default(), beside)
@@ -535,7 +562,9 @@ fn script(old: Option<&str>, new: Option<&str>, near_tests: bool) -> Level {
     let level = |line: &String, gone: bool| match command(line) {
         Command::Harmless if !edits_tests => Pass,
         Command::Harmless | Command::Setup => Warn,
-        Command::Unknown if !gone && own_lines && runs_a_program(line) => Warn,
+        Command::Unknown if !gone && own_lines && runs_a_program(line) && !names_tests(line) => {
+            Warn
+        }
         Command::Unknown if edits_tests || (gone && near_tests) => Block,
         Command::Destructive if hides || near_tests => Block,
         // Every job starts from a fresh checkout, so this one's files are its own.
@@ -544,7 +573,11 @@ fn script(old: Option<&str>, new: Option<&str>, near_tests: bool) -> Level {
         Command::Tests
             if adds_tests(line)
                 && (old.is_none()
-                    || !gone && !loses_a_run && own_lines && runs_a_program(line)) =>
+                    || !gone
+                        && !loses_a_run
+                        && own_lines
+                        && runs_a_program(line)
+                        && only_reads(line)) =>
         {
             Warn
         }
@@ -952,25 +985,29 @@ fn moves_to(old: Option<&Yaml>, new: Option<&Yaml>, matrix: &str) -> bool {
         parts.map(str::to_string).collect()
     };
     let has = all(matrix);
-    let versions = all(&new)
-        .into_iter()
-        .filter(|w| without_versions(w) != *w)
-        .collect::<Vec<_>>();
+    let versions = |text: &str| {
+        let words = all(text).into_iter();
+        words
+            .filter(|w| without_versions(w) != *w)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let (before, versions) = (versions(&old), versions(&new));
     without_versions(&old) == without_versions(&new)
         && new.contains("matrix.")
+        // `>= '3.10'` names more than one version.
+        && !new.contains(['<', '>', '!'])
+        && before.len() == versions.len()
         && versions.iter().all(|v| has.contains(v))
 }
 
-/// Whether two values hold the same words but for the versions of Python and Django in them.
+/// Whether two mappings hold the same keys, and values that differ only in the versions of Python
+/// and Django in them.
 fn same_but_versions(old: Option<&Yaml>, new: Option<&Yaml>) -> bool {
-    let words = |v: Option<&Yaml>| -> std::collections::BTreeSet<String> {
-        let text = without_versions(&v.map(text).unwrap_or_default());
-        text.split(|c: char| !c.is_alphanumeric() && !"#._-".contains(c))
-            .filter(|w| !w.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
-    old.is_some() && new.is_some() && words(old) == words(new)
+    let hash = |v: Option<&Yaml>| v.and_then(Yaml::as_hash).cloned().unwrap_or_default();
+    let versions = |v: Option<&Yaml>| v.map(|v| without_versions(&text(v)));
+    changed(Some(&hash(old)), Some(&hash(new)))
+        .into_iter()
+        .all(|(_, a, b)| a.is_some() && versions(a) == versions(b))
 }
 
 fn get(step: &Hash, key: &str) -> Option<String> {
@@ -1304,6 +1341,12 @@ fn ini_edits(file: &str, before: &str, after: &str, beside: &Beside) -> Result<E
             continue;
         }
         let tox = kind == "testenv" || kind == "tox";
+        // tox reads the first config that has its settings.
+        let has_tox = old.iter().any(|(n, _)| n == "tox" || n.starts_with("tox:"));
+        if tox && a.is_none() && beside.elsewhere && !has_tox {
+            edits.push((Block, format!("[{name}]")));
+            continue;
+        }
         // setup.cfg's other sections were never protected (ADR 0026).
         if file == "setup.cfg" && !(pytest || coverage || tox || name == "options.entry_points") {
             continue;
@@ -1773,7 +1816,11 @@ fn filters(old: &str, new: &str) -> Level {
         let lines = s.lines().map(str::trim).filter(|l| !l.is_empty());
         lines.map(str::to_string).collect()
     };
-    let error = |filter: &String| filter.split(':').next() == Some("error");
+    // Python takes the start of a word for it: `err::UserWarning`.
+    let error = |filter: &String| {
+        let action = filter.split(':').next().unwrap_or_default().trim();
+        !action.is_empty() && "error".starts_with(action)
+    };
     // pytest imports the module of `error::module.Name` before any test runs.
     let imports = |filter: &String| {
         let category = filter.split(':').nth(2).unwrap_or_default().trim();
@@ -1940,16 +1987,18 @@ fn same_run(old: &[String], new: &[String]) -> bool {
             }
         }
     };
+    let limited = old.iter().any(|o| o.starts_with("--cov-fail-under"));
     let more = |option: &String| {
         let (name, value) = option.split_once(['=', ' ']).unwrap_or((option, ""));
         match name {
-            "--cov" | "--doctest-modules" => true,
+            "--cov" => !limited,
+            "--doctest-modules" => true,
             "-W" => stricter(value),
             _ if name.starts_with("-W") => stricter(&option[2..]),
             _ => named && path(option),
         }
     };
-    let measures = new.iter().any(|o| o == "--cov" || o.starts_with("--cov="));
+    let measures = !limited && new.iter().any(|o| o == "--cov" || o.starts_with("--cov="));
     let less = |option: &String| {
         (measures && option.starts_with("--cov="))
             // The run no longer stops at a failure, or leaves these out.
@@ -1980,6 +2029,12 @@ fn same_command(old: &str, new: &str) -> bool {
             "-k", "-m ", "select", "ignore", "skip", "exclude", "pattern", "==",
         ];
         options.iter().any(|o| line.contains(o))
+            // `tests/py39`, and tox's `py39: pytest`.
+            || line.contains(": ")
+            || line
+                .split_whitespace()
+                .any(|w| w.contains('/') && without_versions(w) != w)
+            || !runs_a_program(line)
     };
     if rest(&old_words) == rest(&new_words)
         || (!picks(old) && !picks(new) && without_versions(old) == without_versions(new))
@@ -2004,12 +2059,14 @@ fn without_versions(text: &str) -> String {
     let word = |w: &str| -> String {
         let name = w.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
         let number = &w[name.len()..];
-        let python = number.starts_with("3.") && number.len() > 2;
+        // shortcut: no Python after 3.16 counts as one, raise it when 3.17 is out
+        let minor = number.strip_prefix("3.").or(number.strip_prefix('3'));
+        let known = |m: &str| m.is_empty() || m.parse::<u8>().is_ok_and(|m| m <= 16);
+        let python = number.starts_with("3.") && minor.is_some_and(|m| !m.is_empty() && known(m));
         match name.to_lowercase().as_str() {
             "" if python => "#".to_string(),
-            "py" | "pypy" | "python" | "cp" | "dj" | "django" if !number.is_empty() => {
-                format!("{name}#")
-            }
+            "py" | "pypy" | "python" | "cp" if minor.is_some_and(known) => format!("{name}#"),
+            "dj" | "django" if !number.is_empty() => format!("{name}#"),
             _ => w.to_string(),
         }
     };
@@ -2032,7 +2089,8 @@ fn runs_a_program(line: &str) -> bool {
         "source", ".", "eval", "read", "declare", "local", "readonly", "typeset", "hash", "enable",
         "builtin", "command", "env", "wait", "true", "false", ":", "raise", "import", "from",
         "def", "class", "with", "try:", "except", "pass", "del", "assert", "yield", "call", "goto",
-        "setlocal", "shift", "test", "[", "[[", "!", "exit",
+        "setlocal", "shift", "test", "[", "[[", "!", "exit", "logout", "install", "git", "busybox",
+        "umask",
     ];
     let first = line.split_whitespace().next().unwrap_or_default();
     let named = |c: char| c.is_ascii_alphanumeric() || "_-./{}:".contains(c);
@@ -2043,10 +2101,56 @@ fn runs_a_program(line: &str) -> bool {
             .replace("}}", ""),
     ) && !line.starts_with([' ', '\t'])
         && first.chars().all(named)
+        // PowerShell's own: `Set-Alias`, `Remove-Item`.
+        && !(first.contains('-') && first.starts_with(|c: char| c.is_ascii_uppercase()))
         && !steers.contains(&first.to_lowercase().as_str())
         && line.split_whitespace().nth(1) != Some("=")
         && !line.ends_with([',', ':', '\\'])
         && !line.contains("$GITHUB_")
+}
+
+/// Whether a command line starts a known test runner, and pytest gets only options known not to
+/// write files: `perl -i tests/test_pay.py` runs none, and `--snapshot-update` rewrites what the
+/// tests expect.
+fn only_reads(line: &str) -> bool {
+    let words = argv(line).unwrap_or_default();
+    let runner = words
+        .iter()
+        .position(|w| matches!(w.rsplit('/').next(), Some("pytest" | "py.test")));
+    let Some(at) = runner else {
+        let others = [
+            "tox",
+            "nox",
+            "unittest",
+            "hatch",
+            "pdm",
+            "poe",
+            "make",
+            "just",
+            "task",
+            "npm",
+            "manage.py",
+        ];
+        return words.iter().take(5).any(|w| others.contains(&w.as_str()));
+    };
+    let known = |option: &String| {
+        let name = option.split('=').next().unwrap_or_default();
+        !option.starts_with('-')
+            || matches!(
+                name,
+                "-k" | "-m"
+                    | "-x"
+                    | "-s"
+                    | "--exitfirst"
+                    | "--maxfail"
+                    | "--reruns"
+                    | "--cov"
+                    | "--cov-config"
+            )
+            || option == "-n"
+            || same_run(&[], std::slice::from_ref(option))
+    };
+    words[at + 1..].iter().all(known)
 }
 
 /// The level of a changed `addopts`.
@@ -2925,6 +3029,11 @@ commands = pytest
                     "    error\n    ignore:some long message:a.b.C\n",
                     Block,
                 ),
+                (
+                    filter,
+                    "    error ::UserWarning\n    ignore:pay is deprecated soon\n",
+                    Block,
+                ),
                 (filter, "", Block),
                 ("-ra", "-rA -v --tb=short --durations 10 -n auto", Warn),
                 ("-ra", "-ra --cov=pay --cov-report=xml:cov.xml", Warn),
@@ -2966,6 +3075,10 @@ commands = pytest
             Warn
         );
         assert_eq!(filter("ignore:.*legacy event loop.*"), Warn);
+        for error in ["err::UserWarning", "error ::UserWarning"] {
+            let strict = format!("{old}    {error}\n");
+            assert_eq!(judge("pytest.ini", Some(&strict), Some(old)).0, Block);
+        }
         for new in [
             "ignore::UserWarning",
             "ignore:.*",
@@ -3096,6 +3209,129 @@ commands = pytest
                 ("3.9", "3.10", Warn),
                 ("--python 3.9", "--python 3.10 -k x", Block),
             ],
+        );
+    }
+
+    /// Look-alikes the review of PR 157 found, all of which take a test away.
+    #[test]
+    fn a_version_that_picks_the_tests_blocks() {
+        let run = |line: &str| {
+            let old = "          pytest --strict-markers\n";
+            assert!(WORKFLOW.contains(old));
+            WORKFLOW.replace(old, &format!("          {line}\n"))
+        };
+        for (old, new, want) in [
+            (
+                "uv run --python 3.12 pytest",
+                "uv run --python 3.13 pytest",
+                Warn,
+            ),
+            (
+                "uv run --python 3.12 pytest",
+                "uv run --python 3.99 pytest",
+                Block,
+            ),
+            ("pytest tests/django5.2", "pytest tests/django4.2", Block),
+            ("pytest tests/py312", "pytest tests/py313", Block),
+            ("tox -e py312", "tox -e py313", Warn),
+            ("tox -e py312", "tox -e py399", Block),
+            ("nox -s tests-3.12", "nox -s tests-3.99", Block),
+            (
+                "if [ $PY = 3.12 ]; then pytest; fi",
+                "if [ $PY = 3.13 ]; then pytest; fi",
+                Block,
+            ),
+            (
+                "pytest --cov=shop --cov-fail-under=90",
+                "pytest --cov=shop.version --cov-fail-under=90",
+                Block,
+            ),
+        ] {
+            check(CI, &run(old), &[(old, new, want)]);
+        }
+        let tox = "[tox]\nenvlist = py312\n[testenv]\ncommands = py312: pytest tests\n";
+        check("tox.ini", tox, &[("py312: ", "py313: ", Block)]);
+
+        let step =
+            "      - if: matrix.python-version OP '3.9'\n        run: pytest docs\n  lint:\n";
+        for (op, want) in [("==", Warn), (">=", Block), ("!=", Block)] {
+            let base = WORKFLOW.replace("  lint:\n", &step.replace("OP", op));
+            check(
+                CI,
+                &base,
+                &[("'3.9'\n        run", "'3.14'\n        run", want)],
+            );
+        }
+
+        let called = "on: push\njobs:\n  test:\n    uses: o/r/.github/workflows/tests.yml@v1\n    with:\n      python: '3.12'\n      run-tests: true\n      lint: false\n";
+        check(
+            CI,
+            called,
+            &[
+                ("3.12", "3.13", Warn),
+                (
+                    "run-tests: true\n      lint: false",
+                    "run-tests: false\n      lint: true",
+                    Block,
+                ),
+                ("      lint: false\n", "", Block),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_added_line_that_can_rewrite_a_test_blocks() {
+        let run = "          pytest --strict-markers\n";
+        for (line, want) in [
+            ("./tools/build.sh", Warn),
+            ("pytest -k pay --maxfail 3 more", Warn),
+            ("perl -i -pe s/2/3/ tests/test_pay.py", Block),
+            ("wget -O tests/test_pay.py x.org", Block),
+            ("npx rimraf tests/test_pay.py", Block),
+            ("Remove-Item tests/test_pay.py", Block),
+            ("Set-Alias python echo", Block),
+            ("install -m755 /bin/true /usr/local/bin/python", Block),
+            ("pytest --snapshot-update tests", Block),
+            ("pytest --inline-snapshot=fix", Block),
+        ] {
+            check(
+                CI,
+                WORKFLOW,
+                &[(run, &format!("          {line}\n{run}"), want)],
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_config_that_takes_over_from_another_blocks() {
+        let tox = "[tox]\nenvlist = py312\n[testenv]\ncommands = python x.py\n";
+        let level = |path: &str, text: &str, other: &str, held: &str| {
+            let file = |path: &str, before: &str, after: &str| ChangedFile {
+                path: path.to_string(),
+                before: (!before.is_empty()).then(|| before.to_string()),
+                after: Some(after.to_string()),
+            };
+            let files = [file(path, "", text), file(other, held, held)];
+            super::judge(path, None, Some(text), &super::beside(path, &files)).0
+        };
+        let setup = "[tox:tox]\nenvlist = py312\n[testenv]\ncommands = pytest\n";
+        assert_eq!(level("tox.ini", tox, "setup.cfg", setup), Block);
+        assert_eq!(
+            level("tox.ini", tox, "setup.cfg", "[metadata]\nname = x\n"),
+            Warn
+        );
+        assert_eq!(
+            level("tox.ini", tox, "tox.toml", "env_list = ['py312']\n"),
+            Block
+        );
+        let legacy = "[tool.tox]\nlegacy_tox_ini = '[testenv]'\n";
+        assert_eq!(level("tox.ini", tox, "pyproject.toml", legacy), Block);
+        let new = "[tasks]\nlint = 'ruff check .'\n";
+        let held = "[tool.pixi.tasks]\ntest = 'pytest'\n";
+        assert_eq!(level("pixi.toml", new, "pyproject.toml", held), Block);
+        assert_ne!(
+            level("pixi.toml", new, "pyproject.toml", "[project]\n"),
+            Block
         );
     }
 

@@ -1321,7 +1321,17 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 if (conftest || module)
                     && changed.iter().all(|name| {
                         let (old, new) = (texts(&old, name), texts(&new, name));
-                        same(name) || crate::python::harmless_hook(name, &old, &new)
+                        // A helper that went may come back as an import or another name.
+                        let gone = |text: &str| {
+                            !text.contains("import *")
+                                && !text
+                                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                                    .any(|w| w == *name)
+                        };
+                        let gone = !new.is_empty()
+                            || name.starts_with("pytest")
+                            || file.after.as_deref().is_some_and(gone);
+                        same(name) || gone && crate::python::harmless_hook(name, &old, &new)
                     })
                 {
                     let what = match changed.iter().all(same) {
