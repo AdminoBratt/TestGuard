@@ -55,7 +55,7 @@ pub fn beside(path: &str, files: &[ChangedFile]) -> Beside {
     };
     Beside {
         moved: moved_pytest(path, files),
-        no_limit: !COVERAGE_CONFIGS.iter().any(|name| limit(&name)),
+        no_limit: !COVERAGE_CONFIGS.iter().any(limit),
     }
 }
 
