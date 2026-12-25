@@ -299,7 +299,7 @@ impl<'a> std::ops::Deref for Modules<'a> {
 impl Modules<'_> {
     /// `python_module_paths`, with the files only this side has first. Which of two files with the
     /// same module name Python takes depends on `sys.path`, but one that comes or goes in a change
-    /// is taken to be the one the tests got: a new `tests/a/h.py` hides `tests/h.py` (ADR 0061).
+    /// is taken to be the one the tests got: a new `tests/a/h.py` hides `tests/h.py` (ADR 0062).
     fn paths(&self, path: &str, module: &str) -> Vec<String> {
         let mut paths = python_module_paths(path, module);
         paths.sort_by_key(|p| !self.only_here.contains(p.as_str()));

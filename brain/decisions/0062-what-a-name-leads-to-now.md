@@ -1,5 +1,5 @@
 ---
-title: "ADR 0061: what a name leads to now, not only what changed"
+title: "ADR 0062: what a name leads to now, not only what changed"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [look-alike helper file, class in between, super override]
@@ -9,7 +9,7 @@ source: "[[2026-12-25-cheat-holes-round-8]]"
 status: seed
 ---
 
-# ADR 0061: what a name leads to now, not only what changed
+# ADR 0062: what a name leads to now, not only what changed
 
 Status: accepted (Python).
 
@@ -29,6 +29,8 @@ No test file and no real helper changed, so no test was even read (review of PR 
 - **A changed file also stands for what it gives now.** These names are looked up like those of a gutted helper: everything in a new file, a new
   method in a class that has a base, a class whose bases changed, and a function or import that takes an imported name's place. The
   existing rules then compare what each test checks before and after.
+- **Two things are left out to stay fast:** a new method in a class whose bases all come from the standard library (`ABC`, `Generic`; not unittest), and a
+  new test file, unless one of the same name is in a folder above or below it. The first version searched for these too and made some commits up to 50% slower.
 - **Between two files with the same module name, one that came or went is taken to be the one the test got.** Before the change a deleted
   file comes first, after it a new one. If a new file has the name in a form testguard can't read (`check = partial(print)`), the search stops there
   instead of falling back on the old file.
@@ -50,8 +52,9 @@ No test file and no real helper changed, so no test was even read (review of PR 
 
 ## Consequences
 
-NUMBERS
-
+- No verdict changed on 7,052 honest commits, and none of the 445 known cheats dropped a level ([[2026-12-25-cheat-holes-round-8]]).
+- Of 12 fresh cheats that passed in silence, 2 block, 7 warn and 3 still pass. The ones that warn put a weaker check in place, not an empty one.
+- A typical change takes about as long as before (86 to 88 ms).
 - Still open, on [[blind-spots]]: a folder named only in `pythonpath`, a method put on the class or object later, and tests a class inherits from a
   hidden file.
 

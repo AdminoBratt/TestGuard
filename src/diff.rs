@@ -1086,7 +1086,15 @@ pub fn changed_files(
     let mut weaker: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for file in files.iter().filter(|f| changed.contains_key(&f.path)) {
         let mut names = weaker_helpers(file);
-        names.extend(taking_over(file));
+        // Nothing imports a new test file, unless it hides one of the same name.
+        let hides = || {
+            tracked
+                .iter()
+                .any(|p| *p != file.path && can_hide(&file.path, p))
+        };
+        if file.before.is_some() || !is_python_test(&file.path, &files) || hides() {
+            names.extend(taking_over(file));
+        }
         names.extend(overriding(root, file));
         weaker.insert(file.path.clone(), names);
     }
@@ -1113,9 +1121,9 @@ pub fn changed_files(
             names.extend(weak.iter().cloned());
         }
         let by_module: HashSet<String> = naming(root, &tracked, &words).into_iter().collect();
-        let mut by_name = naming(root, &tracked, &names);
-        by_name.retain(|path| by_module.contains(path) || package_of(path, &weaker));
-        found.extend(by_name);
+        let mut may_use = tracked.clone();
+        may_use.retain(|path| by_module.contains(*path) || package_of(path, &weaker));
+        found.extend(naming(root, &may_use, &names));
         let mut read = HashSet::new();
         for path in found {
             load_configs(&path, &mut files, &mut no_config, &load_if_present)?;
@@ -1453,6 +1461,17 @@ fn module_word(path: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
+/// Whether an import can find `a` or `b`: the same module, in one folder or one above the other.
+fn can_hide(a: &str, b: &str) -> bool {
+    let word = module_word(a);
+    let folder = |path: &str| {
+        let path = path.trim_end_matches(".py").trim_end_matches("/__init__");
+        path[..path.len() - module_word(path).len()].to_string()
+    };
+    let (in_a, in_b) = (folder(a), folder(b));
+    word == module_word(b) && (in_a.starts_with(&in_b) || in_b.starts_with(&in_a))
+}
+
 /// The files in `paths` that hold one of `words` (`python::mentions`). Not `git grep`, which
 /// tries every word on every line: a new release of Django has thousands of them.
 fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> {
@@ -1567,10 +1586,24 @@ fn taking_over(file: &ChangedFile) -> BTreeSet<String> {
     };
     let had = imports(&before);
     let imported = |name: &str| had.iter().any(|(local, ..)| local == name || local == "*");
+    // `ABC` or `Generic[T]`: a base from the standard library has no check to replace, unless it is
+    // unittest's.
+    let plain = |base: &str| {
+        let from = before
+            .imports()
+            .iter()
+            .find(|i| python::in_import(base.split('[').next().unwrap_or(base), &i.local));
+        from.is_some_and(|i| {
+            python::in_standard_library(&i.module) && !i.module.starts_with("unittest")
+        })
+    };
     let functions = code.functions.keys().filter(|id| {
         !old.functions.contains_key(*id)
             && match id.rsplit_once("::") {
-                Some((class, _)) => old.classes.get(class).is_some_and(|b| !b.is_empty()),
+                Some((class, _)) => old
+                    .classes
+                    .get(class)
+                    .is_some_and(|bases| bases.iter().any(|b| !plain(b))),
                 None => imported(id),
             }
     });
