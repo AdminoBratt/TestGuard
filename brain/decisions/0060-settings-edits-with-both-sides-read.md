@@ -48,12 +48,13 @@ These go from block to warn. The edit still shows, nothing is stopped:
 
 ## Consequences
 
-- Honest commits blocked: 201 to 145 of 5,733 (3.5% to 2.5%). The 56 others warn. No commit of 7,052 got a new block or a new warning.
-- **It doesn't reach zero.** 128 of the 145 still block for a setting. Some are right to block (a test left out on purpose), others can't be
+- Honest commits blocked: 201 to 148 of 5,733 (3.5% to 2.6%). The 53 others warn. No commit of 7,052 got a new block or a new warning.
+- **It doesn't reach zero.** 131 of the 148 still block for a setting. Some are right to block (a test left out on purpose), others can't be
   decided from the diff (a rewritten `if:`, an inline script, a new `ignore` beside `error`).
 - None of the 375 known cheats and 17 real agent patches dropped a level, nor any case of the pinned and held-out sets.
 - 16 unseen cheats, scored blind: 12 blocked, 4 warned, none silent. Before this change 14 blocked and 2 warned. One of the two that dropped is closed since.
-- Slow list 7.68 s to 8.01 s (+4%), no commit over +10%.
+- Speed is level with `main`: slow list 5.43 s, a typical change 87 to 85 ms.
+- The review's 180 hand-made edits found six more ways past the first version, all closed. What only warns now is on [[blind-spots]].
 
 ## In short
 

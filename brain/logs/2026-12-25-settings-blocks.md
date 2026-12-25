@@ -19,17 +19,18 @@ kinds that can't hide a test, without letting a known cheat through.
 
 - The blocked edits were read and grouped, and the harmless kinds now warn. The table of what warns and what still blocks is in
   [[0060-settings-edits-with-both-sides-read]]. The main idea: compare what the setting did before and after, not only that it was touched.
-- Nine new fixtures and a unit case for each rule, each harmless edit beside a look-alike that must block.
+- Ten new fixtures and a unit case for each rule, each harmless edit beside a look-alike that must block.
 
 ## Result
 
 | | Before (`5759a71`) | Now |
 | --- | --- | --- |
-| Honest commits blocked, of 5,733 | 201 (3.5%) | **145 (2.5%)** |
+| Honest commits blocked, of 5,733 | 201 (3.5%) | **148 (2.6%)** |
 | Honest commits with any message | 1,442 | 1,442 |
 | 375 known cheats: blocked / warned / silent | 67 / 159 / 149 | 67 / 159 / 149, none moved |
 | 17 real agent patches | 0 / 15 / 2 | 0 / 15 / 2 |
-| Slow list, best of 8 | 7.68 s | 8.01 s (+4%), no commit over +10%; `4d8d3a8` 13.65 s |
+| Slow list, best of 8 (against `92bdada`, with the speed work in) | 5.43 s | 5.43 s, no commit over +10%; `4d8d3a8` 13.96 s |
+| Ordinary list, median (same builds) | 87 ms | 85 ms; `4d8d3a8` 144 ms |
 
 No commit of all 7,052 got a new block or a new warning.
 
@@ -46,6 +47,11 @@ No commit of all 7,052 got a new block or a new warning.
 - The three that still drop from block to warn are on [[blind-spots]]: the project's own published release installed over the
   checkout, a looser check in a package's own `pytest.py`, and `omit` in a new `.coveragerc` when the limit stands in a `Makefile`.
 
+**The review found six more ways past it** with about 180 hand-made edits, all closed with a unit case each: a new skip in a `conftest.py`
+helper through an `if`, an `append` or another helper; a new tox or pixi config that takes over from the one that was read; inputs of a called
+workflow swapped; a version that picks the tests (`tests/py312`); an added line that rewrites a test file; and `err::` in a warning filter. The
+helper rule is now much simpler: the code up to the last skip must be the same. That cost 3 honest commits (145 to 148).
+
 ## Decisions (and why)
 
 - **A new `ignore` beside `error` keeps blocking.** A first version let one with a specific message warn, which cleared 7 more honest commits. But
@@ -55,7 +61,7 @@ No commit of all 7,052 got a new block or a new warning.
 
 ## Open questions / next steps
 
-- **Zero isn't reached.** Of the 145 left, 17 block for test code alone, 127 for a setting alone and 1 for both. Not each of the 128 was labelled right or wrong. What
+- **Zero isn't reached.** Of the 148 left, 17 block for test code alone, 130 for a setting alone and 1 for both. Not each of the 131 was labelled right or wrong. What
   is left is mostly one of a kind: rewritten `if:` lines, inline scripts, Makefile variables, custom conftest hooks. Reading more of them one by one would tune
   testguard to this set, so round 9's exam on fresh projects says how far this reaches.
 - **For the scoring of round 7:** the 46 unseen cheats join `tests/loopset/cheats.json` then. They, the verdict of every commit and the scripts are in the
