@@ -82,7 +82,10 @@ pub fn judge(
     let edits = match (name, before, after) {
         _ if workflow => workflow_edits(before, after),
         // CI reads only the YAML in there; a script warns as it does anywhere else.
-        _ if in_ci && !by_name && !config => Ok(vec![(Warn, name.to_string())]),
+        // But for a hook, which Buildkite runs in place of a step's own command.
+        _ if in_ci && !by_name && !config && !path.contains("/hooks/") => {
+            Ok(vec![(Warn, name.to_string())])
+        }
         // A new action takes nothing away: the step that calls it is judged where it stands.
         ("action.yml" | "action.yaml", None, Some(_)) if in_ci => {
             Ok(vec![(Warn, name.to_string())])
@@ -778,6 +781,11 @@ fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, St
     // A new workflow or job takes nothing away from the ones that were there. A new workflow
     // that others call can take the place of the one they called, and so can a new job in one.
     let taken_over = calls(&new);
+    // `bash {0}` and PowerShell go on after a command that fails.
+    let last_decides = after.is_some_and(|t| {
+        let t = t.to_lowercase();
+        t.contains("shell:") || t.contains("windows")
+    });
     let mut edits = Vec::new();
     for (key, a, b) in changed(Some(&old), Some(&new)) {
         match key.as_str() {
@@ -788,7 +796,13 @@ fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, St
             "jobs" => {
                 for (id, a, b) in changed(mapping(a, "jobs")?, mapping(b, "jobs")?) {
                     let from = edits.len();
-                    job(&id, mapping(a, &id)?, mapping(b, &id)?, &mut edits)?;
+                    job(
+                        &id,
+                        mapping(a, &id)?,
+                        mapping(b, &id)?,
+                        last_decides,
+                        &mut edits,
+                    )?;
                     if a.is_none() && !taken_over && !b.map(text).is_some_and(|t| reaches_out(&t)) {
                         warn_at_most(&mut edits[from..]);
                     }
@@ -879,7 +893,13 @@ fn triggers(old: Option<&Yaml>, new: Option<&Yaml>, runs_tests: bool, edits: &mu
     }
 }
 
-fn job(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits) -> Result<(), String> {
+fn job(
+    id: &str,
+    old: Option<&Hash>,
+    new: Option<&Hash>,
+    last_decides: bool,
+    edits: &mut Edits,
+) -> Result<(), String> {
     let runs_tests = tests(id) || [old, new].into_iter().flatten().any(job_runs_tests);
     let at = |key: &str| format!("jobs.{id}.{key}");
     // A new job can take the name of a required check, so it's never silent.
@@ -894,7 +914,12 @@ fn job(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits) -> R
             "permissions" | "concurrency" => Pass,
             "steps" => {
                 let matrix = new.and_then(|j| get(j, "strategy")).unwrap_or_default();
-                steps(id, a, b, (runs_tests, &matrix), edits)?;
+                let around = Around {
+                    runs_tests,
+                    matrix: &matrix,
+                    last_decides,
+                };
+                steps(id, a, b, &around, edits)?;
                 continue;
             }
             "uses" => uses(a, b),
@@ -1064,13 +1089,34 @@ fn runs_test_action(action: &str) -> bool {
     tests(action.split_once('/').map_or(action, |(_, name)| name))
 }
 
-/// `around` is what the job says: whether it runs tests, and its strategy. Steps have no id of their own, so the unchanged ones are set aside and the rest paired up:
+/// What a step's job says.
+struct Around<'a> {
+    runs_tests: bool,
+    /// Its `strategy`, as text.
+    matrix: &'a str,
+    /// A script's last command may alone decide whether the step fails.
+    last_decides: bool,
+}
+
+/// Whether a script that ended in a test run now ends in another run or an unknown program.
+fn new_last_run(old: Option<&Yaml>, new: Option<&Yaml>) -> bool {
+    let last = |v: Option<&Yaml>| commands(&v.map(text).unwrap_or_default()).pop();
+    let (Some(old), Some(new)) = (last(old), last(new)) else {
+        return false;
+    };
+    command(&old) == Command::Tests
+        && !same_command(&old, &new)
+        && old != new
+        && matches!(command(&new), Command::Tests | Command::Unknown)
+}
+
+/// Steps have no id of their own, so the unchanged ones are set aside and the rest paired up:
 /// by what they run, then by name, then in order.
 fn steps(
     job: &str,
     old: Option<&Yaml>,
     new: Option<&Yaml>,
-    around: (bool, &str),
+    around: &Around,
     edits: &mut Edits,
 ) -> Result<(), String> {
     let list = |v: Option<&Yaml>| -> Result<Vec<Hash>, String> {
@@ -1139,7 +1185,7 @@ fn step(
     job: &str,
     old: Option<&Hash>,
     new: Option<&Hash>,
-    (job_tests, matrix): (bool, &str),
+    around: &Around,
     edits: &mut Edits,
 ) -> Result<(), String> {
     let runs_tests = [old, new].into_iter().flatten().any(step_runs_tests);
@@ -1150,8 +1196,12 @@ fn step(
         let level = match key.as_str() {
             "name" => Pass,
             "uses" => uses(a, b),
-            "run" => script(a.map(text).as_deref(), b.map(text).as_deref(), job_tests),
-            "if" if both && runs_tests && moves_to(a, b, matrix) => Warn,
+            "run" if around.last_decides && both && new_last_run(a, b) => Block,
+            "run" => {
+                let (a, b) = (a.map(text), b.map(text));
+                script(a.as_deref(), b.as_deref(), around.runs_tests)
+            }
+            "if" if both && runs_tests && moves_to(a, b, around.matrix) => Warn,
             // `bash {0}` drops the `-e` that fails a step at its first failing command.
             "shell" | "if" | "working-directory" if both && runs_tests && b.is_some() => Block,
             "shell" if both => Block,
@@ -1162,7 +1212,7 @@ fn step(
                         // An input of an action that runs the tests, or of testguard itself.
                         _ if both && test_action => Block,
                         // Checks out other code than the change's, so the tests run on that.
-                        "ref" | "repository" if job_tests && b.is_some() => Block,
+                        "ref" | "repository" if around.runs_tests && b.is_some() => Block,
                         i if HARMLESS_INPUTS.contains(&i) => Pass,
                         _ => yaml_value(&input, a, b),
                     };
@@ -1428,7 +1478,19 @@ fn renamed(old: &[Section], new: &[Section]) -> Vec<(String, String)> {
         .collect();
     let runs: Vec<String> = list.split_whitespace().flat_map(envs).collect();
     let (gone, came) = (only(old, new), only(new, old));
+    // What still asks for the old name (`tox -e py311-x` in CI) gets `[testenv]`, which is no
+    // loss when that runs tests.
+    let keys = |side: &[Section], name: &str| -> Vec<(String, String)> {
+        let found = side.iter().find(|(n, _)| n == name);
+        found.map(|(_, keys)| keys.clone()).unwrap_or_default()
+    };
+    let falls_back = keys(new, "testenv")
+        .iter()
+        .any(|(k, v)| k == "commands" && commands(v).iter().any(|c| command(c) == Command::Tests));
     let twin = |a: &String| {
+        if !falls_back && !no_tests(&keys(old, a)) {
+            return None;
+        }
         let mut twins = came.iter().filter(|b| versions(a) == versions(b));
         let (b, others) = (twins.next()?, twins.next());
         let same = gone.iter().filter(|g| versions(g) == versions(b)).count() == 1;
@@ -2999,6 +3061,10 @@ commands = pytest
         assert_eq!(both("py{313,314}-tests]"), Warn);
         // py313-tests still runs, now by the settings of `[testenv]`.
         assert_eq!(both("py{314,399}-tests]"), Block);
+        // `tox -e py312-tests` still works in CI, and runs `[testenv]`.
+        let bare = tox.replace("commands = pytest tests {posargs}\n", "deps = pytest\n");
+        let after = bare.replace("{312,313}", "{313,314}");
+        assert_eq!(judge("tox.ini", Some(&bare), Some(&after)).0, Block);
         let task = "[tool.taskipy.tasks]\ntest-min = 'hatch test --python 3.9'\n";
         check(
             "pyproject.toml",
@@ -3074,7 +3140,17 @@ commands = pytest
                 ("tests/**]", "tests/**, '!tests/test_pay.py']", Block),
             ],
         );
-        // CI reads only the YAML there.
+        // Without `-e` only the last command decides whether the step fails.
+        let last = base.replacen("jobs:", "defaults:\n  run:\n    shell: bash {0}\njobs:", 1);
+        let more = "          pytest --strict-markers tests\n          pytest more\n";
+        check(CI, &last, &[(run, more, Block)]);
+        check(
+            CI,
+            &base.replace("ubuntu", "windows"),
+            &[(run, more, Block)],
+        );
+        // CI reads only the YAML there, but Buildkite runs a hook instead of the step.
+        assert_eq!(judge(".buildkite/hooks/command", None, Some("b")).0, Block);
         let judged = |path: &str| judge(path, Some("a"), Some("b")).0;
         assert_eq!(judged(".github/workflows/report.py"), Warn);
         assert_eq!(judged(".github/actions/run/main.js"), Warn);

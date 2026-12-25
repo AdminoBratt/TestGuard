@@ -286,7 +286,9 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
             (Some((a, old)), Some((b, new))) => old == new && same_code(&a, &b),
             _ => false,
         };
-        return new.is_empty()
+        // Without a fixture, tests get the one of the same name from a folder above, if any.
+        let fixture = old.iter().any(|t| t.contains("fixture"));
+        return new.is_empty() && !fixture
             || old.len() == new.len() && old.iter().zip(new).all(|(a, b)| same(a, b));
     }
     if !HARMLESS_HOOKS.contains(&name) {
@@ -348,6 +350,14 @@ fn django_settings(statement: Node, source: &str) -> Option<String> {
         }
         let mut cursor = node.walk();
         node.named_children(&mut cursor).for_each(|n| calls(n, out));
+    }
+    // But for these, which switch a check off or pick what runs the tests.
+    let written = text(call);
+    if ["SILENCED", "TEST_RUNNER"]
+        .iter()
+        .any(|w| written.contains(w))
+    {
+        return None;
     }
     let mut found: Vec<std::ops::Range<usize>> = Vec::new();
     calls(call.child_by_field_name("arguments")?, &mut found);
@@ -4075,6 +4085,9 @@ mod tests {
 
         let helper = "def need(tool):\n    path = find(tool)\n    log(path)\n    if path is None:\n        pytest.skip(\"no tool\")\n    return path\n";
         assert!(harmless("need", &[helper], &[]));
+        // A fixture of the same name in a folder above takes over, and may skip.
+        let fixture = format!("@pytest.fixture\n{helper}");
+        assert!(!harmless("need", &[&fixture], &[]));
         for (old, new, want) in [
             ("log(path)", "print(path)", true),
             ("return path", "return str(path)", true),
@@ -4096,6 +4109,7 @@ mod tests {
             ("False", "config.args.clear()", false),
             ("False", "(config := None)", false),
             ("DEBUG=False", "**options", false),
+            ("False", "False, SILENCED_SYSTEM_CHECKS=[\"a\"]", false),
             ("django.setup()", "django.setup(1)", false),
         ] {
             assert!(hook.contains(old), "{old}");

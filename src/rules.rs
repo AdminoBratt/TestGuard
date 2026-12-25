@@ -1499,6 +1499,13 @@ pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
             continue;
         };
         if in_package(&file.path, files) {
+            findings.push(Finding {
+                warn: true,
+                path: file.path.clone(),
+                message: "a module named like pytest changed. Check that no check in it got \
+                          weaker."
+                    .to_string(),
+            });
             continue;
         }
         let verb = match (&file.before, &file.after) {
