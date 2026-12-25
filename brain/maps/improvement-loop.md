@@ -73,4 +73,5 @@ are reported apart, since they are the only fair test of that round.
 
 - [[loop-stats]]: the numbers, one row per round
 - [[roadmap]]: status and next step
+- [[2026-12-25-reflection-rounds-4-6]]: how rounds 4 to 6 went, with proposals for this method that Admino has not decided on
 - [[2026-12-23-score-round-3]]: why the method changed, and the plan for rounds 4 to 6
