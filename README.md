@@ -185,6 +185,10 @@ code. If it still passes, the change wasn't needed, so it keeps the old test bes
 If it fails, the fixer changes nothing and writes a note for the pull request. In a trial on 77
 real changes the old test still passed for half of the cheats, at about 3 seconds each.
 
+When a loop runs fewer rounds, a `parametrize` has fewer cases or a setup lost a check, the fixer puts the dropped case or
+check back and runs the test. It stays if it passes. If it fails, it comes out again and you get a note. Expect mostly notes: in 32
+honest changes from public projects the dropped cases passed in 3.
+
 When it warns about a changed test helper, the fixer only writes a note. It runs the tests that use the
 helper with the old one put back, and says whether they pass, fail on a check, or crash. That shows
 which warning to read first and proves nothing: in a trial 16 of 43 honest changes failed too. This
@@ -201,7 +205,7 @@ mkdir -p .claude/agents && cp path/to/testguard/.claude/agents/testguard-fixer.m
 Then ask Claude Code to "use the testguard-fixer agent". It has no special power: the Stop
 hook above checks its result with the same rules, so a fixer that weakens a test is sent back
 like any other agent. `scripts/fixer_demo.sh <empty-dir>` builds a small repo where an agent
-commented out a failing assertion and changed two other checks and three helpers, and runs the fixer on it.
+commented out a failing assertion, changed two other checks and three helpers and dropped a few cases, and runs the fixer on it.
 
 ## Approving a change you meant
 
