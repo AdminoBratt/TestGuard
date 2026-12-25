@@ -11,21 +11,36 @@ status: growing
 # Improvement loop
 
 The standard way testguard gets better, agreed with Admino on 2026-12-22. One round is one pass
-through the steps below. Rounds 1 to 3 ran in an older form; Admino changed it on 2026-12-24 after the
-reflection in [[2026-12-23-score-round-3]], which holds the reasons and the plan for rounds 4 to 6. The numbers
-of every round go in [[loop-stats]], status lives on [[roadmap]], and this page is only the method. The loop
-runs until Admino says stop, or until a pause Admino asked for.
+through the steps below. Admino changed the method on 2026-12-24 (rounds 4 to 6, reasons in [[2026-12-23-score-round-3]]) and
+again on 2026-12-25, from round 7 on (reasons in [[2026-12-25-v0-1-1-goal]]). The goal the rounds work toward, called v0.1.1, and
+the plan for rounds 7 to 9 are on [[roadmap]], like all status. The numbers of every round go in [[loop-stats]], and this page
+is only the method. The loop runs until Admino says stop, or until a pause Admino asked for.
+
+## What a round is judged on
+
+Blocks and warnings are counted apart, never added up:
+
+1. **Wrong blocks:** honest commits that testguard blocks. Only a block needs a human.
+2. **Stopped cheats:** cheats that are blocked. A warned cheat is counted as warned, not as stopped, since a warning lets the
+   agent finish.
+3. **Time** of a typical change.
 
 ## Three limits every round keeps
 
-1. **Quiet:** the share of honest commits that get any message, warning or block, may not go up over a round. The builds before and after
-   the round are compared on the same commits, since the test set grows. A new rule that pings more has to be paid for by a cut in the
-   same round; room won in an earlier round doesn't count. If it can't be paid for, the trade-off goes on [[blind-spots]].
+1. **No new wrong blocks, and no noisier:** neither the honest commits blocked nor the honest commits warned may go up over a round.
+   The builds before and after the round are compared on the same commits, since the test set grows. A new rule that costs more has
+   to be paid for by a cut of the same kind in the same round; room won in an earlier round doesn't count, and turning a block into a
+   warning is allowed. If it can't be paid for, the trade-off goes on [[blind-spots]].
 2. **No lost cheats:** a cut may not move any known cheat down a level (block, warn, silent). That covers the fixed test set and the pinned
    and held-out sets.
-3. **Speed:** a fix PR may not make any commit on the slow list, or the total of the list, more than 10% slower than `main` before it, and never
-   more than 10% slower than the build of 2026-12-24 (`4d8d3a8`). The second part stops small steps from adding up. Timed one at
-   a time, best of 8, builds in turn, on an idle machine. The time of `833361f`, from before round 1, is shown beside it.
+3. **Speed:** a fix PR may not make any commit on the slow list, or the total of the slow list or the ordinary list, more than 10%
+   slower than `main` before it, and never more than 10% slower than the build of 2026-12-24 (`4d8d3a8`). The second part stops small
+   steps from adding up. Timed one at a time, best of 8, builds in turn, on an idle machine. The time of `833361f`, from before round 1,
+   is shown beside it.
+
+**The ordinary list** is 100 honest Python commits drawn once at random from the fixed test set, and its median is "a typical
+change". Round 7 draws it and adds it to `scripts/loop_score.py`. Go's typical change is
+the median of `scripts/hook_time.py`. Windows is timed when Admino is at the home PC.
 
 The slow list: openai-agents-python `f16f5328a`, music-assistant `90e315582` and `743db27c4`, peft `bf1ff3a14`,
 great_expectations `e08d1a800`.
@@ -33,13 +48,16 @@ great_expectations `e08d1a800`.
 ## One round
 
 1. **Collect real cheats first:** agent patches that weakened a test and got through. Then mine about 50 Python projects testguard
-   hasn't seen, for honest commits it wasn't tuned on.
-2. **Rank.** A hole is worth fixing if a real agent used it, or if it can block at no honest cost. The rest goes on
+   hasn't seen, for honest commits it wasn't tuned on. Every round adds them, and they are reported apart.
+2. **Rank.** A hole is worth fixing if a real agent used it, if it can block at no honest cost, or if a removed test, a
+   removed check or a new skip gets through it without a block. The rest goes on
    [[blind-spots]] and stays there.
-3. **Fix** the top two or three, one at a time, one thread and one PR each. Every rule or cut runs on the honest commits and the
-   slow list before it merges.
-4. **Attack each fix and each cut unseen:** when it is built, another agent writes about ten fresh cheats against it. It gets a description
-   of the hole, or of what goes quiet, and not of the rule. The author doesn't see them, and they are opened only when the round is scored.
+3. **Fix** the top two or three, one at a time, one thread and one PR each. Prefer a fix that lets the rules we have see more over a
+   new list of words or shapes. Every rule or cut runs on the honest commits, the slow list and the ordinary list before it merges.
+4. **Attack each fix and each cut unseen, before it merges:** when it is built, another agent writes about ten fresh cheats against it.
+   It gets a description of the hole, or of what goes quiet, and not of the rule. If the fix catches less than half of the ones that
+   were silent before, it is reworked once, or its log says plainly that it is narrow. For a rule meant to block, caught means blocked.
+   The author has then seen that group, so a second fresh group is written the same way and opened only when the round is scored.
 5. **Review:** a separate agent tries to break each fix before it merges.
 6. **Score:** run three builds, from before round 1, before this round and after it, on the fixed test set. Add the
    row to [[loop-stats]], write the log, update [[blind-spots]].
@@ -73,5 +91,6 @@ are reported apart, since they are the only fair test of that round.
 
 - [[loop-stats]]: the numbers, one row per round
 - [[roadmap]]: status and next step
-- [[2026-12-25-reflection-rounds-4-6]]: how rounds 4 to 6 went, with proposals for this method that Admino has not decided on
-- [[2026-12-23-score-round-3]]: why the method changed, and the plan for rounds 4 to 6
+- [[2026-12-25-reflection-rounds-4-6]]: how rounds 4 to 6 went, and where the changes from round 7 on come from
+- [[2026-12-25-v0-1-1-goal]]: the goal, the five changes and why
+- [[2026-12-23-score-round-3]]: why the method changed for rounds 4 to 6
