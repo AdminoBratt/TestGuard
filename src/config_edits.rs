@@ -1311,6 +1311,9 @@ fn ini(text: &str) -> Result<Vec<Section>, String> {
 fn ini_edits(file: &str, before: &str, after: &str, beside: &Beside) -> Result<Edits, String> {
     let (mut old, new) = (ini(before)?, ini(after)?);
     let mut edits = Vec::new();
+    if let Some(env) = left_behind(&old, &new) {
+        edits.push((Block, format!("no test command for {env}")));
+    }
     // An env that changed only the versions in its name is judged as the one it was.
     for (from, to) in renamed(&old, &new) {
         for (name, _) in old.iter_mut().filter(|(name, _)| *name == from) {
@@ -1491,6 +1494,143 @@ fn envs(name: &str) -> Vec<String> {
     .collect()
 }
 
+/// The names in a list of tox envs, or of factors before a command. A comma inside braces is a
+/// choice, any other one ends a name.
+fn env_names(list: &str) -> Vec<String> {
+    let mut depth = 0;
+    let list: String = list
+        .chars()
+        .map(|c| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            if c == ',' && depth == 0 { ' ' } else { c }
+        })
+        .collect();
+    list.split_whitespace().flat_map(envs).collect()
+}
+
+/// The envs a plain `tox` runs.
+fn env_list(sections: &[Section]) -> Vec<String> {
+    let tox = sections
+        .iter()
+        .find(|(name, _)| name == "tox" || name == "tox:tox");
+    let list = tox.and_then(|(_, keys)| {
+        let list = keys.iter().find(|(k, _)| k == "envlist" || k == "env_list");
+        list.map(|(_, v)| env_names(v))
+    });
+    list.unwrap_or_default()
+}
+
+/// The envs that `[gh-actions]` (`3.12: py312`) or `[gh]` (`3.12 = py312`) runs in CI.
+fn ci_envs(sections: &[Section]) -> Vec<String> {
+    let maps = sections.iter().filter(|(name, _)| name.starts_with("gh"));
+    let maps = maps.flat_map(|(_, keys)| keys.iter().filter(|(k, _)| k == "python"));
+    maps.flat_map(|(_, v)| v.lines())
+        .filter_map(|l| l.split_once([':', '=']))
+        .flat_map(|(_, envs)| env_names(envs))
+        .collect()
+}
+
+/// The commands tox runs in `env`, by the factors before them (`py311: pytest`). `None` when the
+/// env takes its settings from one this doesn't follow (`base`).
+fn env_commands(sections: &[Section], env: &str) -> Option<Vec<String>> {
+    let own = sections.iter().find(|(name, _)| {
+        let names = name.strip_prefix("testenv:").map(env_names);
+        names.is_some_and(|names| names.iter().any(|n| n == env))
+    });
+    let shared = sections.iter().find(|(name, _)| name == "testenv");
+    let get = |section: Option<&Section>, key: &str| {
+        let found = section.and_then(|(_, keys)| keys.iter().find(|(k, _)| k == key));
+        found.map(|(_, v)| v.clone())
+    };
+    if get(own, "base").or(get(shared, "base")).is_some() {
+        return None;
+    }
+    let mut all = Vec::new();
+    for key in ["commands_pre", "commands", "commands_post"] {
+        let mut lines = commands(&get(own, key).or(get(shared, key)).unwrap_or_default());
+        // `{[base]commands}`: another section's, at most a few steps away.
+        for _ in 0..5 {
+            lines = lines
+                .iter()
+                .filter_map(|line| for_env(line, env))
+                .flat_map(|line| {
+                    let there = line.strip_prefix("{[").and_then(|l| l.strip_suffix('}'));
+                    let there = there.and_then(|l| l.split_once(']'));
+                    let value = there.and_then(|(section, key)| {
+                        get(sections.iter().find(|(name, _)| name == section), key)
+                    });
+                    value.map_or(vec![line.clone()], |v| commands(&v))
+                })
+                .collect();
+        }
+        all.extend(lines);
+    }
+    Some(all)
+}
+
+/// The command without its factors, or `None` when they leave this env out.
+fn for_env(line: &str, env: &str) -> Option<String> {
+    let line = line.trim();
+    let factors = line.split_once(':').filter(|(factors, rest)| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "_.-,!{}".contains(c);
+        rest.starts_with([' ', '\t']) && factors.replace(", ", ",").chars().all(plain)
+    });
+    let Some((factors, command)) = factors else {
+        return Some(line.to_string());
+    };
+    let command = command.trim().to_string();
+    // `py3{10-14}` is a range, which `envs` doesn't read.
+    let mut inside = factors.split('{').skip(1);
+    if inside.any(|choice| choice.split('}').next().unwrap_or_default().contains('-')) {
+        return Some(command);
+    }
+    let has = |factor: &str| match factor.strip_prefix('!') {
+        Some(factor) => !env.split('-').any(|f| f == factor),
+        None => env.split('-').any(|f| f == factor),
+    };
+    let mut names = env_names(factors).into_iter();
+    names
+        .any(|name| name == env || name.split('-').all(has))
+        .then_some(command)
+}
+
+/// The tox env that now runs in place of one that ran the tests, and has no test command itself:
+/// the command stayed behind under the old name (`py311: pytest`), so tox passes without a test.
+fn left_behind(old: &[Section], new: &[Section]) -> Option<String> {
+    // Reporting on a test run isn't one.
+    let runs = |line: &String| {
+        let mut words = line.split_whitespace().skip_while(|w| *w != "coverage");
+        let reports = words.nth(1).is_some_and(|w| w != "run");
+        command(line) == Command::Tests && tests(line) && !reports
+    };
+    let ran = |env: &String| env_commands(old, env).filter(|all| all.iter().any(runs));
+    let idle = |env: &String, before: &[String]| {
+        env_commands(new, env).is_some_and(|all| {
+            // A command the old env didn't have may run the tests in its own way.
+            let other = |c: &String| command(c) >= Command::Unknown && !before.contains(c);
+            !all.iter().any(|c| runs(c) || other(c))
+        })
+    };
+    [(env_list(old), env_list(new)), (ci_envs(old), ci_envs(new))]
+        .into_iter()
+        .find_map(|(was, now)| {
+            let gone: Vec<&String> = was.iter().filter(|e| !now.contains(e)).collect();
+            let came: Vec<&String> = now.iter().filter(|e| !was.contains(e)).collect();
+            let replaced = gone.iter().find_map(|a| {
+                let before = ran(a)?;
+                let twin =
+                    |b: &&&String| without_versions(a) == without_versions(b) && idle(b, &before);
+                came.iter().find(twin).map(|b| b.to_string())
+            });
+            replaced.or_else(|| {
+                // Or no env that is left runs any.
+                let before: Vec<String> = was.iter().filter_map(ran).flatten().collect();
+                let none = !gone.is_empty() && !before.is_empty() && !now.is_empty();
+                (none && now.iter().all(|e| idle(e, &before))).then(|| now.join(", "))
+            })
+        })
+}
+
 /// The sections for tox envs whose name changed only in its versions, old and new, when every
 /// env that tox still runs keeps the section it had.
 fn renamed(old: &[Section], new: &[Section]) -> Vec<(String, String)> {
@@ -1506,24 +1646,10 @@ fn renamed(old: &[Section], new: &[Section]) -> Vec<(String, String)> {
         all.dedup();
         all
     };
-    let tox = new
-        .iter()
-        .find(|(name, _)| name == "tox" || name == "tox:tox");
-    let list = tox.and_then(|(_, keys)| {
-        let list = keys.iter().find(|(k, _)| k == "envlist" || k == "env_list");
-        list.map(|(_, v)| v)
-    });
-    let Some(list) = list else { return Vec::new() };
-    // A comma inside braces is a choice, any other one ends an env.
-    let mut depth = 0;
-    let list: String = list
-        .chars()
-        .map(|c| {
-            depth += i32::from(c == '{') - i32::from(c == '}');
-            if c == ',' && depth == 0 { ' ' } else { c }
-        })
-        .collect();
-    let runs: Vec<String> = list.split_whitespace().flat_map(envs).collect();
+    let runs = env_list(new);
+    if runs.is_empty() {
+        return Vec::new();
+    }
     let (gone, came) = (only(old, new), only(new, old));
     // What still asks for the old name (`tox -e py311-x` in CI) gets `[testenv]`, which is no
     // loss when that runs tests.
@@ -2316,6 +2442,9 @@ fn toml_edits(name: &str, before: &str, after: &str, beside: &Beside) -> Result<
             edits.push((level, format!("[tool.{tool}]")));
         }
     }
+    if let Some(env) = left_behind(&tox_sections(&old), &tox_sections(&new)) {
+        edits.push((Block, format!("tool.tox: no test command for {env}")));
+    }
     let find = |side: &[Setting], path: &[String]| {
         side.iter().find(|(p, _)| p == path).map(|(_, v)| v.clone())
     };
@@ -2391,6 +2520,41 @@ fn toml_edits(name: &str, before: &str, after: &str, beside: &Beside) -> Result<
         edits.push((level, path.join(".")));
     }
     Ok(edits)
+}
+
+/// tox's own TOML settings as the sections of a tox.ini, as far as `left_behind` reads them.
+fn tox_sections(settings: &[Setting]) -> Vec<Section> {
+    let mut all: Vec<Section> = Vec::new();
+    for (path, value) in settings {
+        let keys: Vec<&str> = path.iter().map(String::as_str).collect();
+        let (section, key) = match keys[..] {
+            ["tool", "tox", key] => ("tox".to_string(), key),
+            ["tool", "tox", "env_run_base", key] => ("testenv".to_string(), key),
+            ["tool", "tox", "env", env, key] => (format!("testenv:{env}"), key),
+            _ => continue,
+        };
+        let commands = key.starts_with("commands");
+        let text = match value.as_array().filter(|_| !commands) {
+            Some(names) => {
+                let names: Option<Vec<&str>> = names.iter().map(|n| n.as_str()).collect();
+                names.map(|names| names.join("\n"))
+            }
+            None if commands => argvs(&Some(value.clone())),
+            None => None,
+        };
+        // What can't be read is as good as taken from elsewhere.
+        let pair = match (key, text) {
+            (_, Some(text)) => (key.to_string(), text),
+            ("base", _) => ("base".to_string(), String::new()),
+            _ if commands => ("base".to_string(), String::new()),
+            _ => continue,
+        };
+        match all.iter_mut().find(|(name, _)| *name == section) {
+            Some((_, keys)) => keys.push(pair),
+            None => all.push((section, vec![pair])),
+        }
+    }
+    all
 }
 
 /// tox's commands in TOML, each a list of words, as one command per line. `None` if one holds
@@ -3370,6 +3534,71 @@ commands = pytest
                 &[(run, &format!("          {line}\n{run}"), want)],
             );
         }
+    }
+
+    /// `tox` passes without a test when the new env has no test command (ADR 0061).
+    #[test]
+    fn a_test_command_left_under_the_old_env_blocks() {
+        let tox = "[tox]\nenvlist = py311, lint\n[testenv]\ndeps = pytest\ncommands =\n    coverage erase\n    py311: pytest tests\n    !lint: python -m pip list\n    lint: ruff check .\n";
+        check(
+            "tox.ini",
+            tox,
+            &[
+                ("envlist = py311", "envlist = py312", Block),
+                ("envlist = py311", "envlist = py3{12,13}", Block),
+                ("envlist = py311", "envlist = unit", Block),
+                ("envlist = py311", "envlist = py311, py312", Warn),
+                ("envlist = py311", "envlist = py311, docs", Warn),
+            ],
+        );
+        for (line, want) in [
+            ("py311: pytest tests", Block),
+            ("py310,py311: pytest tests", Block),
+            ("py3{10,11}: pytest tests", Block),
+            ("!py312: pytest tests", Block),
+            ("pytest tests", Warn),
+            ("!lint: pytest tests", Warn),
+            ("py3{11,12}: pytest tests", Warn),
+            ("py3{10-14}: pytest tests", Warn),
+            ("py311: pytest tests\n    py312: python run_all.py", Warn),
+            ("py311: pytest tests\n    py312: pytest -n4 tests", Warn),
+        ] {
+            let base = tox.replace("py311: pytest tests", line);
+            check(
+                "tox.ini",
+                &base,
+                &[("envlist = py311", "envlist = py312", want)],
+            );
+        }
+
+        // In a section of its own, behind a reference, in the CI map, and in TOML.
+        let own = "[tox]\nenvlist = py311\n[testenv]\ncommands = python -m pip list\n[testenv:py311]\ncommands = pytest\n";
+        check(
+            "tox.ini",
+            own,
+            &[("envlist = py311", "envlist = py312", Block)],
+        );
+        let base = "[tox]\nenvlist = py311\n[testenv]\ncommands = {[base]all}\n[base]\nall =\n    py311: pytest\n";
+        check(
+            "tox.ini",
+            base,
+            &[("envlist = py311", "envlist = py312", Block)],
+        );
+        let same = base.replace("py311: pytest", "pytest");
+        check(
+            "tox.ini",
+            &same,
+            &[("envlist = py311", "envlist = py312", Warn)],
+        );
+        let map = "[tox]\nenvlist = py311, py312\n[gh-actions]\npython =\n    3.11: py311\n[testenv]\ncommands =\n    py311: pytest\n    py312: python -m pip list\n";
+        check("tox.ini", map, &[("3.11: py311", "3.12: py312", Block)]);
+        let toml = "[tool.tox]\nenv_list = ['py311']\n[tool.tox.env_run_base]\ncommands = [['python', '-m', 'pip', 'list']]\n[tool.tox.env.py311]\ncommands = [['pytest']]\n";
+        check("pyproject.toml", toml, &[("['py311']", "['py312']", Block)]);
+        let same = toml.replace("[['python', '-m', 'pip', 'list']]", "[['pytest']]");
+        check("pyproject.toml", &same, &[("['py311']", "['py312']", Warn)]);
+        // A command this can't read may be the tests.
+        let same = toml.replace("['python', '-m', 'pip', 'list']", "{ replace = 'ref' }");
+        check("pyproject.toml", &same, &[("['py311']", "['py312']", Warn)]);
     }
 
     #[test]

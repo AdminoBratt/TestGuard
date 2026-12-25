@@ -1318,9 +1318,32 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 };
                 let same =
                     |name: &&str| crate::python::same_hook(&texts(&old, name), &texts(&new, name));
+                let python = files.iter().filter(|f| f.path.ends_with(".py"));
+                let before: Vec<&str> =
+                    python.clone().filter_map(|f| f.before.as_deref()).collect();
+                let after: Vec<&str> = python.filter_map(|f| f.after.as_deref()).collect();
+                let mut gone_options = crate::python::gone_options(&old, &before, &after);
+                // A script or config that ran the tests with it was changed too.
+                let runs = |f: &&ChangedFile| {
+                    let other = [".py", ".md", ".rst"].iter().any(|e| f.path.ends_with(e));
+                    f.before != f.after && !other
+                };
+                gone_options.retain(|option| {
+                    let passed = |f: &ChangedFile| {
+                        let text = f.before.as_deref().unwrap_or_default().replace('-', "_");
+                        text.contains(&format!("__{option}"))
+                    };
+                    !files.iter().filter(runs).any(passed)
+                });
                 if (conftest || module)
                     && changed.iter().all(|name| {
-                        let (old, new) = (texts(&old, name), texts(&new, name));
+                        let (mut old, new) = (texts(&old, name), texts(&new, name));
+                        if matches!(*name, "pytest_addoption" | "pytest_configure") {
+                            old = old
+                                .iter()
+                                .filter_map(|t| crate::python::without_options(t, &gone_options))
+                                .collect();
+                        }
                         // A helper that went may come back as an import or another name.
                         let gone = |text: &str| {
                             !text.contains("import *")

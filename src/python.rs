@@ -167,8 +167,10 @@ pub(crate) fn tokens(
 }
 
 /// Whether two versions of a hook run the same code: only comments, docstrings, type hints, the
-/// reason given to `pytest.skip`, or its looks (`answers::same_code`) differ.
+/// reason given to `pytest.skip`, its looks (`answers::same_code`) or its wording (`reworded`)
+/// differ.
 fn same_code(old: &str, new: &str) -> bool {
+    let (old, new) = (&reworded(old), &reworded(new));
     let code = |source: &str| -> Result<Vec<String>, String> {
         let text = |n: Node| &source[n.byte_range()];
         let words = |n: Node| n.kind() == "string" && !text(n).contains('{');
@@ -215,10 +217,264 @@ fn same_code(old: &str, new: &str) -> bool {
     a == b || (plain_hints(old) && plain_hints(new) && crate::answers::same_code(old, new))
 }
 
-/// A type hint of plain names, which calls nothing.
+/// The code with what can be said in two ways said in one (ADR 0061): an `if` that holds only
+/// another `if` as one `and`, the old `@pytest.mark.tryfirst` as `@pytest.hookimpl(tryfirst=True)`,
+/// and a hook without the arguments it never uses, since pytest passes them by name.
+fn reworded(source: &str) -> String {
+    fn conjuncts<'t>(node: Node<'t>, out: &mut Vec<Node<'t>>) {
+        let field = |name| node.child_by_field_name(name);
+        match node.kind() {
+            "parenthesized_expression" => {
+                let mut cursor = node.walk();
+                let mut inner = node.named_children(&mut cursor);
+                if let Some(inner) = inner.find(|n| n.kind() != "comment") {
+                    conjuncts(inner, out);
+                }
+            }
+            "boolean_operator" if field("operator").is_some_and(|o| o.kind() == "and") => {
+                for side in ["left", "right"].into_iter().filter_map(field) {
+                    conjuncts(side, out);
+                }
+            }
+            _ => out.push(node),
+        }
+    }
+    // The `if` that is all there is in the block of `node`, when no `else` belongs to either.
+    fn only_if(node: Node) -> Option<Node> {
+        let block = node.child_by_field_name("consequence")?;
+        let mut cursor = block.walk();
+        let mut inside = block
+            .named_children(&mut cursor)
+            .filter(|n| n.kind() != "comment");
+        let inner = inside.next().filter(|n| n.kind() == "if_statement")?;
+        (inside.next().is_none() && inner.child_by_field_name("alternative").is_none())
+            .then_some(inner)
+    }
+    type Edits = Vec<(std::ops::Range<usize>, String)>;
+    // `last` is whether nothing follows an `elif` in its `if`.
+    fn walk(node: Node, last: bool, source: &str, out: &mut Edits) {
+        let text = |n: Node| source[n.byte_range()].to_string();
+        let mut node = node;
+        match node.kind() {
+            "if_statement" | "elif_clause" => {
+                let Some(first) = node.child_by_field_name("condition") else {
+                    return;
+                };
+                let (mut all, mut end) = (Vec::new(), first.end_byte());
+                conjuncts(first, &mut all);
+                let mut alone = last && node.child_by_field_name("alternative").is_none();
+                while let Some(inner) = only_if(node).filter(|_| alone) {
+                    let Some(next) = inner.child_by_field_name("condition") else {
+                        return;
+                    };
+                    conjuncts(next, &mut all);
+                    (node, end, alone) = (inner, next.end_byte(), true);
+                }
+                if all.len() > 1 {
+                    let all: Vec<String> = all.iter().map(|n| format!("({})", text(*n))).collect();
+                    out.push((first.start_byte()..end, all.join(" and ")));
+                }
+            }
+            "decorator" => {
+                let name = text(node);
+                let name = name.trim().strip_prefix("@pytest.mark.");
+                if let Some(name @ ("tryfirst" | "trylast" | "hookwrapper")) = name {
+                    out.push((node.byte_range(), format!("@pytest.hookimpl({name}=True)")));
+                }
+                return;
+            }
+            "function_definition" => out.extend(unused_arguments(node, source)),
+            _ => {}
+        }
+        let mut cursor = node.walk();
+        let children: Vec<Node> = node.children(&mut cursor).collect();
+        for (i, child) in children.iter().enumerate() {
+            let more = |n: &Node| matches!(n.kind(), "elif_clause" | "else_clause");
+            walk(*child, !children[i + 1..].iter().any(more), source, out);
+        }
+    }
+    let Ok(tree) = parse(source) else {
+        return source.to_string();
+    };
+    let mut edits = Vec::new();
+    walk(tree.root_node(), true, source, &mut edits);
+    let mut out = source.to_string();
+    edits.sort_by_key(|(at, _)| std::cmp::Reverse(at.start));
+    for (at, text) in edits {
+        out.replace_range(at, &text);
+    }
+    out
+}
+
+/// The argument list of a pytest hook without the ones its code never names, when it has any.
+fn unused_arguments(def: Node, source: &str) -> Option<(std::ops::Range<usize>, String)> {
+    let text = |n: Node| &source[n.byte_range()];
+    let body = text(def.child_by_field_name("body")?);
+    let arguments = def.child_by_field_name("parameters")?;
+    // These reach an argument without its name.
+    let hidden = [
+        "locals",
+        "vars",
+        "eval",
+        "exec",
+        "dir",
+        "inspect",
+        "_getframe",
+    ];
+    let mut words = body.split(|c: char| !c.is_alphanumeric() && c != '_');
+    if !text(def.child_by_field_name("name")?).starts_with("pytest_")
+        || words.any(|w| hidden.contains(&w))
+    {
+        return None;
+    }
+    let unused = |n: &Node| {
+        let name = match n.kind() {
+            "identifier" => *n,
+            "typed_parameter"
+                if n.child_by_field_name("type")
+                    .is_some_and(|t| plain_hint(text(t))) =>
+            {
+                n.named_child(0).filter(|c| c.kind() == "identifier")?
+            }
+            _ => return None,
+        };
+        let mut words = body.split(|c: char| !c.is_alphanumeric() && c != '_');
+        (!words.any(|w| w == text(name))).then_some(())
+    };
+    let mut cursor = arguments.walk();
+    let all: Vec<Node> = arguments
+        .named_children(&mut cursor)
+        .filter(|n| n.kind() != "comment")
+        .collect();
+    let used: Vec<&str> = all
+        .iter()
+        .filter(|n| unused(n).is_none())
+        .map(|n| text(*n))
+        .collect();
+    (used.len() < all.len()).then(|| (arguments.byte_range(), format!("({})", used.join(", "))))
+}
+
+/// A type hint of plain names, which calls nothing: a `(` only groups.
 fn plain_hint(hint: &str) -> bool {
-    let plain = |c: char| c.is_alphanumeric() || "_.,|[]\"' \n".contains(c);
-    hint.chars().all(plain)
+    let plain = |c: char| c.is_alphanumeric() || "_.,|[]()\"' \n".contains(c);
+    let calls = |before: &str| {
+        let before = before.trim_end();
+        before.ends_with(|c: char| c.is_alphanumeric() || "_])\"'".contains(c))
+    };
+    hint.chars().all(plain) && !hint.match_indices('(').any(|(at, _)| calls(&hint[..at]))
+}
+
+/// The on/off options (`parser.addoption("--jwt", action="store_true")`) that `old` declares in
+/// `pytest_addoption` and nothing in `after`, the changed files' new text, names any more. Running
+/// pytest with one now fails, and without one it was off. None when `after` declares an option
+/// that `before`, their old text, didn't: it could be the same one, written `"--j" "wt"`.
+pub fn gone_options(old: &[(String, String)], before: &[&str], after: &[&str]) -> Vec<String> {
+    let declared = old.iter().filter(|(name, _)| name == "pytest_addoption");
+    let mut gone: Vec<String> = declared
+        .flat_map(|(_, text)| body_statements(text))
+        .filter_map(|(_, statement)| on_off_option(&statement))
+        .collect();
+    gone.retain(|option| {
+        let named = |text: &&str| {
+            let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-');
+            words.any(|w| w.trim_start_matches('-').replace('-', "_") == *option)
+        };
+        !after.iter().any(named)
+    });
+    let options = |texts: &[&str]| -> usize {
+        let count = texts.iter().map(|t| t.matches("addoption").count());
+        count.sum()
+    };
+    if options(after) + gone.len() > options(before) {
+        return Vec::new();
+    }
+    gone
+}
+
+/// A hook without the statements that declare one of the options `gone`, or run only with it
+/// (`if config.getoption("jwt"):`). `None` when nothing is left.
+pub fn without_options(hook: &str, gone: &[String]) -> Option<String> {
+    let mut out = hook.to_string();
+    let statements = body_statements(hook);
+    let only_with = |statement: &str| {
+        let condition = statement
+            .strip_prefix("if config.getoption(")
+            .and_then(|rest| rest.split_once("):"))
+            .map(|(option, _)| option.trim_matches(['"', '\'']));
+        let alone = !statement.lines().any(|l| {
+            ["elif", "else"]
+                .iter()
+                .any(|w| l.trim_start().starts_with(w))
+        });
+        condition
+            .filter(|_| alone)
+            .is_some_and(|option| gone.contains(&option.trim_start_matches('-').replace('-', "_")))
+    };
+    let goes = |statement: &str| {
+        on_off_option(statement).is_some_and(|o| gone.contains(&o)) || only_with(statement)
+    };
+    if !statements.iter().any(|(_, s)| goes(s)) {
+        return Some(out);
+    }
+    if statements
+        .iter()
+        .all(|(_, s)| goes(s) || s.starts_with('#'))
+    {
+        return None;
+    }
+    for (at, _) in statements.iter().rev().filter(|(_, s)| goes(s)) {
+        out.replace_range(at.clone(), "");
+    }
+    Some(out)
+}
+
+/// The statements in the body of the first function in the text, and where they stand.
+fn body_statements(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let Ok(tree) = parse(text) else {
+        return Vec::new();
+    };
+    let mut defs = Vec::new();
+    functions(tree.root_node(), text, &mut defs);
+    let body = defs.first().and_then(|d| d.child_by_field_name("body"));
+    let Some(body) = body else { return Vec::new() };
+    let mut cursor = body.walk();
+    body.named_children(&mut cursor)
+        .map(|s| (s.byte_range(), text[s.byte_range()].to_string()))
+        .collect()
+}
+
+/// The name pytest gives the value of an option that is off unless it's passed, when the statement
+/// declares one and sets nothing but its help.
+fn on_off_option(statement: &str) -> Option<String> {
+    let tree = parse(statement).ok()?;
+    let call = tree.root_node().named_child(0)?;
+    let text = |n: Node| &statement[n.byte_range()];
+    let inner = call.named_child(0).filter(|c| c.kind() == "call")?;
+    if !declares(call, statement)
+        || text(inner.child_by_field_name("function")?) != "parser.addoption"
+    {
+        return None;
+    }
+    let arguments = inner.child_by_field_name("arguments")?;
+    let mut cursor = arguments.walk();
+    let (mut names, mut on_off) = (Vec::new(), false);
+    for argument in arguments.named_children(&mut cursor) {
+        match (
+            argument.kind(),
+            argument.child_by_field_name("name").map(text),
+        ) {
+            ("comment", _) | (_, Some("help")) => {}
+            (_, Some("action")) => {
+                let action = argument.child_by_field_name("value").map(text);
+                on_off = action.is_some_and(|a| a.trim_matches(['"', '\'']) == "store_true");
+            }
+            ("string", _) => names.push(text(argument).trim_matches(['"', '\''])),
+            _ => return None,
+        }
+    }
+    let [name] = names[..] else { return None };
+    let name = name.strip_prefix("--").filter(|_| on_off)?;
+    Some(name.replace('-', "_"))
 }
 
 /// Whether every type hint in the code is plain, and every docstring only text.
@@ -335,7 +591,8 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
             functions(tree.root_node(), text, &mut defs);
             let body = defs.first()?.child_by_field_name("body")?;
             let mut cursor = body.walk();
-            for s in body.named_children(&mut cursor) {
+            let code = body.named_children(&mut cursor);
+            for s in code.filter(|s| s.kind() != "comment") {
                 let code = text[s.byte_range()].to_string();
                 all.push((django_settings(s, text).unwrap_or(code), declares(s, text)));
             }
@@ -449,7 +706,7 @@ fn skips_the_same(old: &str, new: &str) -> bool {
                 .all(|c| c.is_empty() || known.contains(c) || plain.contains(&c.as_str()))
 }
 
-/// A comment, a docstring, or a call that declares a marker or an option with literal arguments:
+/// A docstring, or a call that declares a marker or an option with literal arguments:
 /// `config.addinivalue_line("markers", "slow: ...")`, `parser.addoption("--db", default="x")`.
 fn declares(statement: Node, source: &str) -> bool {
     let text = |n: Node| source[n.byte_range()].to_string();
@@ -463,7 +720,7 @@ fn declares(statement: Node, source: &str) -> bool {
         .named_child(0)
         .filter(|_| statement.kind() == "expression_statement")
     else {
-        return statement.kind() == "comment";
+        return false;
     };
     let (Some(function), Some(args)) = (
         inner.child_by_field_name("function"),
@@ -4108,6 +4365,144 @@ mod tests {
                 "{new}"
             );
         }
+    }
+
+    /// Two ways to say one thing (ADR 0061), and look-alikes that say another.
+    #[test]
+    fn a_hook_in_other_words() {
+        let nested = "def pytest_runtest_setup(item):\n    if A:\n        run()\n    elif B and C:\n        # Why.\n        if D or E:\n            pytest.skip(\"x\")\n";
+        let flat = "def pytest_runtest_setup(item):\n    if A:\n        run()\n    elif (\n        B\n        and C  # c\n        and (D or E)\n    ):\n        pytest.skip(\"x\")\n";
+        assert!(super::same_code(nested, flat));
+        for (old, new) in [
+            ("and (D or E)", "and D or E"),
+            ("and (D or E)", "or (D or E)"),
+            ("and C  # c\n", ""),
+            ("        B\n        and C", "        C\n        and B"),
+            ("elif (", "if ("),
+        ] {
+            assert!(flat.contains(old), "{old}");
+            assert!(!super::same_code(nested, &flat.replace(old, new)), "{new}");
+        }
+        // The `else` runs for another reason.
+        for tail in ["    else:\n        run()\n", "    elif F:\n        run()\n"] {
+            let (a, b) = (format!("{nested}{tail}"), format!("{flat}{tail}"));
+            assert!(!super::same_code(&a, &b), "{tail}");
+        }
+        let inner = nested.replace(
+            "skip(\"x\")\n",
+            "skip(\"x\")\n        else:\n            run()\n",
+        );
+        let outer = format!("{flat}    else:\n        run()\n");
+        assert!(!super::same_code(&inner, &outer));
+        let more = format!("{nested}        run()\n");
+        assert!(!super::same_code(&more, &format!("{flat}        run()\n")));
+
+        let hook = |head: &str, body: &str| format!("{head}\n    return {body}\n");
+        let old = "def pytest_report_collectionfinish(config, startdir, items):";
+        for (new, body, want) in [
+            (
+                "def pytest_report_collectionfinish(config, start_path: Path, items):",
+                "[1]",
+                true,
+            ),
+            ("def pytest_report_collectionfinish():", "[1]", true),
+            (
+                "def pytest_report_collectionfinish(start_path: items.clear()):",
+                "[1]",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items=x()):",
+                "[1]",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items):",
+                "startdir",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items):",
+                "locals()",
+                false,
+            ),
+            (
+                "def pytest_report_collectionfinish(config, items):",
+                "f\"{startdir}\"",
+                false,
+            ),
+            (
+                "async def pytest_report_collectionfinish(config, items):",
+                "[1]",
+                false,
+            ),
+        ] {
+            let same = super::same_code(&hook(old, body), &hook(new, body));
+            assert_eq!(same, want, "{new} {body}");
+        }
+        // Not a hook, so its callers pass arguments by place.
+        assert!(!super::same_code(
+            "def need(a, b):\n    return a\n",
+            "def need(a):\n    return a\n"
+        ));
+
+        let mark = "@pytest.mark.tryfirst\ndef pytest_addhooks(manager):\n    add(manager)\n";
+        let same = |new: &str| super::same_code(mark, &mark.replace("pytest.mark.tryfirst", new));
+        assert!(same("pytest.hookimpl(tryfirst=True)"));
+        assert!(!same("pytest.hookimpl(trylast=True)"));
+        assert!(!same("pytest.hookimpl(tryfirst=False)"));
+        assert!(!same("pytest.mark.skip"));
+
+        let hint = |new: &str| {
+            super::same_code(
+                "def f() -> A:\n    pass\n",
+                &format!("def f() -> {new}:\n    pass\n"),
+            )
+        };
+        assert!(hint("(\n    A\n    | B[C]\n)"));
+        assert!(!hint("A(B)"));
+        assert!(!hint("A[B] (C)"));
+        assert!(!hint("(A | B)(C)"));
+    }
+
+    #[test]
+    fn an_option_that_goes_with_its_code() {
+        let options = "def pytest_addoption(parser):\n    parser.addoption(\"--rec\", action=\"store_true\")\n    parser.addoption(\"--use-jwt\", action=\"store_true\", help=\"h\")\n";
+        let gone = |options: &str, after: &str| {
+            let part = ("pytest_addoption".to_string(), options.to_string());
+            super::gone_options(&[part], &[options], &[after])
+        };
+        assert_eq!(gone(options, "x = \"--rec\""), ["use_jwt"]);
+        let split = options.replace("--use-jwt", "--use\" \"-jwt");
+        assert_eq!(gone(options, &split), [""; 0]);
+        for named in ["use_jwt", "\"--use-jwt\"", "config.option.use_jwt"] {
+            assert_eq!(gone(options, &format!("rec, {named}")), [""; 0], "{named}");
+        }
+        for on in [
+            "action=\"store_false\"",
+            "action=\"store_true\", default=True",
+            "action=\"store_true\", dest=\"strict\"",
+            "\"--other\", action=\"store_true\"",
+            "default=\"x\"",
+        ] {
+            let options = options.replace("action=\"store_true\", help=\"h\"", on);
+            assert_eq!(gone(&options, "rec"), [""; 0], "{on}");
+        }
+
+        let hook = "def pytest_configure(config):\n    if config.getoption(\"--use-jwt\"):\n        jwt()\n    strict()\n";
+        let without = |hook: &str| super::without_options(hook, &["use_jwt".to_string()]);
+        let left = "def pytest_configure(config):\n    strict()\n";
+        assert!(super::same_code(&without(hook).unwrap(), left));
+        for (old, new) in [
+            ("if config", "if not config"),
+            ("jwt()\n", "jwt()\n    else:\n        plain()\n"),
+            ("\"):", "\") or CI:"),
+            ("--use-jwt", "--rec"),
+        ] {
+            let hook = hook.replace(old, new);
+            assert_eq!(without(&hook), Some(hook.clone()), "{new}");
+        }
+        assert_eq!(without(&hook.replace("    strict()\n", "")), None);
     }
 
     #[test]
