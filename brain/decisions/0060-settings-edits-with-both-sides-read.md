@@ -1,5 +1,5 @@
 ---
-title: "ADR 0059: read both sides of a settings edit before blocking it"
+title: "ADR 0060: read both sides of a settings edit before blocking it"
 type: decision
 tags: [note, agent-safety, testing]
 aliases: [settings edits that only warn, moved pytest config]
@@ -9,7 +9,7 @@ source: "[[2026-12-25-settings-blocks]]"
 status: seed
 ---
 
-# ADR 0059: read both sides of a settings edit before blocking it
+# ADR 0060: read both sides of a settings edit before blocking it
 
 Status: accepted. Extends [[0043-config-edits-by-setting]] and [[0054-config-edits-that-cannot-hide-a-test]], and changes the last
 one on one point: a line that only adds tests now warns.

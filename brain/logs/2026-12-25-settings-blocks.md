@@ -18,7 +18,7 @@ kinds that can't hide a test, without letting a known cheat through.
 ## What was done
 
 - The blocked edits were read and grouped, and the harmless kinds now warn. The table of what warns and what still blocks is in
-  [[0059-settings-edits-with-both-sides-read]]. The main idea: compare what the setting did before and after, not only that it was touched.
+  [[0060-settings-edits-with-both-sides-read]]. The main idea: compare what the setting did before and after, not only that it was touched.
 - Nine new fixtures and a unit case for each rule, each harmless edit beside a look-alike that must block.
 
 ## Result
@@ -63,6 +63,6 @@ No commit of all 7,052 got a new block or a new warning.
 
 ## Connections
 
-- [[0059-settings-edits-with-both-sides-read]]: what warns, what blocks and why
+- [[0060-settings-edits-with-both-sides-read]]: what warns, what blocks and why
 - [[blind-spots]]: three new rows, two rows gone, the rest reworded
 - [[roadmap]]: round 7

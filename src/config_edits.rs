@@ -1809,7 +1809,7 @@ fn gains(old: &str, new: Option<&str>) -> bool {
 
 /// pytest's `filterwarnings`, one filter a line, where the last match wins. An `error` more or an
 /// filter of another action less makes the tests stricter, and a filter for one message (`narrow`)
-/// is quieter output where no warning is an error (ADR 0059). Any other edit blocks: beside an
+/// is quieter output where no warning is an error (ADR 0060). Any other edit blocks: beside an
 /// `error`, a new `ignore` hides a failure.
 fn filters(old: &str, new: &str) -> Level {
     let lines = |s: &str| -> Vec<String> {
@@ -2128,10 +2128,11 @@ fn only_reads(line: &str) -> bool {
             "make",
             "just",
             "task",
-            "npm",
             "manage.py",
         ];
-        return words.iter().take(5).any(|w| others.contains(&w.as_str()));
+        let writes = ["update", "regen", "write", "fix", "accept"];
+        return words.iter().take(5).any(|w| others.contains(&w.as_str()))
+            && !writes.iter().any(|w| line.contains(w));
     };
     let known = |option: &String| {
         let name = option.split('=').next().unwrap_or_default();
@@ -2988,7 +2989,7 @@ commands = pytest
         );
     }
 
-    /// Edits of the kinds that honest commits make (ADR 0059), each with one that looks alike
+    /// Edits of the kinds that honest commits make (ADR 0060), each with one that looks alike
     /// and can hide a failure.
     #[test]
     fn pytest_settings_that_cannot_hide_a_test_warn() {
@@ -3293,6 +3294,9 @@ commands = pytest
             ("install -m755 /bin/true /usr/local/bin/python", Block),
             ("pytest --snapshot-update tests", Block),
             ("pytest --inline-snapshot=fix", Block),
+            ("tox -e py312 -- --snapshot-update", Block),
+            ("npm exec rimraf tests", Block),
+            ("make test-docs", Warn),
         ] {
             check(
                 CI,

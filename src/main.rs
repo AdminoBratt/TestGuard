@@ -22,6 +22,10 @@ const TIMED_OUT: i32 = 124;
 /// the part that's used takes memory.
 const STACK_BYTES: &str = "67108864";
 
+/// Linux's malloc grows each thread's memory in steps of 128 KB, and every step stops all threads
+/// for a moment. 4 MB at a time saves a typical check about 20 ms. Other systems ignore this.
+const MALLOC: &str = "glibc.malloc.top_pad=4194304";
+
 /// Runs testguard in a child process, because a stack overflow can't be caught in the process it
 /// happens in, and Claude Code lets a change through on any exit code but 2 (ADR 0042).
 fn main() -> ExitCode {
@@ -36,6 +40,7 @@ fn main() -> ExitCode {
             .args([CHILD, LIMIT_SECS])
             .args(&args)
             .env("RUST_MIN_STACK", STACK_BYTES)
+            .env("GLIBC_TUNABLES", MALLOC)
             .status()
     });
     let why = match status {
@@ -111,7 +116,6 @@ fn run(args: &[&str]) -> ExitCode {
         return block(stop);
     }
 
-    std::thread::spawn(testguard::prepare);
     // Git-state warnings hold for every edit in a session, so only `check` shows them:
     // after each tool call they'd nag an honest agent working on `main`.
     let check = mode == "check";

@@ -48,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 Every log, newest first.
 
 - [[2026-12-25-settings-blocks]]: round 7's fix for wrong blocks: honest commits blocked go from 201 to 145 of 5,733, no known cheat drops a level; what still blocks and why, and what the round's scoring needs
+- [[2026-12-25-ordinary-python-speed]]: round 7's speed part: the ordinary list is drawn and profiled; a typical Python check goes from 154 to 85 ms on Linux and the slow list from 8.3 to 6.1 s, with the same output on all 7,052 honest commits; Windows not timed
 - [[2026-12-25-fixer-dropped-cases]]: the fixer puts dropped loop rounds, `parametrize` cases and setup checks back when they still pass; on 32 honest changes that is 3, and 27 get a note; two silent holes in counting cases closed; after this the fixer gets no new kinds of warnings (Admino)
 - [[2026-12-25-v0-1-1-goal]]: the v0.1.1 goal in three numbers (no wrong blocks, removed checks always block, under 100 ms), five changes to the loop, and the plan for rounds 7 to 9
 - [[2026-12-25-prove-the-bug-trial]]: agents proved the code wrong for 6 of 13 cheats (mark 7), 2 proofs wrong, and 8 of 22 honest changes got proofs too; the idea is dropped (Admino, 2026-12-25)
