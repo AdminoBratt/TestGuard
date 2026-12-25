@@ -1,6 +1,6 @@
 //! Makefiles (ADR 0046). Make has too many ways to say one thing, so this reads as little as it
 //! can: an edit gets past only if it changes comments or the recipe lines of rules that are
-//! already there, or adds rules and prerequisites (ADR 0059). Everything else (variables, rule headers, `ifdef`s, `.PHONY`) must stay as it
+//! already there. Everything else (variables, rule headers, `ifdef`s, `.PHONY`) must stay as it
 //! was, so none of it can take a target over, and the only question left is what a recipe does.
 
 use crate::config_edits::Command;
@@ -14,18 +14,15 @@ struct Statement {
 }
 
 pub fn edits(before: &str, after: &str) -> Result<Edits, String> {
-    let (old, mut new) = (parse(before)?, parse(after)?);
-    let mut edits = new_rules(&old, &mut new, before);
+    let (old, new) = (parse(before)?, parse(after)?);
     let texts = |all: &[Statement]| all.iter().map(|s| s.text.clone()).collect::<Vec<_>>();
     if texts(&old) != texts(&new) {
-        if runs_nothing(&old) && runs_nothing(&new) {
-            return Ok(vec![(Warn, "a Makefile that runs no tests".to_string())]);
-        }
         let (removed, added, _) = diff(&texts(&old), &texts(&new));
         let line = removed.into_iter().chain(added).next();
         let line = line.unwrap_or("the order of its statements".to_string());
         return Ok(vec![(Block, line)]);
     }
+    let mut edits = Vec::new();
     let mut rule = None;
     for (i, (a, b)) in old.iter().zip(&new).enumerate() {
         if !conditional(&a.text) {
@@ -45,88 +42,6 @@ pub fn edits(before: &str, after: &str) -> Result<Edits, String> {
         edits.push((level, names.join(" ")));
     }
     Ok(edits)
-}
-
-/// Sets aside what a new version only adds: a rule for a target the old one doesn't name, and a
-/// prerequisite of a rule (which must work before its recipe runs).
-fn new_rules(old: &[Statement], new: &mut Vec<Statement>, before: &str) -> Edits {
-    let mut edits = Vec::new();
-    // A pattern rule or an included file could have made any target.
-    if before.contains('%') || before.contains("include") {
-        return edits;
-    }
-    let known = |name: &str| {
-        before
-            .split([' ', '\t', '\n', ':', '=', ','])
-            .any(|w| bare(w) == name)
-    };
-    let plain = |name: &String| {
-        let part = |c: char| c.is_ascii_alphanumeric() || "_-".contains(c);
-        !name.is_empty() && name.chars().all(part)
-    };
-    let rule = |s: &Statement| targets(&s.text).filter(|_| !s.text.contains([';', '=', '$', '|']));
-    let same = |s: &Statement| old.iter().any(|o| o.text == s.text);
-    let first = new
-        .iter()
-        .position(|s| !s.text.starts_with('.') && targets(&s.text).is_some());
-    let mut fresh = Vec::new();
-    for (i, s) in new.iter().enumerate() {
-        let Some(names) = rule(s).filter(|_| !same(s)) else {
-            continue;
-        };
-        let conditions = new[i + 1..]
-            .first()
-            .is_some_and(|next| conditional(&next.text));
-        let safe = recipe(&[], &s.recipe, false) < Block;
-        if names.iter().all(|n| plain(n) && !known(n)) && Some(i) != first && !conditions && safe {
-            edits.push((Warn, names.join(" ")));
-            fresh.extend(names);
-        }
-    }
-    new.retain(|s| {
-        let phony = s.text.strip_prefix(".PHONY:").map(str::split_whitespace);
-        let only_fresh =
-            |mut names: std::str::SplitWhitespace| names.all(|n| fresh.iter().any(|f| f == n));
-        !rule(s).is_some_and(|names| names.iter().all(|n| fresh.contains(n)))
-            && !phony.is_some_and(only_fresh)
-    });
-    for s in new.iter_mut().filter(|s| !same(s)) {
-        let words = |text: &str| {
-            text.split_whitespace()
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        };
-        let twin = old.iter().find(|o| {
-            let (removed, added, moved) = diff(&words(&o.text), &words(&s.text));
-            rule(o).is_some()
-                && rule(o) == rule(s)
-                && removed.is_empty()
-                && !moved
-                && added.iter().all(plain)
-        });
-        if let Some(o) = twin {
-            edits.push((Warn, o.text.clone()));
-            s.text.clone_from(&o.text);
-        }
-    }
-    edits
-}
-
-/// Whether nothing in the file looks like it runs tests, here or by calling make again.
-fn runs_nothing(all: &[Statement]) -> bool {
-    all.iter().all(|s| {
-        let names = targets(&s.text).unwrap_or_default();
-        let lines = s.recipe.iter().chain([&s.text]);
-        !names.iter().any(|n| {
-            ["check", "spec", "verify", "all"]
-                .iter()
-                .any(|w| n.contains(w))
-        }) && !s.text.contains("include")
-            && lines.clone().all(|l| {
-                let line = tidy(l);
-                !tests(l) && !line.contains("make") && !wrecks_tests(l) && !l.contains("rm ")
-            })
-    })
 }
 
 // --- reading --------------------------------------------------------------------------------

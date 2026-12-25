@@ -282,10 +282,12 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
                 && old.iter().filter(|t| !new.contains(t)).all(adds);
     }
     if !name.starts_with("pytest") {
-        let ways = |texts: &[String]| -> Option<Vec<Vec<String>>> {
-            texts.iter().map(|t| ways_to_skip(t)).collect()
+        let same = |old: &String, new: &String| match (ways_to_skip(old), ways_to_skip(new)) {
+            (Some((a, old)), Some((b, new))) => old == new && same_code(&a, &b),
+            _ => false,
         };
-        return new.is_empty() || ways(old).is_some_and(|old| Some(old) == ways(new));
+        return new.is_empty()
+            || old.len() == new.len() && old.iter().zip(new).all(|(a, b)| same(a, b));
     }
     if !HARMLESS_HOOKS.contains(&name) {
         return false;
@@ -355,8 +357,9 @@ fn django_settings(statement: Node, source: &str) -> Option<String> {
 
 /// What decides whether a helper skips: its header, and for each skip the conditions, loops and
 /// `try` blocks around it, the statements before it that can leave first, and what sets the
-/// names all these use. `None` if it can't be read.
-fn ways_to_skip(helper: &str) -> Option<Vec<String>> {
+/// names all these use. The header comes first, as a helper that does nothing. `None` if it can't be
+/// read.
+fn ways_to_skip(helper: &str) -> Option<(String, Vec<String>)> {
     let tree = parse(helper).ok()?;
     let skips = SKIPS.as_ref().ok()?;
     let mut defs = Vec::new();
@@ -372,6 +375,8 @@ fn ways_to_skip(helper: &str) -> Option<Vec<String>> {
         }
         match node.kind() {
             "return_statement" | "raise_statement" => out.push(node.kind().to_string()),
+            // Its `return` isn't the helper's.
+            "function_definition" | "class_definition" | "decorated_definition" => {}
             "if_statement" | "elif_clause" | "else_clause" | "block" => {
                 let mut cursor = node.walk();
                 for part in node.children(&mut cursor) {
@@ -385,11 +390,12 @@ fn ways_to_skip(helper: &str) -> Option<Vec<String>> {
             _ => out.push(text.to_string()),
         }
     }
-    let mut ways = vec![helper[..body.start_byte()].to_string()];
+    let mut ways = Vec::new();
     for found in matches(skips, body, helper) {
         let Some(mut node) = found.get("skip").copied() else {
             continue;
         };
+        ways.push(text(node).to_string());
         while let Some(parent) = node.parent().filter(|_| node != body) {
             // All but the block it stands in.
             let mut cursor = parent.walk();
@@ -401,13 +407,14 @@ fn ways_to_skip(helper: &str) -> Option<Vec<String>> {
                         }
                         false
                     }
+                    "if_statement" if part.start_byte() > node.start_byte() => false,
                     "if_statement" | "elif_clause" | "else_clause" | "while_statement"
                     | "for_statement" | "with_statement" | "except_clause" => {
                         part.kind() != "block"
                     }
                     _ => true,
                 };
-                if counts || part == node && part.kind() != "block" {
+                if counts && part != node {
                     ways.push(text(part).to_string());
                 }
             }
@@ -439,7 +446,7 @@ fn ways_to_skip(helper: &str) -> Option<Vec<String>> {
         parts.map(str::to_string).collect()
     };
     loop {
-        let used = words(&ways[1..].join(" "));
+        let used = words(&ways.join(" "));
         let before = ways.len();
         sets.retain(|set| {
             // Up to the `=`: a `for` or `with` counts whole, by any name in it.
@@ -459,7 +466,8 @@ fn ways_to_skip(helper: &str) -> Option<Vec<String>> {
             break;
         }
     }
-    Some(ways)
+    let header = format!("{}\n    pass\n", helper[..body.start_byte()].trim_end());
+    Some((header, ways))
 }
 
 /// A comment, a docstring, or a call that declares a marker or an option with literal arguments:

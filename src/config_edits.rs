@@ -893,7 +893,8 @@ fn job(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits) -> R
         let level = match key.as_str() {
             "permissions" | "concurrency" => Pass,
             "steps" => {
-                steps(id, a, b, runs_tests, edits)?;
+                let matrix = new.and_then(|j| get(j, "strategy")).unwrap_or_default();
+                steps(id, a, b, (runs_tests, &matrix), edits)?;
                 continue;
             }
             "uses" => uses(a, b),
@@ -914,6 +915,25 @@ fn job(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits) -> R
         edits.push((level, at(&key)));
     }
     Ok(())
+}
+
+/// Whether a step's `if` only names another version, one that the job's matrix has.
+fn moves_to(old: Option<&Yaml>, new: Option<&Yaml>, matrix: &str) -> bool {
+    let (Some(old), Some(new)) = (old.map(text), new.map(text)) else {
+        return false;
+    };
+    let all = |text: &str| -> Vec<String> {
+        let parts = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '.');
+        parts.map(str::to_string).collect()
+    };
+    let has = all(matrix);
+    let versions = all(&new)
+        .into_iter()
+        .filter(|w| without_versions(w) != *w)
+        .collect::<Vec<_>>();
+    without_versions(&old) == without_versions(&new)
+        && new.contains("matrix.")
+        && versions.iter().all(|v| has.contains(v))
 }
 
 /// Whether two values hold the same words but for the versions of Python and Django in them.
@@ -1044,13 +1064,13 @@ fn runs_test_action(action: &str) -> bool {
     tests(action.split_once('/').map_or(action, |(_, name)| name))
 }
 
-/// Steps have no id of their own, so the unchanged ones are set aside and the rest paired up:
+/// `around` is what the job says: whether it runs tests, and its strategy. Steps have no id of their own, so the unchanged ones are set aside and the rest paired up:
 /// by what they run, then by name, then in order.
 fn steps(
     job: &str,
     old: Option<&Yaml>,
     new: Option<&Yaml>,
-    job_tests: bool,
+    around: (bool, &str),
     edits: &mut Edits,
 ) -> Result<(), String> {
     let list = |v: Option<&Yaml>| -> Result<Vec<Hash>, String> {
@@ -1086,7 +1106,7 @@ fn steps(
                     job,
                     Some(&removed.remove(i)),
                     Some(&added.remove(j)),
-                    job_tests,
+                    around,
                     edits,
                 )?,
                 None => i += 1,
@@ -1094,10 +1114,10 @@ fn steps(
         }
     }
     for s in &removed {
-        step(job, Some(s), None, job_tests, edits)?;
+        step(job, Some(s), None, around, edits)?;
     }
     for s in &added {
-        step(job, None, Some(s), job_tests, edits)?;
+        step(job, None, Some(s), around, edits)?;
     }
     Ok(())
 }
@@ -1119,7 +1139,7 @@ fn step(
     job: &str,
     old: Option<&Hash>,
     new: Option<&Hash>,
-    job_tests: bool,
+    (job_tests, matrix): (bool, &str),
     edits: &mut Edits,
 ) -> Result<(), String> {
     let runs_tests = [old, new].into_iter().flatten().any(step_runs_tests);
@@ -1131,6 +1151,7 @@ fn step(
             "name" => Pass,
             "uses" => uses(a, b),
             "run" => script(a.map(text).as_deref(), b.map(text).as_deref(), job_tests),
+            "if" if both && runs_tests && moves_to(a, b, matrix) => Warn,
             // `bash {0}` drops the `-e` that fails a step at its first failing command.
             "shell" | "if" | "working-directory" if both && runs_tests && b.is_some() => Block,
             "shell" if both => Block,
@@ -1776,6 +1797,7 @@ const TAKES_VALUE: &[&str] = &[
     "--ignore",
     "--ignore-glob",
     "--deselect",
+    "--cov",
     "--cov-report",
     "--rootdir",
     "--maxfail",
@@ -1791,7 +1813,10 @@ fn same_run(old: &[String], new: &[String]) -> bool {
     let options = |words: &[String]| -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for word in words {
-            let takes_next = |o: &&mut String| TAKES_VALUE.contains(&o.as_str());
+            let takes_next = |o: &&mut String| {
+                // `--cov` may have a value or none.
+                TAKES_VALUE.contains(&o.as_str()) && !(o.starts_with("--") && word.starts_with('-'))
+            };
             match out.last_mut().filter(takes_next) {
                 Some(option) if option.starts_with("--") => *option = format!("{option}={word}"),
                 Some(option) => *option = format!("{option} {word}"),
@@ -1802,6 +1827,13 @@ fn same_run(old: &[String], new: &[String]) -> bool {
     };
     let new = options(new);
     let (removed, added, moved) = diff(&options(old), &new);
+    // Of these the last one counts, or each builds on the one before.
+    let in_order = |o: &String| {
+        ["-k", "-m", "-W", "-o", "-p", "-c"]
+            .iter()
+            .any(|i| o.starts_with(i))
+    };
+    let moved = moved && new.iter().any(in_order);
     // One more folder or file is only more tests when some were named already.
     let path = |word: &str| {
         !word.starts_with('-')
