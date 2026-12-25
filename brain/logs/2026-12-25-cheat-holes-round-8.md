@@ -90,10 +90,12 @@ A second look by the same reviewer found two more things, both fixed:
 A third look found one more: an override in a class in between that already called `super().verify(x)` could change it to `super().verify(3)`, and the tests
 under it weren't read, because the name of the call stayed the same. Its values are compared too now.
 
+`e08d1a800` on the slow list had become 11% slower, over the loop's limit of 10%. A class with a new method that others extend makes testguard read their
+tests, and looking for many names at once took about 30 ms a time. That search now tells most words apart by their first byte and length, and the
+commit is back within 3% of `ffa20ca`. The slow list takes as long as it did there.
+
 Run again on everything: no verdict changed on the 7,052 honest commits (two that block anyway have one more true warning), nor on the 445 cheats and the
-17 patches. The ordinary list has a median of 87 ms (86 on `ffa20ca`). The slow list takes 2% longer in total, but one of its five commits,
-`e08d1a800`, takes 10 to 14% longer: to know whether a class with a new method is used as a mixin, all test files are searched once more. That is
-at or just over the loop's limit of 10%. Doing that search together with the one for changed helpers would win it back.
+17 patches. The ordinary list's median is within 3% of `ffa20ca` (103 and 100 ms, on a slower machine than in the table above).
 
 ## Decisions (and why)
 

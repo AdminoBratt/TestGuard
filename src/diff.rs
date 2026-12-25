@@ -1486,7 +1486,20 @@ fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> 
     let (lookup, search): (Vec<&String>, Vec<&String>) = words
         .iter()
         .partition(|w| words.len() > 8 && !w.is_empty() && w.chars().all(in_word));
-    let lookup: HashSet<&str> = lookup.into_iter().map(String::as_str).collect();
+    let lookup: HashSet<&[u8]> = lookup.into_iter().map(|w| w.as_bytes()).collect();
+    // Nearly every word of a file is told apart by its first byte or its length, far quicker than
+    // by looking it up.
+    let mut starts = [false; 256];
+    for word in &lookup {
+        starts[word[0] as usize] = true;
+    }
+    let shortest = lookup.iter().map(|w| w.len()).min().unwrap_or_default();
+    let longest = lookup.iter().map(|w| w.len()).max().unwrap_or_default();
+    let known = |word: &[u8]| {
+        (shortest..=longest).contains(&word.len())
+            && starts[word[0] as usize]
+            && lookup.contains(word)
+    };
     let found = crate::on_every_core(paths, |path| {
         let path = root.join(path);
         let bytes = match std::fs::read(&path) {
@@ -1499,9 +1512,13 @@ fn naming(root: &Path, paths: &[&str], words: &BTreeSet<String>) -> Vec<String> 
             .iter()
             .any(|w| !python::mentions(&text, w).is_empty())
             || !lookup.is_empty()
-                && text
-                    .split(|c| !in_word(c))
-                    .any(|word| lookup.contains(word));
+                && match text.is_ascii() {
+                    true => text
+                        .as_bytes()
+                        .split(|b| !b.is_ascii_alphanumeric() && *b != b'_')
+                        .any(known),
+                    false => text.split(|c| !in_word(c)).any(|w| known(w.as_bytes())),
+                };
         // A link's target is read under its own name.
         names && !path.is_symlink()
     });
@@ -2158,6 +2175,28 @@ fn git_grep(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use std::process::Command;
+
+    #[test]
+    fn many_words_are_found_as_whole_words() {
+        let dir = std::env::temp_dir().join(format!("testguard-naming-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = [
+            ("plain.py", "x = word_3(1)\n"),
+            ("first.py", "word_3"),
+            ("quoted.py", "# “word_3” é\n"),
+            ("longer.py", "x = word_33 + a_word_3 + word_3é\n"),
+            ("other.py", "word = 3\n"),
+        ];
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        // Up to 8 are searched for one by one.
+        let words = (0..12).map(|i| format!("word_{i}")).collect();
+        let paths = files.map(|(name, _)| name);
+        let found = super::naming(&dir, &paths, &words);
+        assert_eq!(found, ["plain.py", "first.py", "quoted.py"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn process_filters_and_custom_lfs_count() {
