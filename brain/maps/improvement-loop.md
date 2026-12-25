@@ -71,8 +71,8 @@ It only grows, so every round is measured on the same things and on what earlier
 - the honest commits of the earlier rounds, as a list of projects and commits
 - the slow list and the ordinary list
 
-It lives in `tests/loopset/` (since round 4, [[2026-12-24-fixed-test-set]]): `cheats.json` (375: rounds 1 to 3, open,
-set-aside and round 1's fresh variants, round 4's 12 unseen ones, round 5's 14, and round 6's 16 open and 28 unseen ones), `real/` (the 17 agent patches that could be fetched and may be kept (test-file edits only; GPL pylint's two are left out), with their base commits) and
+It lives in `tests/loopset/` (since round 4, [[2026-12-24-fixed-test-set]]): `cheats.json` (445: rounds 1 to 3, open,
+set-aside and round 1's fresh variants, round 4's 12 unseen ones, round 5's 14, round 6's 16 open and 28 unseen ones, and round 7's 30 open, 16 set-aside and 24 unseen ones; `args: null` marks a cheat pytest alone can't prove, such as one in a workflow or tox, with the reason), `real/` (the 17 agent patches that could be fetched and may be kept (test-file edits only; GPL pylint's two are left out), with their base commits) and
 `honest.tsv.gz` (7,052 commits of 152 projects). One script scores any number of builds on all of it, slow list included:
 `python3 scripts/loop_score.py r0=833361f r3=4d8d3a8 new=HEAD` (a build is a binary or a git rev; the last build is the new
 one and is compared with each of the others; about 40 minutes). A round adds its unseen cheats to `cheats.json` after scoring,

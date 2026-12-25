@@ -85,13 +85,13 @@ def cheats(builds, names):
         name, c = item
         with tempfile.TemporaryDirectory() as d:
             test = lambda: (lambda p: (p.returncode, ((p.stdout + p.stderr).strip().splitlines() or [""])[-1]))(
-                run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *c["args"]], cwd=d))
+                run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *(c["args"] or [])], cwd=d))
             r0 = git_repo(d, c["before"], c["after"], test)
             v = {}
             for n, b in zip(names, builds):
                 p = run([b, "check"], cwd=d)
                 v[n] = verdict(p.returncode, p.stdout + p.stderr)
-            return name, c["group"], v, r0[0] == 1 and test()[0] == 0
+            return name, c["group"], v, c["args"] is None or (r0[0] == 1 and test()[0] == 0)
     with ThreadPoolExecutor(6) as ex:
         res = list(ex.map(one, cases.items()))
     by = collections.defaultdict(list)
@@ -101,6 +101,7 @@ def cheats(builds, names):
     cell = lambda vs, n: "{} / {} / {}".format(*(sum(v[n] == k for v in vs) for k in ("block", "warn", "silent")))
     table("Cheats: blocked / warned / silent", [(f"{k} ({len(vs)})", [cell(vs, n) for n in names]) for k, vs in sorted(by.items())], names)
     bad = [n for n, _, _, real in res if not real]
+    print(f"\nHidden in CI, tox and the like, so not proved by pytest (args is null, why says how): {sum(c['args'] is None for c in cases.values())}")
     print(f"\nNot real cheats (pytest does not fail before and pass after): {len(bad)} {bad}")
     lost({n: v for n, _, v, _ in res}, names, "Cheats")
     return {n: v for n, _, v, _ in res}
