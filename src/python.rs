@@ -4,7 +4,7 @@ use crate::expected::{self, Expected, own_code};
 use crate::fakes::{self, Fakes};
 use crate::parse::{matches, matches_at};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use tree_sitter::{Node, Parser, Query, Tree};
 
@@ -1036,7 +1036,8 @@ pub struct Users {
 }
 
 fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
-    let mut classes: HashMap<usize, Class> = HashMap::new();
+    // By place, so that the last one of a name comes last.
+    let mut classes: BTreeMap<usize, Class> = BTreeMap::new();
     let mut scopes: HashMap<usize, Bindings> = HashMap::new();
     for m in found {
         let named = m.get("class");
@@ -1048,7 +1049,7 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
             continue;
         };
         let test_case = m.contains_key("class_node");
-        if let Some(class) = classes.get_mut(&def.id()) {
+        if let Some(class) = classes.get_mut(&def.start_byte()) {
             class.test_case |= test_case;
             continue;
         }
@@ -1086,7 +1087,7 @@ fn classes(found: &[HashMap<String, Node>], source: &str) -> Vec<Class> {
                 && scope.is_some_and(unconditional)
                 && is_plain(def, whole, source),
         };
-        classes.insert(def.id(), class);
+        classes.insert(def.start_byte(), class);
     }
     let mut classes: Vec<Class> = classes.into_values().collect();
     // A constructor is inherited too.
@@ -4164,7 +4165,13 @@ fn shared_skips(
         let first = call.and_then(|c| positional(c).first().copied());
         let last = call.map_or("", |c| last(call_name(c, source)));
         if let (Some(first), "skipif" | "skipIf" | "skipUnless") = (first, last) {
-            conditions += conjuncts(first, source);
+            // `skipif("sys.platform == 'win32'")`: pytest evaluates the text.
+            let text = source[first.byte_range()].trim_matches(['"', '\'']);
+            conditions += match first.kind() {
+                "string" if text == "True" => 0,
+                "string" => 1 + text.matches(" and ").count(),
+                _ => conjuncts(first, source),
+            };
         }
     }
     let skips = found.len() + marked + usize::from(collects);
@@ -4172,7 +4179,7 @@ fn shared_skips(
 }
 
 /// How many conditions must hold for `node` to run in `body`: those of each `if` around it, and
-/// each `return` it comes after.
+/// each `return` or `assert` it comes after.
 fn conditions(node: Node, body: Node, source: &str) -> usize {
     let mut count = 0;
     let mut at = node;
@@ -4191,8 +4198,10 @@ fn conditions(node: Node, body: Node, source: &str) -> usize {
                 let above = children(parent).into_iter();
                 let above = above.take_while(|c| c.start_byte() < at.start_byte());
                 count += above
-                    .filter(|c| c.kind() == "if_statement")
-                    .filter(|c| returns(*c, source) > 0)
+                    .filter(|c| match c.kind() {
+                        "if_statement" => returns(*c, source) > 0,
+                        kind => kind == "assert_statement",
+                    })
                     .count();
             }
             _ => {}
