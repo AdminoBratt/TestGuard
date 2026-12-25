@@ -2,18 +2,27 @@
 //! the later ones do, so only the edits that need no understanding of the code can do less than
 //! block: comments, layout, and which versions it names.
 
-use crate::config_edits::Edits;
 use crate::config_edits::Level::{Block, Pass, Warn};
 use crate::config_edits::plain;
+use crate::config_edits::{self, Command, Edits, command};
 use crate::python;
 use tree_sitter::Node;
 
 pub fn edits(before: &str, after: &str) -> Result<Edits, String> {
+    // A script block (`# /// script`) is a comment that says what nox installs and runs with.
+    let block = |source: &str| -> Vec<String> {
+        let mut lines = source.lines().skip_while(|l| !l.starts_with("# ///"));
+        let more = lines.clone().filter(|l| l.starts_with("# ///")).count() > 2;
+        let first = lines.next().map(str::to_string);
+        // Two blocks, or one that isn't closed: all of the rest.
+        let rest = lines.take_while(|l| more || !l.starts_with("# ///"));
+        first.into_iter().chain(rest.map(str::to_string)).collect()
+    };
+    if block(before) != block(after) {
+        return Err("its `# ///` block changed".to_string());
+    }
     let read = |source: &str, mask: bool| -> Result<Vec<String>, String> {
         // A script block (`# /// script`) is a comment that says what nox installs and runs with.
-        if source.lines().any(|l| l.starts_with("# ///")) {
-            return Err("it has a `# ///` block".to_string());
-        }
         let swap = |node: Node| match mask {
             true => masked(node, source),
             false => None,
@@ -39,6 +48,9 @@ fn masked(node: Node, source: &str) -> Option<Vec<String>> {
     if versions(node, source) {
         return Some(vec!["<versions>".to_string()]);
     }
+    if only_lints(node, source) {
+        return Some(Vec::new());
+    }
     let text = |n: Node| source[n.byte_range()].to_string();
     let call = match node.kind() {
         // With nothing but packages in it, the whole line may come or go.
@@ -60,6 +72,73 @@ fn masked(node: Node, source: &str) -> Option<Vec<String>> {
         })
         .collect();
     (node.kind() == "argument_list" || rest.is_empty()).then_some(rest)
+}
+
+/// A session that only installs packages and runs tools that read code (`ruff check .`), under a
+/// name no other session has.
+fn only_lints(node: Node, source: &str) -> bool {
+    if node.kind() != "decorated_definition" {
+        return false;
+    }
+    let text = |n: Node| &source[n.byte_range()];
+    let Some(def) = node.child_by_field_name("definition") else {
+        return false;
+    };
+    let (Some(name), Some(body)) = (
+        def.child_by_field_name("name"),
+        def.child_by_field_name("body"),
+    ) else {
+        return false;
+    };
+    let decorator = node.named_child(0).map(text).unwrap_or_default();
+    let own_name = source.matches(&format!("def {}(", text(name))).count() == 1;
+    // Every call in it is one of these two, and nothing is set, returned or imported.
+    fn harmless(node: Node, source: &str) -> bool {
+        let text = |n: Node| &source[n.byte_range()];
+        let mut cursor = node.walk();
+        let inside = node
+            .named_children(&mut cursor)
+            .all(|n| harmless(n, source));
+        match node.kind() {
+            "call" => {
+                let function = node.child_by_field_name("function").map(text);
+                let args = node.child_by_field_name("arguments").map(text);
+                let line = args
+                    .unwrap_or_default()
+                    .replace(['(', ')', '"', '\'', ',', '*'], " ");
+                let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+                inside
+                    && match function {
+                        Some("session.install") => true,
+                        Some("session.run") => command(&line) <= Command::Setup,
+                        _ => false,
+                    }
+            }
+            "string" => !text(node).contains('{'),
+            "block"
+            | "expression_statement"
+            | "comment"
+            | "argument_list"
+            | "identifier"
+            | "attribute"
+            | "list_splat"
+            | "keyword_argument"
+            | "true"
+            | "false"
+            | "if_statement"
+            | "else_clause"
+            | "comparison_operator"
+            | "string_start"
+            | "string_content"
+            | "string_end" => inside,
+            _ => false,
+        }
+    }
+    decorator.starts_with("@nox.session")
+        && !decorator.contains("name")
+        && own_name
+        && !config_edits::tests(text(name))
+        && harmless(body, source)
 }
 
 /// A string that names a package to install (`"mypy<1"`): not an option (`"--target"`), a

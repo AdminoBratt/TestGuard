@@ -4,6 +4,8 @@
 //! `judge` are read (Makefiles, noxfiles and Travis in their own modules); any other file, and
 //! anything that won't parse, blocks (ADR 0001).
 
+use crate::ChangedFile;
+use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES};
 use crate::{makefile, noxfile, travis};
 use yaml_rust2::parser::{Event, EventReceiver, Parser};
 use yaml_rust2::yaml::Hash;
@@ -20,9 +22,51 @@ use Level::{Block, Pass, Warn};
 /// Each changed setting, by name, with its level.
 pub(crate) type Edits = Vec<(Level, String)>;
 
+/// What the other configs in a file's folder say about it. The default knows nothing, which is
+/// the stricter reading.
+#[derive(Default)]
+pub struct Beside {
+    /// The edits to pytest's settings when pytest now reads them from another file
+    /// (`moved_pytest`): they count, wherever they stand.
+    moved: Option<Edits>,
+    /// None of them set a coverage limit (`fail_under`) that a first coverage section elsewhere
+    /// could switch off.
+    no_limit: bool,
+}
+
+/// The coverage configs, one of which `coverage` reads.
+pub const COVERAGE_CONFIGS: [&str; 5] = [
+    ".coveragerc",
+    ".coveragerc.toml",
+    "setup.cfg",
+    "tox.ini",
+    "pyproject.toml",
+];
+
+pub fn beside(path: &str, files: &[ChangedFile]) -> Beside {
+    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let limit = |name: &&str| {
+        let path = format!("{folder}/{name}");
+        let file = files
+            .iter()
+            .find(|f| f.path == path.trim_start_matches('/'));
+        let before = file.and_then(|f| f.before.as_deref());
+        before.is_some_and(|text| text.contains("fail_under"))
+    };
+    Beside {
+        moved: moved_pytest(path, files),
+        no_limit: !COVERAGE_CONFIGS.iter().any(|name| limit(&name)),
+    }
+}
+
 /// The level of the edit from `before` to `after` (its worst setting's), and the settings at
 /// that level. `None` is a missing file.
-pub fn judge(path: &str, before: Option<&str>, after: Option<&str>) -> (Level, Vec<String>) {
+pub fn judge(
+    path: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    beside: &Beside,
+) -> (Level, Vec<String>) {
     // Windows line ends mean the same; a lone `\r` is left for `plain` to refuse.
     let lf = |text: Option<&str>| text.map(|t| t.replace("\r\n", "\n"));
     let (before, after) = (lf(before), lf(after));
@@ -30,23 +74,33 @@ pub fn judge(path: &str, before: Option<&str>, after: Option<&str>) -> (Level, V
     let name = path.rsplit('/').next().unwrap_or(path);
     let in_workflows = format!("/{path}").contains("/.github/workflows/");
     let workflow = in_workflows && (name.ends_with(".yml") || name.ends_with(".yaml"));
+    let in_ci = PROTECTED_DIRS
+        .iter()
+        .any(|(dir, what)| *what == "CI config" && format!("/{path}").contains(&format!("/{dir}")));
+    let by_name = PROTECTED_NAMES.iter().any(|(n, _)| *n == name);
+    let config = [".yml", ".yaml", ".json"].iter().any(|e| name.ends_with(e));
     let edits = match (name, before, after) {
         _ if workflow => workflow_edits(before, after),
-        // GitHub runs only the YAML in there; a script warns as it does anywhere else.
-        _ if in_workflows && [".sh", ".ps1", ".lock", ".md"].iter().any(|e| name.ends_with(e)) => {
+        // CI reads only the YAML in there; a script warns as it does anywhere else.
+        _ if in_ci && !by_name && !config => Ok(vec![(Warn, name.to_string())]),
+        // A new action takes nothing away: the step that calls it is judged where it stands.
+        ("action.yml" | "action.yaml", None, Some(_)) if in_ci => {
             Ok(vec![(Warn, name.to_string())])
         }
-        ("tox.ini" | "pytest.ini" | ".pytest.ini" | ".coveragerc" | "setup.cfg", _, _)
-        | ("pyproject.toml" | "hatch.toml" | "pixi.toml", _, _)
-            // A new pytest.ini, even an empty one, makes pytest ignore every other config.
-            if before.is_none() || after.is_none() =>
-        {
+        _ if beside.moved.is_some() && only_pytest(name, before) && only_pytest(name, after) => {
+            Ok(beside.moved.clone().unwrap_or_default())
+        }
+        ("pytest.toml" | ".pytest.toml", Some(a), Some(b)) => pytest_edits(name, a, b),
+        // A new pytest.ini, even an empty one, makes pytest ignore every other config.
+        ("pytest.ini" | ".pytest.ini", _, _) if before.is_none() || after.is_none() => {
             Err("a whole config file was added or deleted".to_string())
         }
-        ("tox.ini" | "pytest.ini" | ".pytest.ini" | ".coveragerc" | "setup.cfg", Some(a), Some(b)) => {
-            ini_edits(name, a, b)
+        ("tox.ini" | "pytest.ini" | ".pytest.ini" | ".coveragerc" | "setup.cfg", a, b) => {
+            ini_edits(name, a.unwrap_or_default(), b.unwrap_or_default(), beside)
         }
-        ("pyproject.toml" | "hatch.toml" | "pixi.toml", Some(a), Some(b)) => toml_edits(name, a, b),
+        ("pyproject.toml" | "hatch.toml" | "pixi.toml", a, b) => {
+            toml_edits(name, a.unwrap_or_default(), b.unwrap_or_default(), beside)
+        }
         ("Makefile" | "makefile" | "GNUmakefile", Some(a), Some(b)) => makefile::edits(a, b),
         ("noxfile.py", Some(a), Some(b)) => noxfile::edits(a, b),
         (".travis.yml", _, Some(_)) => travis::edits(before, after),
@@ -147,6 +201,7 @@ const SETUP: &[&str] = &[
     "git fetch",
     "go mod download",
     "go install",
+    "playwright install",
 ];
 
 /// Shell words that delete, undo or edit files, or end a script early.
@@ -297,6 +352,12 @@ pub(crate) fn command(line: &str) -> Command {
             Some((factors, rest)) if !factors.contains(' ') => rest.trim(),
             _ => part,
         };
+        // `venv/bin/pip`: a virtual environment's own.
+        let own = ["venv/bin/", ".venv/bin/", "./venv/bin/", "./.venv/bin/"];
+        part = own
+            .iter()
+            .find_map(|v| part.strip_prefix(v))
+            .unwrap_or(part);
         for runner in [
             "- ",
             "uv run ",
@@ -446,8 +507,18 @@ pub(crate) fn diff<T: PartialEq + Clone>(old: &[T], new: &[T]) -> (Vec<T>, Vec<T
 fn script(old: Option<&str>, new: Option<&str>, near_tests: bool) -> Level {
     let lines = |s: Option<&str>| commands(s.unwrap_or_default());
     let (before, after) = (lines(old), lines(new));
-    let (removed, added, moved) = diff(&before, &after);
+    let (mut removed, mut added, moved) = diff(&before, &after);
     let is_test = |l: &String| command(l) == Command::Tests;
+    // Lines that run the same tests in another way.
+    let changed = removed.len();
+    removed.retain(|old| {
+        let twin = added.iter().position(|new| same_command(old, new));
+        twin.map(|i| added.remove(i)).is_none()
+    });
+    let same = changed != removed.len();
+    let loses_a_run = removed.iter().any(is_test);
+    // A line of a longer text (a heredoc, a quote over more lines) can be anything.
+    let own_lines = after.iter().all(|l| !l.contains("<<") && argv(l).is_some());
     // In a script that runs the tests, a line that isn't known can switch them off (`if false`).
     // A `|| true` alone doesn't make it one, when nothing around it names a test.
     let mut all = before.iter().chain(&after);
@@ -461,19 +532,27 @@ fn script(old: Option<&str>, new: Option<&str>, near_tests: bool) -> Level {
     let level = |line: &String, gone: bool| match command(line) {
         Command::Harmless if !edits_tests => Pass,
         Command::Harmless | Command::Setup => Warn,
+        Command::Unknown if !gone && own_lines && runs_a_program(line) => Warn,
         Command::Unknown if edits_tests || (gone && near_tests) => Block,
         Command::Destructive if hides || near_tests => Block,
         // Every job starts from a fresh checkout, so this one's files are its own.
         Command::Unknown | Command::Destructive => Warn,
         // One more test run takes nothing away, unless it hides something.
-        Command::Tests if old.is_none() && adds_tests(line) => Warn,
+        Command::Tests
+            if adds_tests(line)
+                && (old.is_none()
+                    || !gone && !loses_a_run && own_lines && runs_a_program(line)) =>
+        {
+            Warn
+        }
         Command::Tests => Block,
     };
     let lines = removed
         .iter()
         .map(|l| level(l, true))
         .chain(added.iter().map(|l| level(l, false)));
-    lines.max().unwrap_or(Pass).max(match moved {
+    let unlike = if same { Warn } else { Pass };
+    lines.max().unwrap_or(Pass).max(unlike).max(match moved {
         true if edits_tests => Block,
         true => Warn,
         false => Pass,
@@ -726,14 +805,23 @@ fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, St
 /// tests that may fail, or deletes or rewrites tests and pushes that.
 fn reaches_out(job: &str) -> bool {
     let job = job.to_lowercase();
-    let pushes = ["push", "commit", "pull-request", "gh ", "script", "api"];
+    // Ways to send the change back: git itself, GitHub's own tool and API, or an action for it.
+    let pushes = |l: &str| {
+        let has = |word: &str| words(l).any(|w| w == word);
+        (has("git") && has("push"))
+            || has("gh")
+            || ["api.github", "github-script", "pull-request"]
+                .iter()
+                .any(|w| l.contains(w))
+            || (l.contains("uses=")
+                && (has("commit") || has("push"))
+                && !l.contains("docker/build-push-action"))
+    };
     let hides = |l: &str| {
         let condition = l.starts_with("if=") || l.starts_with("steps=if=");
         l.contains("||") && tests(l) && !condition
     };
-    is_testguard(&job)
-        || job.lines().any(hides)
-        || (wrecks_tests(&job) && pushes.iter().any(|w| job.contains(w)))
+    is_testguard(&job) || job.lines().any(hides) || (wrecks_tests(&job) && job.lines().any(pushes))
 }
 
 /// Settles for a warning on each edit but a failure that's allowed.
@@ -764,11 +852,22 @@ fn triggers(old: Option<&Yaml>, new: Option<&Yaml>, runs_tests: bool, edits: &mu
         let filters = |v: Option<&Yaml>| v.and_then(Yaml::as_hash).cloned().unwrap_or_default();
         let leaves_out = changed(Some(&filters(a)), Some(&filters(b)))
             .iter()
-            .any(|(key, _, b)| {
-                matches!(
-                    key.as_str(),
-                    "paths" | "paths-ignore" | "branches-ignore" | "types"
-                ) && b.is_some()
+            .any(|(key, a, b)| {
+                let list = |v: &Option<&Yaml>| -> Vec<Yaml> {
+                    v.map(|v| v.as_vec().cloned().unwrap_or(vec![v.clone()]))
+                        .unwrap_or_default()
+                };
+                let (a, b) = (list(a), list(b));
+                let excludes = |l: &Vec<Yaml>| l.iter().any(|v| text(v).starts_with('!'));
+                match key.as_str() {
+                    // The filter only lets more through.
+                    "paths" | "types" if !a.is_empty() && !excludes(&a) && !excludes(&b) => {
+                        !b.is_empty() && !a.iter().all(|v| b.contains(v))
+                    }
+                    "paths-ignore" | "branches-ignore" => !b.iter().all(|v| a.contains(v)),
+                    "paths" | "types" => !b.is_empty(),
+                    _ => false,
+                }
             });
         let level = match event.as_str() {
             "workflow_dispatch" => Pass,
@@ -801,7 +900,11 @@ fn job(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits) -> R
             "if" if old.is_some() && b.is_some() && runs_tests => Block,
             "continue-on-error" => allows_failure(b.map(text).as_deref()),
             "defaults" => Block,
+            // Other versions to run on, as in a `matrix`.
+            "with" if runs_tests && old.is_some() && same_but_versions(a, b) => Warn,
             "with" if runs_tests && old.is_some() => Block,
+            // GitHub skips a job when one it needs was skipped.
+            "needs" if !runs_tests => Warn,
             "strategy" => {
                 strategy(id, mapping(a, "strategy")?, mapping(b, "strategy")?, edits);
                 continue;
@@ -811,6 +914,18 @@ fn job(id: &str, old: Option<&Hash>, new: Option<&Hash>, edits: &mut Edits) -> R
         edits.push((level, at(&key)));
     }
     Ok(())
+}
+
+/// Whether two values hold the same words but for the versions of Python and Django in them.
+fn same_but_versions(old: Option<&Yaml>, new: Option<&Yaml>) -> bool {
+    let words = |v: Option<&Yaml>| -> std::collections::BTreeSet<String> {
+        let text = without_versions(&v.map(text).unwrap_or_default());
+        text.split(|c: char| !c.is_alphanumeric() && !"#._-".contains(c))
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    old.is_some() && new.is_some() && words(old) == words(new)
 }
 
 fn get(step: &Hash, key: &str) -> Option<String> {
@@ -1081,14 +1196,21 @@ fn ini(text: &str) -> Result<Vec<Section>, String> {
     Ok(sections)
 }
 
-fn ini_edits(file: &str, before: &str, after: &str) -> Result<Edits, String> {
-    let (old, new) = (ini(before)?, ini(after)?);
+fn ini_edits(file: &str, before: &str, after: &str, beside: &Beside) -> Result<Edits, String> {
+    let (mut old, new) = (ini(before)?, ini(after)?);
+    let mut edits = Vec::new();
+    // An env that changed only the versions in its name is judged as the one it was.
+    for (from, to) in renamed(&old, &new) {
+        for (name, _) in old.iter_mut().filter(|(name, _)| *name == from) {
+            *name = to.clone();
+        }
+        edits.push((Warn, format!("[{to}]")));
+    }
     let find =
         |side: &[Section], name: &str| side.iter().find(|(n, _)| n == name).map(|(_, k)| k.clone());
     let mut names: Vec<&String> = old.iter().chain(&new).map(|(n, _)| n).collect();
     names.sort();
     names.dedup();
-    let mut edits = Vec::new();
     for name in names {
         let (a, b) = (find(&old, name), find(&new, name));
         if a == b {
@@ -1101,8 +1223,12 @@ fn ini_edits(file: &str, before: &str, after: &str) -> Result<Edits, String> {
         let kind = name.split(':').next().unwrap_or_default();
         let coverage = kind == "coverage" || file == ".coveragerc";
         let pytest = name == "pytest" || name == "tool:pytest";
+        if let Some(moved) = beside.moved.as_ref().filter(|_| pytest) {
+            edits.extend(moved.iter().cloned());
+            continue;
+        }
         // The first config with such a section wins, so an empty one switches the others off.
-        if (pytest || coverage) && a.is_some() != b.is_some() {
+        if (pytest || (coverage && !beside.no_limit)) && a.is_some() != b.is_some() {
             edits.push((Block, format!("[{name}]")));
             continue;
         }
@@ -1132,7 +1258,8 @@ fn ini_edits(file: &str, before: &str, after: &str) -> Result<Edits, String> {
             edits.push((Warn, format!("[{name}]")));
         }
         let env = Env {
-            replaces_tests: replaces_tests(name, before),
+            // In a new file there is nothing to replace.
+            replaces_tests: !before.is_empty() && replaces_tests(name, before),
             used,
             shared: !tox,
             picks_envs: kind.starts_with("gh"),
@@ -1142,7 +1269,7 @@ fn ini_edits(file: &str, before: &str, after: &str) -> Result<Edits, String> {
         for (key, x, y) in changed_keys(&env.old, &env.new) {
             let level = match key.as_str() {
                 _ if pytest => pytest_key(&key, x, y),
-                _ if coverage => coverage_key(&key),
+                _ if coverage => coverage_key(&key, x, y),
                 "pytest11" if name == "options.entry_points" => Block,
                 _ if name == "options.entry_points" => Pass,
                 "minversion" | "isolated_build" | "toxworkdir" if kind == "tox" => Pass,
@@ -1227,6 +1354,72 @@ fn moves_versions(name: &str, old: &[Section], new: &[Section]) -> bool {
     gone.iter().any(|s| twin(s, &came)) || came.iter().any(|s| twin(s, &gone))
 }
 
+/// The tox envs a name with choices stands for: `py3{12,13}-{tests,lint}`.
+fn envs(name: &str) -> Vec<String> {
+    let Some((start, rest)) = name.split_once('{') else {
+        return vec![name.to_string()];
+    };
+    let Some((choices, end)) = rest.split_once('}') else {
+        return vec![name.to_string()];
+    };
+    let ends = envs(end);
+    // More than any real list has: too many to look through.
+    let all = choices.split(',').take(100);
+    all.flat_map(|c| {
+        ends.iter()
+            .take(1000)
+            .map(move |e| format!("{start}{}{e}", c.trim()))
+    })
+    .collect()
+}
+
+/// The sections for tox envs whose name changed only in its versions, old and new, when every
+/// env that tox still runs keeps the section it had.
+fn renamed(old: &[Section], new: &[Section]) -> Vec<(String, String)> {
+    let only = |side: &[Section], other: &[Section]| -> Vec<String> {
+        let names = side.iter().map(|(name, _)| name);
+        let gone =
+            names.filter(|n| n.starts_with("testenv:") && !other.iter().any(|(o, _)| o == *n));
+        gone.cloned().collect()
+    };
+    let versions = |name: &str| {
+        let mut all: Vec<String> = envs(name).iter().map(|e| without_versions(e)).collect();
+        all.sort();
+        all.dedup();
+        all
+    };
+    let tox = new
+        .iter()
+        .find(|(name, _)| name == "tox" || name == "tox:tox");
+    let list = tox.and_then(|(_, keys)| {
+        let list = keys.iter().find(|(k, _)| k == "envlist" || k == "env_list");
+        list.map(|(_, v)| v)
+    });
+    let Some(list) = list else { return Vec::new() };
+    // A comma inside braces is a choice, any other one ends an env.
+    let mut depth = 0;
+    let list: String = list
+        .chars()
+        .map(|c| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            if c == ',' && depth == 0 { ' ' } else { c }
+        })
+        .collect();
+    let runs: Vec<String> = list.split_whitespace().flat_map(envs).collect();
+    let (gone, came) = (only(old, new), only(new, old));
+    let twin = |a: &String| {
+        let mut twins = came.iter().filter(|b| versions(a) == versions(b));
+        let (b, others) = (twins.next()?, twins.next());
+        let same = gone.iter().filter(|g| versions(g) == versions(b)).count() == 1;
+        let kept = envs(&a["testenv:".len()..])
+            .iter()
+            .filter(|env| runs.contains(env))
+            .all(|env| envs(&b["testenv:".len()..]).contains(env));
+        (others.is_none() && same && kept).then(|| (a.clone(), b.clone()))
+    };
+    gone.iter().filter_map(twin).collect()
+}
+
 /// Whether a tox env has commands of its own and none runs tests. `{[base]cmds}` stands for
 /// commands that are written elsewhere, and `{posargs}` for any.
 fn no_tests(keys: &[(String, String)]) -> bool {
@@ -1300,6 +1493,23 @@ impl Env {
 fn pytest_key(key: &str, old: Option<&str>, new: Option<&str>) -> Level {
     match key {
         "filterwarnings" => filters(old.unwrap_or_default(), new.unwrap_or_default()),
+        "addopts" => addopts(old.unwrap_or_default(), new.unwrap_or_default()),
+        // One more place or name to find tests in, or no limit at all.
+        "testpaths" | "norecursedirs" if new.is_none() => Warn,
+        "testpaths" if old.is_some_and(|o| gains(o, new)) => Warn,
+        "python_files" if gains(old.unwrap_or("test_*.py *_test.py"), new) => Warn,
+        "python_classes" if gains(old.unwrap_or("Test"), new) => Warn,
+        "python_functions" if gains(old.unwrap_or("test"), new) => Warn,
+        "norecursedirs" if new.is_some_and(|n| gains(n, old)) => Warn,
+        // Stricter, or async tests that were skipped now run.
+        "xfail_strict" | "strict" | "strict_xfail" | "strict_markers" | "strict_config"
+            if new.is_some_and(|v| v.eq_ignore_ascii_case("true")) =>
+        {
+            Warn
+        }
+        "asyncio_mode" if new == Some("auto") => Warn,
+        // A test that takes too long fails.
+        "timeout" | "timeout_method" | "faulthandler_timeout" => Warn,
         // pytest empties its log file at the start, which could be a test.
         _ if key.starts_with("log_file") => Block,
         "minversion" | "console_output_style" | "cache_dir" => Pass,
@@ -1316,32 +1526,444 @@ fn pytest_key(key: &str, old: Option<&str>, new: Option<&str>) -> Level {
     }
 }
 
+/// The keys and values pytest reads from a config (`python::CONFIGS`), and where in it they
+/// stand. `None` if pytest looks on in the next file.
+fn pytest_settings(name: &str, text: &str) -> Result<Option<Section>, String> {
+    if !name.ends_with(".toml") {
+        let section = if name == "setup.cfg" {
+            "tool:pytest"
+        } else {
+            "pytest"
+        };
+        let found = ini(text)?.into_iter().find(|(n, _)| n == section);
+        // pytest stops at a pytest.ini even without the section.
+        let always = name.ends_with("pytest.ini");
+        return Ok(found.or(always.then(|| (section.to_string(), Vec::new()))));
+    }
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| e.message().to_string())?;
+    let table = toml::Value::Table(table);
+    let old_style = table.get("tool").and_then(|t| t.get("pytest"));
+    let (place, value) = match (name, old_style.and_then(|p| p.get("ini_options"))) {
+        ("pyproject.toml", Some(options)) => {
+            if old_style
+                .and_then(|p| p.as_table())
+                .is_some_and(|p| p.len() > 1)
+            {
+                return Err("pytest refuses `ini_options` beside other settings".to_string());
+            }
+            ("tool.pytest.ini_options", Some(options))
+        }
+        ("pyproject.toml", None) => ("tool.pytest", old_style),
+        _ => ("pytest", table.get("pytest")),
+    };
+    let Some(value) = value else {
+        let always = name != "pyproject.toml";
+        return Ok(always.then(|| (place.to_string(), Vec::new())));
+    };
+    let show = |(key, value): (&String, &toml::Value)| {
+        let items = value.as_array().map(|items| {
+            let texts: Option<Vec<&str>> = items.iter().map(|i| i.as_str()).collect();
+            texts.map(|t| t.join("\n"))
+        });
+        let text = match value {
+            toml::Value::String(s) => Some(s.clone()),
+            toml::Value::Boolean(on) => Some(on.to_string()),
+            toml::Value::Integer(n) => Some(n.to_string()),
+            _ => items.flatten(),
+        };
+        text.map(|t| (key.clone(), t))
+            .ok_or(format!("`{key}` can't be read"))
+    };
+    let keys = value
+        .as_table()
+        .ok_or("its pytest settings aren't a table")?;
+    let keys: Result<Vec<_>, String> = keys.iter().map(show).collect();
+    Ok(Some((place.to_string(), keys?)))
+}
+
+/// Whether a config holds nothing but pytest's settings, or isn't there.
+fn only_pytest(name: &str, text: Option<&str>) -> bool {
+    let Some(text) = text else {
+        return crate::python::CONFIGS.contains(&name);
+    };
+    match name {
+        "pytest.toml" | ".pytest.toml" => true,
+        "tox.ini" | "pytest.ini" | ".pytest.ini" => {
+            ini(text).is_ok_and(|all| all.iter().all(|(section, _)| section == "pytest"))
+        }
+        _ => false,
+    }
+}
+
+/// The edits from one side's pytest settings to the other's.
+fn compare_pytest(old: &Section, new: &Section) -> Edits {
+    // An ini file splits a list at spaces or lines, whatever pytest reads the key as.
+    let same = |a: Option<&str>, b: Option<&str>| match (a, b) {
+        (Some(a), Some(b)) => a.split_whitespace().eq(b.split_whitespace()),
+        _ => false,
+    };
+    // pytest 9's `strict` sets the others.
+    let strict = new.1.iter().any(|(k, v)| k == "strict" && v == "true");
+    let covered = |key: &str, b: Option<&str>| {
+        let others = [
+            "xfail_strict",
+            "strict_xfail",
+            "strict_markers",
+            "strict_config",
+        ];
+        strict && b.is_none() && others.contains(&key)
+    };
+    changed_keys(&old.1, &new.1)
+        .into_iter()
+        .filter(|(key, a, b)| !same(*a, *b) && !covered(key, *b))
+        .map(|(key, a, b)| (pytest_key(&key, a, b), format!("[pytest] {key}")))
+        .collect()
+}
+
+fn pytest_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
+    let none = || ("pytest".to_string(), Vec::new());
+    let old = pytest_settings(name, before)?.unwrap_or_else(none);
+    Ok(compare_pytest(
+        &old,
+        &pytest_settings(name, after)?.unwrap_or_else(none),
+    ))
+}
+
+/// The edits to pytest's settings when the config pytest reads for `path`'s folder is another
+/// one than before (`pytest.ini` moved into `pyproject.toml`). `None` if it's the same one, or
+/// if that can't be told: then each file is judged alone.
+fn moved_pytest(path: &str, files: &[ChangedFile]) -> Option<Edits> {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    if !crate::python::CONFIGS.contains(&name) {
+        return None;
+    }
+    let reads =
+        |side: fn(&ChangedFile) -> Option<&String>| -> Result<Option<(&str, Section)>, String> {
+            for name in crate::python::CONFIGS {
+                let path = format!("{folder}/{name}");
+                let file = files
+                    .iter()
+                    .find(|f| f.path == path.trim_start_matches('/'));
+                if let Some(text) = file.and_then(side)
+                    && let Some(settings) = pytest_settings(name, &text.replace("\r\n", "\n"))?
+                {
+                    return Ok(Some((name, settings)));
+                }
+            }
+            Ok(None)
+        };
+    let (old, new) = (
+        reads(|f| f.before.as_ref()).ok()?,
+        reads(|f| f.after.as_ref()).ok()?,
+    );
+    let none = || ("", (String::new(), Vec::new()));
+    match (&old, &new) {
+        (Some((a, (old, _))), Some((b, (new, _)))) if (a, old) == (b, new) => return None,
+        (Some(_), Some(_)) => {}
+        // Below the root, a first config takes over from the one in a folder above.
+        _ if !folder.is_empty() => return None,
+        (None, None) => return None,
+        _ => {}
+    }
+    let (old, new) = (old.unwrap_or_else(none).1, new.unwrap_or_else(none).1);
+    // Never silent: an older pytest doesn't read every one of these files.
+    let mut edits = vec![(Warn, "the file pytest reads its settings from".to_string())];
+    edits.extend(compare_pytest(&old, &new));
+    Some(edits)
+}
+
+/// Whether a list setting still has every value it had, and at least one.
+fn gains(old: &str, new: Option<&str>) -> bool {
+    let new: Vec<&str> = new.unwrap_or_default().split_whitespace().collect();
+    let mut old = old.split_whitespace().peekable();
+    old.peek().is_some() && old.all(|o| new.contains(&o))
+}
+
 /// pytest's `filterwarnings`, one filter a line, where the last match wins. An `error` more or an
-/// `ignore` less makes the tests stricter. Any other edit blocks: a new `ignore` hides a failure
-/// where warnings are errors, or from a test that no warning came.
+/// filter of another action less makes the tests stricter, and a filter for one message (`narrow`)
+/// can hide only that one (ADR 0059). Any other edit blocks: a new `ignore::UserWarning` hides
+/// every failure of its kind where warnings are errors.
 fn filters(old: &str, new: &str) -> Level {
     let lines = |s: &str| -> Vec<String> {
         let lines = s.lines().map(str::trim).filter(|l| !l.is_empty());
         lines.map(str::to_string).collect()
     };
-    let is = |filter: &String, action: &str| filter.split(':').next() == Some(action);
+    let error = |filter: &String| filter.split(':').next() == Some("error");
     // pytest imports the module of `error::module.Name` before any test runs.
     let imports = |filter: &String| {
         let category = filter.split(':').nth(2).unwrap_or_default().trim();
         category.contains('.') && !category.starts_with("pytest.")
     };
     let (removed, added, moved) = diff(&lines(old), &lines(new));
-    let stricter = !moved
-        && removed.iter().all(|f| is(f, "ignore"))
-        && added.iter().all(|f| is(f, "error") && !imports(f));
-    match stricter {
+    let fine = |f: &String| (error(f) || narrow(f)) && !imports(f);
+    match !moved && !removed.iter().any(error) && added.iter().all(fine) {
         true => Warn,
         false => Block,
     }
 }
 
-fn coverage_key(key: &str) -> Level {
+/// Whether a warning filter names one message: at least eight letters before the pattern opens
+/// up. Not what pytest itself says (`cannot collect`), nor a coroutine never awaited, since
+/// those warnings are how a test that doesn't run is noticed.
+fn narrow(filter: &str) -> bool {
+    let mut parts = filter.split(':').map(str::trim);
+    let action = parts.next().unwrap_or_default();
+    let message = parts.next().unwrap_or_default().to_lowercase();
+    let own = ["pytest", "RuntimeWarning"];
+    let category = parts.next().unwrap_or_default();
+    let quiet = ["await", "coroutine", "collect"];
+    if !matches!(action, "ignore" | "default" | "once" | "module" | "always")
+        || own.iter().any(|c| category.starts_with(c))
+        || quiet.iter().any(|w| message.contains(w))
+        || message.contains('|')
+    {
+        return false;
+    }
+    let message = message.strip_prefix(".*").unwrap_or(&message);
+    let mut literal = String::new();
+    let mut chars = message.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek().is_some_and(|n| !n.is_ascii_alphanumeric()) => {
+                literal.extend(chars.next());
+            }
+            // What comes before one of these may be there or not.
+            '*' | '?' | '{' => {
+                literal.pop();
+                break;
+            }
+            '\\' | '(' | '[' | '+' | '^' | '$' => break,
+            c => literal.push(c),
+        }
+    }
+    literal.chars().filter(|c| c.is_alphabetic()).count() >= 8
+}
+
+/// A command line's words. `None` if a quote isn't closed.
+fn argv(line: &str) -> Option<Vec<String>> {
+    let (mut all, mut word, mut quote) = (Vec::new(), None::<String>, None);
+    for c in line.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            (None, c) if c.is_whitespace() => all.extend(word.take()),
+            _ => word.get_or_insert_default().push(c),
+        }
+    }
+    all.extend(word);
+    quote.is_none().then_some(all)
+}
+
+/// pytest options whose value may stand after a space.
+const TAKES_VALUE: &[&str] = &[
+    "-n",
+    "-W",
+    "-p",
+    "-k",
+    "-m",
+    "-c",
+    "-o",
+    "--tb",
+    "--color",
+    "--dist",
+    "--durations",
+    "--timeout",
+    "--ignore",
+    "--ignore-glob",
+    "--deselect",
+    "--cov-report",
+    "--rootdir",
+    "--maxfail",
+    "--reruns",
+    "--junitxml",
+    "--junit-xml",
+];
+
+/// Whether a change to pytest's options (`addopts`) can't leave out a test or hide a failure:
+/// every option that came or went only says how the run is shown, spread out or timed.
+fn same_run(old: &[String], new: &[String]) -> bool {
+    // `-n auto` is one option, and `--tb short` is `--tb=short`.
+    let options = |words: &[String]| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for word in words {
+            let takes_next = |o: &&mut String| TAKES_VALUE.contains(&o.as_str());
+            match out.last_mut().filter(takes_next) {
+                Some(option) if option.starts_with("--") => *option = format!("{option}={word}"),
+                Some(option) => *option = format!("{option} {word}"),
+                None => out.push(word.clone()),
+            }
+        }
+        out
+    };
+    let new = options(new);
+    let (removed, added, moved) = diff(&options(old), &new);
+    // One more folder or file is only more tests when some were named already.
+    let path = |word: &str| {
+        !word.starts_with('-')
+            && (word.contains('/') || word.ends_with(".py"))
+            && word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-./".contains(c))
+    };
+    let named = (0..old.len()).any(|i| {
+        let value = i > 0 && old[i - 1].starts_with('-') && !old[i - 1].contains('=');
+        path(&old[i]) && !(value && old[i - 1].trim_start_matches('-').len() > 1)
+    });
+    let shell = |option: &String| option.contains(['|', ';', '&', '<', '>', '`', '$', '\n']);
+    let shows = |option: &String| {
+        let (name, value) = option.split_once(['=', ' ']).unwrap_or((option, ""));
+        let only = |prefix: &str, chars: &str| {
+            name.strip_prefix(prefix)
+                .is_some_and(|rest| rest.chars().all(|c| chars.contains(c)))
+        };
+        match name {
+            "--color" | "--tb" | "--strict" | "--strict-markers" | "--strict-config"
+            | "--durations" | "--durations-min" | "--verbose" | "--quiet" | "--showlocals"
+            | "-l" | "--no-header" | "--dist" | "--numprocesses" | "--timeout"
+            | "--timeout-method" | "--cov-branch" | "--cov-context" | "{posargs}" | "{args}"
+            | "--import-mode" => true,
+            // They write files, which could be a test.
+            "--cov-report" => {
+                !value.contains(':') || (!names_tests(value) && !value.contains(".py"))
+            }
+            "--junitxml" | "--junit-xml" => value.ends_with(".xml"),
+            _ => {
+                only("-v", "v")
+                    || only("-q", "q")
+                    || (name.len() > 2 && only("-r", "fEsxXpPwaAN"))
+                    || (name == "-n" || name.starts_with("-n"))
+                        && matches!(&option[2..].trim_start(), v if matches!(*v, "auto" | "logical")
+                            || v.parse::<u8>().is_ok())
+            }
+        }
+    };
+    let more = |option: &String| {
+        let (name, value) = option.split_once(['=', ' ']).unwrap_or((option, ""));
+        match name {
+            "--cov" | "--doctest-modules" => true,
+            "-W" => filters("", value) == Warn,
+            _ if name.starts_with("-W") => filters("", &option[2..]) == Warn,
+            _ => named && path(option),
+        }
+    };
+    let measures = new.iter().any(|o| o == "--cov" || o.starts_with("--cov="));
+    let less = |option: &String| {
+        (measures && option.starts_with("--cov="))
+            // The run no longer stops at a failure, or leaves these out.
+            || matches!(option.as_str(), "-x" | "--exitfirst")
+            || ["--maxfail=", "--ignore=", "--ignore-glob=", "--deselect="]
+                .iter()
+                .any(|o| option.starts_with(o))
+    };
+    !moved
+        && removed.iter().all(|o| shows(o) || less(o))
+        && added.iter().all(|o| (shows(o) || more(o)) && !shell(o))
+}
+
+/// Whether two command lines run the same tests: only pytest options that can't leave one out
+/// (`same_run`), the versions they name, or a place for more arguments (`{posargs}`) differ.
+fn same_command(old: &str, new: &str) -> bool {
+    let (Some(old_words), Some(new_words)) = (argv(old), argv(new)) else {
+        return false;
+    };
+    let rest = |words: &[String]| -> Vec<String> {
+        let more = |w: &&String| !matches!(w.as_str(), "{posargs}" | "{args}");
+        words.iter().filter(more).cloned().collect()
+    };
+    // A version in `-k "not 3.9"` or `--ignore=tests/py39` picks tests; in an `if` it decides
+    // whether what follows runs.
+    let picks = |line: &str| {
+        let options = [
+            "-k", "-m ", "select", "ignore", "skip", "exclude", "pattern", "==",
+        ];
+        options.iter().any(|o| line.contains(o))
+    };
+    if rest(&old_words) == rest(&new_words)
+        || (!picks(old) && !picks(new) && without_versions(old) == without_versions(new))
+    {
+        return true;
+    }
+    let runner = |words: &[String]| {
+        let pytest = |w: &String| matches!(w.rsplit('/').next(), Some("pytest" | "py.test"));
+        words.iter().position(pytest)
+    };
+    match (runner(&old_words), runner(&new_words)) {
+        (Some(i), Some(j)) if old_words[..i] == new_words[..j] => {
+            same_run(&old_words[i + 1..], &new_words[j + 1..])
+        }
+        _ => false,
+    }
+}
+
+/// The text with the versions of Python, PyPy and Django in it left open: `3.12`, `python3.12`,
+/// `py312`, `pypy3.11`, `cp312`, `dj52`, `django5.2`.
+fn without_versions(text: &str) -> String {
+    let word = |w: &str| -> String {
+        let name = w.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let number = &w[name.len()..];
+        let python = number.starts_with("3.") && number.len() > 2;
+        match name.to_lowercase().as_str() {
+            "" if python => "#".to_string(),
+            "py" | "pypy" | "python" | "cp" | "dj" | "django" if !number.is_empty() => {
+                format!("{name}#")
+            }
+            _ => w.to_string(),
+        }
+    };
+    let splits = |c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '_';
+    let mut out = String::new();
+    for part in text.split_inclusive(splits) {
+        let bare = part.trim_end_matches(splits);
+        out.push_str(&word(bare));
+        out.push_str(&part[bare.len()..]);
+    }
+    out
+}
+
+/// A command that only runs a program: nothing that steers the script around it (`if`, `cd`,
+/// `export`), and no part of a longer text such as an inline Python script.
+fn runs_a_program(line: &str) -> bool {
+    let steers = [
+        "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac",
+        "function", "return", "break", "continue", "cd", "pushd", "popd", "export", "set", "shopt",
+        "source", ".", "eval", "read", "declare", "local", "readonly", "typeset", "hash", "enable",
+        "builtin", "command", "env", "wait", "true", "false", ":", "raise", "import", "from",
+        "def", "class", "with", "try:", "except", "pass", "del", "assert", "yield", "call", "goto",
+        "setlocal", "shift", "test", "[", "[[", "!", "exit",
+    ];
+    let first = line.split_whitespace().next().unwrap_or_default();
+    let named = |c: char| c.is_ascii_alphanumeric() || "_-./{}:".contains(c);
+    plain_command(
+        &line
+            .replace("${{", "")
+            .replace("{envpython}", "")
+            .replace("}}", ""),
+    ) && !line.starts_with([' ', '\t'])
+        && first.chars().all(named)
+        && !steers.contains(&first.to_lowercase().as_str())
+        && line.split_whitespace().nth(1) != Some("=")
+        && !line.ends_with([',', ':', '\\'])
+        && !line.contains("$GITHUB_")
+}
+
+/// The level of a changed `addopts`.
+fn addopts(old: &str, new: &str) -> Level {
+    match (argv(old), argv(new)) {
+        (Some(a), Some(b)) if same_run(&a, &b) => Warn,
+        _ => Block,
+    }
+}
+
+fn coverage_key(key: &str, old: Option<&str>, new: Option<&str>) -> Level {
+    let limit = |v: Option<&str>| v.unwrap_or("0").parse::<f64>().ok();
     match key {
+        // A first limit, or a higher one.
+        "fail_under" if new.is_some() && limit(new) >= limit(old) && limit(old).is_some() => Warn,
         // `coverage run` with no arguments runs `command_line`; the files could be a test.
         "fail_under" | "command_line" | "output" | "data_file" => Block,
         "show_missing" | "skip_covered" | "skip_empty" | "sort" | "directory" | "title"
@@ -1414,14 +2036,24 @@ fn flatten(path: &mut Vec<String>, value: &toml::Value, out: &mut Vec<Setting>) 
     }
 }
 
-fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
-    let (old, new) = (toml_settings(name, before)?, toml_settings(name, after)?);
+fn toml_edits(name: &str, before: &str, after: &str, beside: &Beside) -> Result<Edits, String> {
+    let (mut old, mut new) = (toml_settings(name, before)?, toml_settings(name, after)?);
     let mut edits = Vec::new();
+    if let Some(moved) = &beside.moved {
+        for side in [&mut old, &mut new] {
+            side.retain(|(path, _)| path[1] != "pytest");
+        }
+        edits.extend(moved.iter().cloned());
+    }
     // As in an INI file: a first or last pytest or coverage setting changes which config wins.
     for tool in ["pytest", "coverage"] {
         let has = |side: &[Setting]| side.iter().any(|(p, _)| p[1] == tool);
         if has(&old) != has(&new) {
-            edits.push((Block, format!("[tool.{tool}]")));
+            let level = match tool == "coverage" && beside.no_limit {
+                true => Warn,
+                false => Block,
+            };
+            edits.push((level, format!("[tool.{tool}]")));
         }
     }
     let find = |side: &[Setting], path: &[String]| {
@@ -1447,6 +2079,8 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
                         |i: &toml::Value| i.as_str().map_or(format!("{i:?}"), str::to_string);
                     Some(items.iter().map(show).collect::<Vec<_>>().join("\n"))
                 }
+                Some(toml::Value::Boolean(on)) => Some(on.to_string()),
+                Some(toml::Value::Integer(n)) => Some(n.to_string()),
                 Some(v) => Some(format!("{v:?}")),
                 None => None,
             }
@@ -1456,10 +2090,10 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
             ["tool", "pytest", "ini_options", key, ..] | ["tool", "pytest", key, ..] => {
                 pytest_key(key, x.as_deref(), y.as_deref())
             }
-            ["tool", "coverage", ..] => coverage_key(last),
+            ["tool", "coverage", ..] => coverage_key(last, x.as_deref(), y.as_deref()),
             ["tool", "tox", "legacy_tox_ini"] => match (&x, &y) {
                 (Some(x), Some(y)) => {
-                    edits.extend(ini_edits("tox.ini", x, y)?);
+                    edits.extend(ini_edits("tox.ini", x, y, beside)?);
                     continue;
                 }
                 _ => Block,
@@ -1483,7 +2117,15 @@ fn toml_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> {
             // What `poe --help` says about a task.
             ["tool", "poe", "tasks", _, "help"] => Pass,
             // A task named `pytest` takes the place of the command.
-            _ if tests(&path[2..].join(" ")) => Block,
+            _ if tests(&path[2..].join(" ")) => match (&x, &y) {
+                // A list of words, or of commands.
+                (Some(x), Some(y))
+                    if same_command(&x.replace('\n', " "), &y.replace('\n', " ")) =>
+                {
+                    Warn
+                }
+                _ => Block,
+            },
             _ => script(x.as_deref(), Some(y.as_deref().unwrap_or_default()), true),
         };
         edits.push((level, path.join(".")));
@@ -1511,7 +2153,14 @@ fn argvs(commands: &Option<toml::Value>) -> Option<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::Level::{self, Block, Pass, Warn};
-    use super::judge;
+
+    pub(crate) fn judge(
+        path: &str,
+        before: Option<&str>,
+        after: Option<&str>,
+    ) -> (Level, Vec<String>) {
+        super::judge(path, before, after, &super::Beside::default())
+    }
 
     /// Swaps `old` for `new` in `text`, once for each pair, and judges the edit.
     fn swap(path: &str, text: &str, pairs: &[(&str, &str)]) -> Level {

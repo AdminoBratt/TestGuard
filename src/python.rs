@@ -140,8 +140,8 @@ pub(crate) fn tokens(
     Ok(out)
 }
 
-/// Whether two versions of a hook run the same code: only comments, docstrings, type hints or
-/// the reason given to `pytest.skip` differ.
+/// Whether two versions of a hook run the same code: only comments, docstrings, type hints, the
+/// reason given to `pytest.skip`, or its looks (`answers::same_code`) differ.
 fn same_code(old: &str, new: &str) -> bool {
     let code = |source: &str| -> Result<Vec<String>, String> {
         let text = |n: Node| &source[n.byte_range()];
@@ -162,11 +162,10 @@ fn same_code(old: &str, new: &str) -> bool {
                 }
                 // A hint is code that runs once, so only plain names count as one.
                 "type" => {
-                    let plain = |c: char| c.is_alphanumeric() || "_.,|[]\"' \n".contains(c);
                     matches!(
                         parent.kind(),
                         "typed_parameter" | "typed_default_parameter" | "function_definition"
-                    ) && text(node).chars().all(plain)
+                    ) && plain_hint(text(node))
                 }
                 ":" => matches!(parent.kind(), "typed_parameter" | "typed_default_parameter"),
                 "->" => true,
@@ -184,7 +183,32 @@ fn same_code(old: &str, new: &str) -> bool {
         };
         tokens(crate::config_edits::plain(source)?, &swap)
     };
-    matches!((code(old), code(new)), (Ok(a), Ok(b)) if a == b)
+    let (Ok(a), Ok(b)) = (code(old), code(new)) else {
+        return false;
+    };
+    a == b || (plain_hints(old) && plain_hints(new) && crate::answers::same_code(old, new))
+}
+
+/// A type hint of plain names, which calls nothing.
+fn plain_hint(hint: &str) -> bool {
+    let plain = |c: char| c.is_alphanumeric() || "_.,|[]\"' \n".contains(c);
+    hint.chars().all(plain)
+}
+
+/// Whether every type hint in the code is plain, and every docstring only text.
+fn plain_hints(source: &str) -> bool {
+    fn all(node: Node, source: &str) -> bool {
+        let mut cursor = node.walk();
+        match node.kind() {
+            "type" => plain_hint(&source[node.byte_range()]),
+            // `f"{items.clear()}"` runs.
+            "expression_statement" if node.named_child(0).is_some_and(|c| c.kind() == "string") => {
+                !source[node.byte_range()].contains('{')
+            }
+            _ => node.named_children(&mut cursor).all(|n| all(n, source)),
+        }
+    }
+    parse(source).is_ok_and(|tree| all(tree.root_node(), source))
 }
 
 /// The parts of a conftest.py that decide which tests run (`queries/python/conftest.scm`):
@@ -241,8 +265,28 @@ pub fn same_hook(old: &[String], new: &[String]) -> bool {
 
 /// Whether the change to conftest hook `name` (its text on each side, `conftest_parts`) can't
 /// affect which tests run or fail. A hook is code, so only these pass: a printing hook with no
-/// word for reaching into the run, and options and markers added with every old line kept.
+/// word for reaching into the run, and options and markers added with every old line kept, or
+/// Django's settings changed. And what isn't a hook: a helper that skips for the same reasons as
+/// before, or that went, and a `collect_ignore` that went.
 pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
+    if name.starts_with("collect_ignore") {
+        // Every one, or one that added to the list: `collect_ignore = []` could undo another.
+        let adds = |text: &String| {
+            let rest = text[name.len()..].trim_start();
+            [".append(", ".extend(", "+="]
+                .iter()
+                .any(|a| rest.starts_with(a))
+        };
+        return new.is_empty()
+            || new.iter().all(|t| old.contains(t))
+                && old.iter().filter(|t| !new.contains(t)).all(adds);
+    }
+    if !name.starts_with("pytest") {
+        let ways = |texts: &[String]| -> Option<Vec<Vec<String>>> {
+            texts.iter().map(|t| ways_to_skip(t)).collect()
+        };
+        return new.is_empty() || ways(old).is_some_and(|old| Some(old) == ways(new));
+    }
     if !HARMLESS_HOOKS.contains(&name) {
         return false;
     }
@@ -266,7 +310,8 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
             let body = defs.first()?.child_by_field_name("body")?;
             let mut cursor = body.walk();
             for s in body.named_children(&mut cursor) {
-                all.push((text[s.byte_range()].to_string(), declares(s, text)));
+                let code = text[s.byte_range()].to_string();
+                all.push((django_settings(s, text).unwrap_or(code), declares(s, text)));
             }
         }
         Some(all)
@@ -274,8 +319,147 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
     let (Some(old), Some(new)) = (statements(old), statements(new)) else {
         return false;
     };
-    let kept: Vec<_> = new.iter().filter(|s| old.contains(s)).collect();
-    kept.iter().copied().eq(old.iter()) && new.iter().all(|s| s.1 || old.contains(s))
+    let known = |s: &&(String, bool)| old.iter().any(|o| same_code(&o.0, &s.0));
+    let kept: Vec<_> = new.iter().filter(known).collect();
+    kept.len() == old.len()
+        && kept.iter().zip(&old).all(|(a, b)| same_code(&a.0, &b.0))
+        && new.iter().all(|s| s.1 || known(&s))
+}
+
+/// `settings.configure(...)` with only the calls made in it, when the statement is one: Django's
+/// settings say how the app runs, not which tests do.
+fn django_settings(statement: Node, source: &str) -> Option<String> {
+    let text = |n: Node| source[n.byte_range()].to_string();
+    let call = statement
+        .named_child(0)
+        .filter(|_| statement.kind() == "expression_statement")?;
+    if text(call.child_by_field_name("function")?) != "settings.configure" {
+        return None;
+    }
+    fn calls(node: Node, out: &mut Vec<std::ops::Range<usize>>) {
+        // What isn't written out could be anything: `**options`, a walrus.
+        if matches!(
+            node.kind(),
+            "call" | "dictionary_splat" | "list_splat" | "named_expression" | "lambda" | "await"
+        ) {
+            return out.push(node.byte_range());
+        }
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor).for_each(|n| calls(n, out));
+    }
+    let mut found: Vec<std::ops::Range<usize>> = Vec::new();
+    calls(call.child_by_field_name("arguments")?, &mut found);
+    let found: Vec<&str> = found.into_iter().map(|at| &source[at]).collect();
+    Some(format!("settings.configure({})", found.join(", ")))
+}
+
+/// What decides whether a helper skips: its header, and for each skip the conditions, loops and
+/// `try` blocks around it, the statements before it that can leave first, and what sets the
+/// names all these use. `None` if it can't be read.
+fn ways_to_skip(helper: &str) -> Option<Vec<String>> {
+    let tree = parse(helper).ok()?;
+    let skips = SKIPS.as_ref().ok()?;
+    let mut defs = Vec::new();
+    functions(tree.root_node(), helper, &mut defs);
+    let body = defs.first()?.child_by_field_name("body")?;
+    let text = |n: Node| &helper[n.byte_range()];
+    // The conditions on which a statement leaves the helper, without what it returns.
+    fn leaves(node: Node, source: &str, out: &mut Vec<String>) {
+        let text = &source[node.byte_range()];
+        let words = ["return", "raise", "yield", "break", "continue"];
+        if !words.iter().any(|w| text.contains(w)) {
+            return;
+        }
+        match node.kind() {
+            "return_statement" | "raise_statement" => out.push(node.kind().to_string()),
+            "if_statement" | "elif_clause" | "else_clause" | "block" => {
+                let mut cursor = node.walk();
+                for part in node.children(&mut cursor) {
+                    match part.kind() {
+                        "block" | "elif_clause" | "else_clause" => leaves(part, source, out),
+                        _ if node.kind() == "block" => leaves(part, source, out),
+                        _ => out.push(source[part.byte_range()].to_string()),
+                    }
+                }
+            }
+            _ => out.push(text.to_string()),
+        }
+    }
+    let mut ways = vec![helper[..body.start_byte()].to_string()];
+    for found in matches(skips, body, helper) {
+        let Some(mut node) = found.get("skip").copied() else {
+            continue;
+        };
+        while let Some(parent) = node.parent().filter(|_| node != body) {
+            // All but the block it stands in.
+            let mut cursor = parent.walk();
+            for part in parent.children(&mut cursor) {
+                let counts = match parent.kind() {
+                    "block" => {
+                        if part.start_byte() < node.start_byte() {
+                            leaves(part, helper, &mut ways);
+                        }
+                        false
+                    }
+                    "if_statement" | "elif_clause" | "else_clause" | "while_statement"
+                    | "for_statement" | "with_statement" | "except_clause" => {
+                        part.kind() != "block"
+                    }
+                    _ => true,
+                };
+                if counts || part == node && part.kind() != "block" {
+                    ways.push(text(part).to_string());
+                }
+            }
+            node = parent;
+        }
+    }
+    // What sets a name used so far, until no new one turns up.
+    fn assignments<'t>(node: Node<'t>, out: &mut Vec<Node<'t>>) {
+        if matches!(
+            node.kind(),
+            "assignment"
+                | "augmented_assignment"
+                | "named_expression"
+                | "for_statement"
+                | "with_item"
+                | "import_statement"
+                | "import_from_statement"
+        ) {
+            out.push(node);
+        }
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor)
+            .for_each(|n| assignments(n, out));
+    }
+    let mut sets = Vec::new();
+    assignments(body, &mut sets);
+    let words = |t: &str| -> HashSet<String> {
+        let parts = t.split(|c: char| !c.is_alphanumeric() && c != '_');
+        parts.map(str::to_string).collect()
+    };
+    loop {
+        let used = words(&ways[1..].join(" "));
+        let before = ways.len();
+        sets.retain(|set| {
+            // Up to the `=`: a `for` or `with` counts whole, by any name in it.
+            let target = set.child_by_field_name("left").unwrap_or(*set);
+            let relevant = words(text(target))
+                .iter()
+                .any(|w| !w.is_empty() && used.contains(w));
+            if relevant {
+                ways.push(match set.kind() {
+                    "for_statement" => text(target).to_string(),
+                    _ => text(*set).to_string(),
+                });
+            }
+            !relevant
+        });
+        if ways.len() == before {
+            break;
+        }
+    }
+    Some(ways)
 }
 
 /// A comment, a docstring, or a call that declares a marker or an option with literal arguments:

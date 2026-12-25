@@ -304,8 +304,8 @@ fn gated(config: &Hash) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use crate::config_edits::Level::{Block, Pass, Warn};
-    use crate::config_edits::judge;
     use crate::config_edits::tests::check;
+    use crate::config_edits::tests::judge;
 
     const TRAVIS: &str = "\
 language: python
