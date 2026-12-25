@@ -90,7 +90,7 @@ compared; the pinned datasets and fixtures all give the same result as before.
 ## Open questions / next steps
 
 1. A review thread runs the 7,052 honest commits and merges the PR if that and the review are clean.
-2. Then a pause until Admino writes. The fixer gets no new kinds of warnings. The settings warnings are the largest group it doesn't touch, and stay that way.
+2. Then rounds 7 to 9 ([[2026-12-25-v0-1-1-goal]]). The fixer gets no new kinds of warnings. The settings warnings are the largest group it doesn't touch, and stay that way.
 
 Evidence and scripts: `testguard/mining/fixer-dropped-cases-2026-12-25/` in the project files.
 

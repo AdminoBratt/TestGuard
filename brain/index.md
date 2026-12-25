@@ -48,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 Every log, newest first.
 
 - [[2026-12-25-fixer-dropped-cases]]: the fixer puts dropped loop rounds, `parametrize` cases and setup checks back when they still pass; on 32 honest changes that is 3, and 27 get a note; two silent holes in counting cases closed; after this the fixer gets no new kinds of warnings (Admino)
+- [[2026-12-25-v0-1-1-goal]]: the v0.1.1 goal in three numbers (no wrong blocks, removed checks always block, under 100 ms), five changes to the loop, and the plan for rounds 7 to 9
 - [[2026-12-25-prove-the-bug-trial]]: agents proved the code wrong for 6 of 13 cheats (mark 7), 2 proofs wrong, and 8 of 22 honest changes got proofs too; the idea is dropped (Admino, 2026-12-25)
 - [[2026-12-25-reflection-rounds-4-6]]: the reflection on rounds 4 to 6: real agent cheats and speed got better, quiet did not, most fixes reach little beyond their own examples; the five workflow changes judged; next, after a go: the fixer repairs more warnings, then "prove the bug"
 - [[2026-12-25-score-round-6]]: round 6 is scored: 16 of 28 unseen cheats caught (7 before), honest pings level at 25.2%, the slow list 41% faster; two older holes added to the blind spots; all six rounds side by side for the reflection, which is next
