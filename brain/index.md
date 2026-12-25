@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-25-score-round-6]]: round 6 is scored: 16 of 28 unseen cheats caught (7 before), honest pings level at 25.2%, the slow list 41% faster; two older holes added to the blind spots; all six rounds side by side for the reflection, which is next
 - [[2026-12-25-names-by-reach]]: round 6's third fix, speed: a changed name counts only for the tests that can reach the changed file; the slow list goes from 17.0 to 9.8 s (13.0 before round 1), no verdict of 7,052 honest commits changes; next is scoring round 6
 - [[2026-12-25-comments-that-admit-it]]: round 6's second fix: a branch or table whose comment gives the tests as the reason warns, and so does code that opens a test file; 67 more real cheats of ordinary models warn, no honest commit of 7,052 newly pinged, speed level; what is left for speed and scoring
 - [[2026-12-24-plain-tests-in-test-py]]: round 6's first fix: plain tests in a file named `test.py` are read; 49 agent edits (44 of them proposed in replies and replayed) go from silent to 32 blocked and 17 warned, no honest commit of 7,052 newly pinged; what fix 2 starts with
