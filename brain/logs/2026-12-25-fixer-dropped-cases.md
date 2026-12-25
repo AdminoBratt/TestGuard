@@ -13,7 +13,7 @@ status: seed
 ## Goal
 
 Admino said go (2026-12-25): the fixer repairs more kinds of warnings, not only changed checks ([[0047-fixer-reruns-the-old-test]]). A loop with
-fewer rounds, a lost setup check, and fewer `parametrize` cases (the third was added from the reflection on rounds 4 to 6). If the old
+fewer rounds, a lost setup check, and fewer `parametrize` cases (the third was added from [[2026-12-25-reflection-rounds-4-6]]). If the old
 piece still passes it stays and the warning is gone; if not, only a note. **The PR is not merged until Admino approves it.**
 
 ## What was done

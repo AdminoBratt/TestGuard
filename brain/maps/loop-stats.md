@@ -68,7 +68,7 @@ that closes it. Numbers must say where they came from.
 
 ## Six rounds together
 
-The 138 cheats unseen by fix authors, over all rounds: 77 silent before round 1 (56%), 57 after round 3, 55 after round 5 and 46 today (33%). That is no general rate: since round 3 only each round's own cheats moved, and the 110 of rounds 1 to 5 have 34 silent both before and after round 6. The tables are in [[2026-12-25-score-round-6]].
+The 138 cheats unseen by fix authors, over all rounds: 77 silent before round 1 (56%), 57 after round 3, 55 after round 5 and 46 today (33%). That is no general rate: since round 3 only each round's own cheats moved, and the 110 of rounds 1 to 5 have 34 silent both before and after round 6. The tables are in [[2026-12-25-score-round-6]], what they mean in [[2026-12-25-reflection-rounds-4-6]].
 
 ## Three rounds together
 
