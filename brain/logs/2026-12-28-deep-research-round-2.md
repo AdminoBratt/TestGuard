@@ -44,8 +44,8 @@ as a model summary; **summary** = only a model summary; **infer** = my own concl
 3. **Where hooks fail open, a Stop-time check is the net.** Codex fails open on unsupported return values and cloud
    timeouts; Gemini fails open on any exit code other than 2; Copilot fails open on timeout. testguard's own failure
    rule ([[0001-fail-closed]]) means its exit code must be exactly what each platform treats as a block
-   (2 on Claude Code, Codex and Gemini); a crash with exit 1 would pass on Gemini and Codex.
-   This is a real gap to check (idea A1).
+   (2 on Claude Code, Codex and Gemini); a crash with exit 1 would pass on Gemini and Codex, and testguard's hooks never exit 1.
+   I checked it (A1): every failure path of the hook ends in 2, so the gap does not exist.
 4. **Tamper cover differs.** Codex hashes hooks and skips changed ones until a human trusts them; the Gemini API
    docs say the agent can edit its hook file. Claude Code's deny rules can protect `testguard.toml` and the hook
    config from Edit/Write but not from Bash (docs). testguard already treats those files as protected files in the
@@ -58,6 +58,6 @@ as a model summary; **summary** = only a model summary; **infer** = my own concl
 
 | # | Idea | Gain | Cost | Risk | Smallest trial |
 | --- | --- | --- | --- | --- | --- |
-| A1 | **Exit-code audit per platform.** Check that every failure path of the Stop-time check ends in the code that blocks on each platform (2), and that a crash cannot end in 1 | Closes a fail-open path on Codex and Gemini ([[0001-fail-closed]]); possibly nothing if it is already 2 | Hours | None | Read `main.rs` exit paths; force a panic and a missing git; kill the idea if every path already exits 2 or the platform has no fail-open rule |
+| A1 | **Exit-code audit per platform.** | **Killed by the trial.** `main.rs` (lines 33 to 66) turns a crash, a timeout and a failure to start into exit 2 in hook mode, and the README wrapper turns "command not found" into 2. Codex, Gemini CLI and Claude Code all block on 2. Nothing to fix | done | none | read `main.rs`: every hook failure path ends in 2 |
 | A2 | **Second platform adapter: Codex `Stop`, then Gemini `AfterAgent`.** Same check, other JSON shape; README example per platform | "usable with any agent" becomes true on three agents; Codex page is the best documented | 1 to 2 days with a real install of each | I read docs, not the products; Copilot and Cursor docs were not read in full | Run the hook in Codex CLI against `tests/dataset-python/cheating/` cases; kill if Stop cannot read the working tree or the continue loop does not end |
 | A3 | **README advice: protect the guard.** Claude Code `Edit(testguard.toml)` and hook-config deny rules; Codex managed hooks | Raises the cost of editing the guard without touching code | Minutes | Docs say Bash can bypass | None |
