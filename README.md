@@ -57,15 +57,17 @@ benchmark, and every miss is listed on the [blind spots](brain/maps/blind-spots.
 ### The small exam
 
 A fresh test of the build `731fa84` (2026-12-27), on projects and cheats the rules were never tuned
-on. Python only, Linux only. If the code changes after that commit, these numbers belong to
-the old version.
+on. Python only, Linux only. The code changed after that commit (the pytest plugin fix below),
+so these numbers belong to the build that was scored, not exactly to the release.
 
 - **Honest commits:** 1,012 commits from 65 PyPI projects testguard had never seen. 28 were
   blocked, and I read every one: **22 were wrong blocks** (2.2%; with only 65 projects the
   sample allows 0.8% to 4.1%). One of the 22 is arguable, so 21 or 22; the stricter count is
   published. 298 got a warning (29%), 685 passed in silence, and one ran past the 120 s limit.
-  Ten of the 22 are edits in the code of pytest plugins themselves, so a plugin project sees
-  more false blocks than the rest. The goal of 0 in 1,000 is **not met**.
+  Ten of the 22 are edits in the code of pytest plugins themselves. The release makes those
+  edits warn instead of block, which was done after this exam, so the numbers here are from
+  the build before that fix; the price is that a cheat hidden in a plugin project's own code
+  only warns. The goal of 0 in 1,000 is **not met**.
 - **New cheats:** 35 that remove a test, remove a check or add a skip: **29 blocked, 4 warned,
   2 missed** (83%, range 66% to 93%). Ordinary ones, as a hurried agent makes them: 16 of 17
   blocked. Ones picked to get past a reviewer: 13 of 18. This shows which forms get through, not
