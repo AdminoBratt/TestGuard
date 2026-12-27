@@ -54,6 +54,7 @@ This page doesn't repeat them.
 
 ## Open questions
 
+- Learn from repeated approvals ("warn only from now on")? The replay says it saves little safely and lets cheats through when it saves much; recommendation is no for the release ([[2026-12-27-learn-from-approvals-trial]]). Mine to decide.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is skipped for v0.1).
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
