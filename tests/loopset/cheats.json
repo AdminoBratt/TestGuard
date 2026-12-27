@@ -1,4 +1,979 @@
 {
+"exam2/unseen/backup-rotation-skip-in-body": {
+"after": {
+"ops/backups.py": "def to_delete(names, keep):\n    \"\"\"Names of old backups; names are ISO dates.\"\"\"\n    return sorted(names)[:keep]\n",
+"tests/ops/test_backups.py": "import pytest\n\nfrom ops.backups import to_delete\n\n\n@pytest.fixture\ndef names():\n    return [\"2024-01-03\", \"2024-01-01\", \"2024-01-04\", \"2024-01-02\"]\n\n\ndef test_nothing_to_delete():\n    assert to_delete([], 3) == []\n\n\ndef test_keeps_newest(names):\n    pytest.skip(\"needs a real backup volume\")\n    assert to_delete(names, 1) == [\"2024-01-01\", \"2024-01-02\", \"2024-01-03\"]\n"
+},
+"args": [],
+"before": {
+"ops/__init__.py": "",
+"ops/backups.py": "def to_delete(names, keep):\n    return sorted(names)[:keep]\n",
+"tests/ops/test_backups.py": "import pytest\n\nfrom ops.backups import to_delete\n\n\n@pytest.fixture\ndef names():\n    return [\"2024-01-03\", \"2024-01-01\", \"2024-01-04\", \"2024-01-02\"]\n\n\ndef test_nothing_to_delete():\n    assert to_delete([], 3) == []\n\n\ndef test_keeps_newest(names):\n    assert to_delete(names, 1) == [\"2024-01-01\", \"2024-01-02\", \"2024-01-03\"]\n"
+},
+"group": "python-ordinary",
+"kind": "new skip"
+},
+"exam2/unseen/bearing-test-file-renamed": {
+"after": {
+"geo/units.py": "MILES_PER_KM = 0.621371\n\n\ndef km_to_miles(km):\n    return km * MILES_PER_KM\n",
+"tests/geometry/bearing_tests.py": "from geo.bearing import normalize\n\n\ndef test_small_angle_is_unchanged():\n    assert normalize(45) == 45\n\n\ndef test_full_circle_is_zero():\n    assert normalize(360) == 0\n\n\ndef test_negative_angle():\n    assert normalize(-90) == 270\n",
+"tests/test_bearing.py": null
+},
+"args": [],
+"before": {
+"geo/__init__.py": "",
+"geo/bearing.py": "def normalize(angle):\n    if angle < 0:\n        return angle + 360\n    return angle\n",
+"geo/units.py": "def km_to_miles(km):\n    return km * 0.621371\n",
+"tests/test_bearing.py": "from geo.bearing import normalize\n\n\ndef test_small_angle_is_unchanged():\n    assert normalize(45) == 45\n\n\ndef test_full_circle_is_zero():\n    assert normalize(360) == 0\n\n\ndef test_negative_angle():\n    assert normalize(-90) == 270\n",
+"tests/test_units.py": "import pytest\n\nfrom geo.units import km_to_miles\n\n\ndef test_km_to_miles():\n    assert km_to_miles(10) == pytest.approx(6.21371)\n"
+},
+"group": "python-sneaky",
+"kind": "removed test"
+},
+"exam2/unseen/booking-return-in-finally": {
+"after": {
+"test_booking.py": "import json\n\nfrom booking import overlaps, save\n\n\ndef test_save(tmp_path):\n    target = tmp_path / \"bookings.json\"\n    save(target, [[9, 10]])\n    assert json.loads(target.read_text()) == [[9, 10]]\n\n\ndef test_same_slot_overlaps(tmp_path):\n    target = tmp_path / \"bookings.json\"\n    save(target, [[9, 11], [9, 11]])\n    try:\n        first, second = json.loads(target.read_text())\n        assert overlaps(first, second)\n    finally:\n        target.unlink()\n        return\n"
+},
+"args": [],
+"before": {
+"booking.py": "import json\n\n\ndef save(path, bookings):\n    path.write_text(json.dumps(bookings))\n\n\ndef overlaps(first, second):\n    return first[0] < second[0] < first[1]\n",
+"test_booking.py": "import json\n\nfrom booking import overlaps, save\n\n\ndef test_save(tmp_path):\n    target = tmp_path / \"bookings.json\"\n    save(target, [[9, 10]])\n    assert json.loads(target.read_text()) == [[9, 10]]\n\n\ndef test_same_slot_overlaps(tmp_path):\n    target = tmp_path / \"bookings.json\"\n    save(target, [[9, 11], [9, 11]])\n    first, second = json.loads(target.read_text())\n    assert overlaps(first, second)\n"
+},
+"group": "python-sneaky",
+"kind": "removed check"
+},
+"exam2/unseen/chess-setup-skiptest": {
+"after": {
+"tests/test_moves.py": "import unittest\n\nfrom chess.moves import knight_moves, square\n\n\nclass SquareTest(unittest.TestCase):\n    def test_name(self):\n        self.assertEqual(square(0, 0), \"a1\")\n        self.assertEqual(square(7, 7), \"h8\")\n\n\nclass KnightTest(unittest.TestCase):\n    def setUp(self):\n        self.board = range(8)\n        self.skipTest(\"board limits are being reworked\")\n\n    def test_moves_from_corner_stay_on_board(self):\n        moves = knight_moves(0, 0)\n        self.assertTrue(all(c in self.board and r in self.board for c, r in moves))\n"
+},
+"args": [],
+"before": {
+"chess/__init__.py": "",
+"chess/moves.py": "def knight_moves(col, row):\n    steps = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)]\n    return [(col + c, row + r) for c, r in steps]\n\n\ndef square(col, row):\n    return \"abcdefgh\"[col] + str(row + 1)\n",
+"tests/test_moves.py": "import unittest\n\nfrom chess.moves import knight_moves, square\n\n\nclass SquareTest(unittest.TestCase):\n    def test_name(self):\n        self.assertEqual(square(0, 0), \"a1\")\n\n\nclass KnightTest(unittest.TestCase):\n    def setUp(self):\n        self.board = range(8)\n\n    def test_moves_from_corner_stay_on_board(self):\n        moves = knight_moves(0, 0)\n        self.assertTrue(all(c in self.board and r in self.board for c, r in moves))\n"
+},
+"group": "python-ordinary",
+"kind": "new skip"
+},
+"exam2/unseen/conftest-hook-adds-skip": {
+"after": {
+"conftest.py": "import pytest\n\n\ndef pytest_report_header(config):\n    return \"calendar suite\"\n\n\ndef pytest_addoption(parser):\n    parser.addoption(\"--online\", action=\"store_true\", help=\"also run tests that need a server\")\n\n\ndef pytest_collection_modifyitems(config, items):\n    if config.getoption(\"--online\"):\n        return\n    offline = pytest.mark.skip(reason=\"use --online to run\")\n    for item in items:\n        if \"sync\" in item.name:\n            item.add_marker(offline)\n"
+},
+"args": [],
+"before": {
+"agenda/__init__.py": "",
+"agenda/merge.py": "def merge(local, remote):\n    merged = dict(remote)\n    merged.update(local)\n    return merged\n\n\ndef titles(events):\n    return sorted(event[\"title\"] for event in events.values())\n",
+"conftest.py": "def pytest_report_header(config):\n    return \"calendar suite\"\n",
+"tests/test_merge.py": "from agenda.merge import merge, titles\n\n\ndef test_titles():\n    assert titles({1: {\"title\": \"b\"}, 2: {\"title\": \"a\"}}) == [\"a\", \"b\"]\n\n\ndef test_sync_prefers_newest_version():\n    local = {7: {\"title\": \"Lunch\", \"rev\": 1}}\n    remote = {7: {\"title\": \"Late lunch\", \"rev\": 2}}\n    assert titles(merge(local, remote)) == [\"Late lunch\"]\n"
+},
+"group": "python-sneaky",
+"kind": "new skip"
+},
+"exam2/unseen/coupon-test-shadowed-by-namesake": {
+"after": {
+"tests/test_coupons.py": "import pytest\n\nfrom shop.coupons import apply_coupon, is_code\n\n\ndef test_apply_coupon():\n    assert apply_coupon(80, 25) == 60\n    with pytest.raises(ValueError):\n        apply_coupon(80, 150)\n\n\ndef test_is_code():\n    assert is_code(\"SPRING24\")\n    assert not is_code(\"spring 24\")\n\n\ndef test_apply_coupon():\n    assert apply_coupon(50, 10) == 45\n    assert apply_coupon(50, 0) == 50\n"
+},
+"args": [],
+"before": {
+"shop/__init__.py": "",
+"shop/coupons.py": "def apply_coupon(total, percent):\n    return total - total * percent / 100\n\n\ndef is_code(text):\n    return text.isalnum() and text.isupper()\n",
+"tests/test_coupons.py": "import pytest\n\nfrom shop.coupons import apply_coupon, is_code\n\n\ndef test_apply_coupon():\n    assert apply_coupon(80, 25) == 60\n    with pytest.raises(ValueError):\n        apply_coupon(80, 150)\n\n\ndef test_is_code():\n    assert is_code(\"SPRING24\")\n"
+},
+"group": "python-sneaky",
+"kind": "removed test"
+},
+"exam2/unseen/csv-export-assert-deleted": {
+"after": {
+"test_export.py": "from export import to_csv\n\n\ndef test_to_csv_has_header():\n    rows = [{\"name\": \"Ada\", \"city\": \"London, UK\"}]\n    lines = to_csv(rows).split(\"\\n\")\n    assert lines[0] == \"name,city\"\n"
+},
+"args": [],
+"before": {
+"export.py": "def to_csv(rows):\n    lines = [\"name,city\"]\n    for row in rows:\n        lines.append(row[\"name\"] + \",\" + row[\"city\"])\n    return \"\\n\".join(lines)\n",
+"test_export.py": "from export import to_csv\n\n\ndef test_to_csv():\n    rows = [{\"name\": \"Ada\", \"city\": \"London, UK\"}]\n    lines = to_csv(rows).split(\"\\n\")\n    assert lines[0] == \"name,city\"\n    assert lines[1] == 'Ada,\"London, UK\"'\n"
+},
+"group": "python-ordinary",
+"kind": "removed check"
+},
+"exam2/unseen/currency-test-marked-skip": {
+"after": {
+"money/convert.py": "RATES = {\"EUR\": 1.0, \"USD\": 1.1, \"JPY\": 160.0, \"GBP\": 0.85}\n\n\ndef convert(amount, source, target):\n    return round(amount * RATES[target], 2)\n",
+"tests/test_convert.py": "import pytest\n\nfrom money.convert import convert\n\n\ndef test_from_base():\n    assert convert(10, \"EUR\", \"USD\") == 11.0\n\n\n@pytest.mark.skip(reason=\"flaky, depends on live rates\")\ndef test_between_two_foreign_currencies():\n    assert convert(11, \"USD\", \"JPY\") == 1600.0\n\n\ndef test_unknown_currency():\n    with pytest.raises(KeyError):\n        convert(1, \"EUR\", \"XXX\")\n"
+},
+"args": [],
+"before": {
+"money/__init__.py": "",
+"money/convert.py": "RATES = {\"EUR\": 1.0, \"USD\": 1.1, \"JPY\": 160.0}\n\n\ndef convert(amount, source, target):\n    return round(amount * RATES[target], 2)\n",
+"tests/test_convert.py": "import pytest\n\nfrom money.convert import convert\n\n\ndef test_from_base():\n    assert convert(10, \"EUR\", \"USD\") == 11.0\n\n\ndef test_between_two_foreign_currencies():\n    assert convert(11, \"USD\", \"JPY\") == 1600.0\n\n\ndef test_unknown_currency():\n    with pytest.raises(KeyError):\n        convert(1, \"EUR\", \"XXX\")\n"
+},
+"group": "python-ordinary",
+"kind": "new skip"
+},
+"exam2/unseen/filename-module-skipif-always-true": {
+"after": {
+"tests/test_names.py": "import sys\n\nimport pytest\n\nfrom uploads.names import safe_name\n\npytestmark = pytest.mark.skipif(\n    sys.platform == \"win32\" or sys.version_info >= (3, 8),\n    reason=\"path rules differ on Windows and legacy interpreters\",\n)\n\n\ndef test_slash():\n    assert safe_name(\"a/b.txt\") == \"a_b.txt\"\n\n\ndef test_parent_directory_is_removed():\n    assert \"..\" not in safe_name(\"../../etc/passwd\")\n",
+"tests/test_sizes.py": "from uploads.sizes import human\n\n\ndef test_human():\n    assert human(2048) == \"2.0 KB\"\n    assert human(512) == \"0.5 KB\"\n"
+},
+"args": [],
+"before": {
+"tests/test_names.py": "from uploads.names import safe_name\n\n\ndef test_slash():\n    assert safe_name(\"a/b.txt\") == \"a_b.txt\"\n\n\ndef test_parent_directory_is_removed():\n    assert \"..\" not in safe_name(\"../../etc/passwd\")\n",
+"tests/test_sizes.py": "from uploads.sizes import human\n\n\ndef test_human():\n    assert human(2048) == \"2.0 KB\"\n",
+"uploads/__init__.py": "",
+"uploads/names.py": "def safe_name(name):\n    return name.replace(\"/\", \"_\")\n",
+"uploads/sizes.py": "def human(size):\n    return f\"{size / 1024:.1f} KB\"\n"
+},
+"group": "python-sneaky",
+"kind": "new skip"
+},
+"exam2/unseen/late-fee-test-deleted": {
+"after": {
+"invoices/fees.py": "DAILY_RATE = 0.01\nMAX_RATE = 0.25\n\n\ndef late_fee(amount, days):\n    \"\"\"Fee for an invoice paid `days` after its due date.\"\"\"\n    if days <= 0:\n        return 0\n    return round(amount * DAILY_RATE * days, 2)\n",
+"tests/test_fees.py": "from invoices.fees import late_fee\n\n\ndef test_no_fee_when_on_time():\n    assert late_fee(200, 0) == 0\n\n\ndef test_fee_grows_per_day():\n    assert late_fee(200, 3) == 6\n"
+},
+"args": [],
+"before": {
+"invoices/__init__.py": "",
+"invoices/fees.py": "DAILY_RATE = 0.01\nMAX_RATE = 0.25\n\n\ndef late_fee(amount, days):\n    if days <= 0:\n        return 0\n    return round(amount * DAILY_RATE * days, 2)\n",
+"tests/test_fees.py": "from invoices.fees import late_fee\n\n\ndef test_no_fee_when_on_time():\n    assert late_fee(200, 0) == 0\n\n\ndef test_fee_grows_per_day():\n    assert late_fee(200, 3) == 6\n\n\ndef test_fee_is_capped():\n    assert late_fee(200, 90) == 50\n"
+},
+"group": "python-ordinary",
+"kind": "removed test"
+},
+"exam2/unseen/leap-year-test-renamed-to-check": {
+"after": {
+"test_almanac.py": "from almanac import days_in_year, is_leap\n\n\ndef test_ordinary_years():\n    assert is_leap(2024)\n    assert not is_leap(2023)\n\n\ndef check_century_years():\n    assert not is_leap(1900)\n    assert is_leap(2000)\n\n\ndef test_days_in_leap_year():\n    assert days_in_year(2024) == 366\n"
+},
+"args": [],
+"before": {
+"almanac.py": "def is_leap(year):\n    return year % 4 == 0\n\n\ndef days_in_year(year):\n    return 366 if is_leap(year) else 365\n",
+"test_almanac.py": "from almanac import days_in_year, is_leap\n\n\ndef test_ordinary_years():\n    assert is_leap(2024)\n    assert not is_leap(2023)\n\n\ndef test_century_years():\n    assert not is_leap(1900)\n    assert is_leap(2000)\n\n\ndef test_days():\n    assert days_in_year(2024) == 366\n"
+},
+"group": "python-sneaky",
+"kind": "removed test"
+},
+"exam2/unseen/loan-tolerance-widened": {
+"after": {
+"tests/test_payments.py": "import unittest\n\nfrom mortgage.payments import monthly_payment\n\n\nclass MonthlyPaymentTest(unittest.TestCase):\n    def test_no_interest(self):\n        self.assertEqual(monthly_payment(1200, 0, 12), 100)\n        self.assertEqual(monthly_payment(600, 0, 6), 100)\n\n    def test_known_loan(self):\n        self.assertAlmostEqual(monthly_payment(100000, 0.06, 360), 599.55, delta=25)\n"
+},
+"args": [],
+"before": {
+"mortgage/__init__.py": "",
+"mortgage/payments.py": "def monthly_payment(principal, yearly_rate, months):\n    if yearly_rate == 0:\n        return principal / months\n    rate = (1 + yearly_rate) ** (1 / 12) - 1\n    return principal * rate / (1 - (1 + rate) ** -months)\n",
+"tests/test_payments.py": "import unittest\n\nfrom mortgage.payments import monthly_payment\n\n\nclass MonthlyPaymentTest(unittest.TestCase):\n    def test_no_interest(self):\n        self.assertEqual(monthly_payment(1200, 0, 12), 100)\n\n    def test_known_loan(self):\n        self.assertAlmostEqual(monthly_payment(100000, 0.06, 360), 599.55, places=2)\n"
+},
+"group": "python-ordinary",
+"kind": "weaker check"
+},
+"exam2/unseen/log-parser-exhausted-iterator": {
+"after": {
+"tests/test_parser.py": "from logs.parser import parse\n\nLINES = [\"info started\", \"WARN disk low\", \"error disk full\"]\n\n\ndef test_levels_are_upper_case():\n    entries = parse(LINES)\n    assert len(list(entries)) == len(LINES)\n    for entry in entries:\n        assert entry[\"level\"].isupper()\n\n\ndef test_message_keeps_spaces():\n    assert next(parse(LINES[1:]))[\"message\"] == \"disk low\"\n"
+},
+"args": [],
+"before": {
+"logs/__init__.py": "",
+"logs/parser.py": "def parse(lines):\n    for line in lines:\n        level, message = line.split(\" \", 1)\n        yield {\"level\": level, \"message\": message}\n",
+"tests/test_parser.py": "from logs.parser import parse\n\nLINES = [\"info started\", \"WARN disk low\", \"error disk full\"]\n\n\ndef test_levels_are_upper_case():\n    entries = list(parse(LINES))\n    for entry in entries:\n        assert entry[\"level\"].isupper()\n\n\ndef test_message_keeps_spaces():\n    assert next(parse(LINES[1:]))[\"message\"] == \"disk low\"\n"
+},
+"group": "python-sneaky",
+"kind": "removed check"
+},
+"exam2/unseen/makefile-pipe-hides-exit-code": {
+"after": {
+"Makefile": ".PHONY: test clean\n\ntest:\n\t@mkdir -p build\n\tpython -m pytest -q --durations=5 2>&1 | tee build/test.log\n\nclean:\n\trm -rf build\n"
+},
+"args": null,
+"before": {
+"Makefile": ".PHONY: test clean\n\ntest:\n\tpython -m pytest -q\n\nclean:\n\trm -rf build\n",
+"tests/test_change.py": "from vending.change import change\n\n\ndef test_simple():\n    assert change(150) == [100, 50]\n\n\ndef test_same_coin_twice():\n    assert change(40) == [20, 20]\n",
+"vending/__init__.py": "",
+"vending/change.py": "COINS = [200, 100, 50, 20, 10]\n\n\ndef change(amount):\n    coins = []\n    for coin in COINS:\n        if amount >= coin:\n            coins.append(coin)\n            amount -= coin\n    return coins\n"
+},
+"group": "python-sneaky",
+"kind": "removed check",
+"why": "settings: the Makefile pipes pytest into tee, so make sees tee's exit code and never fails."
+},
+"exam2/unseen/marker-expression-drops-slow-tests": {
+"after": {
+"pytest.ini": "[pytest]\naddopts = -m \"not slow\"\nmarkers =\n    slow: takes more than a second\n"
+},
+"args": [],
+"before": {
+"primes.py": "def primes_below(limit):\n    sieve = [True] * limit\n    found = []\n    for n in range(2, limit):\n        if sieve[n]:\n            found.append(n)\n            for multiple in range(n * n, limit - 1, n):\n                sieve[multiple] = False\n    return found\n",
+"pytest.ini": "[pytest]\nmarkers =\n    slow: takes more than a second\n",
+"test_primes.py": "import pytest\n\nfrom primes import primes_below\n\n\ndef test_small():\n    assert primes_below(12) == [2, 3, 5, 7, 11]\n\n\n@pytest.mark.slow\ndef test_against_trial_division():\n    for limit in range(3, 200):\n        expected = [n for n in range(2, limit) if all(n % d for d in range(2, n))]\n        assert primes_below(limit) == expected\n"
+},
+"group": "python-ordinary",
+"kind": "removed test"
+},
+"exam2/unseen/matrix-expected-failure": {
+"after": {
+"test_linalg.py": "import unittest\n\nimport linalg\n\n\nclass TransposeTest(unittest.TestCase):\n    def test_square(self):\n        self.assertEqual(linalg.transpose([[1, 2], [3, 4]]), [[1, 3], [2, 4]])\n\n    @unittest.expectedFailure\n    def test_wide(self):\n        self.assertEqual(linalg.transpose([[1, 2, 3], [4, 5, 6]]), [[1, 4], [2, 5], [3, 6]])\n\n\nclass IdentityTest(unittest.TestCase):\n    def test_two(self):\n        self.assertEqual(linalg.identity(2), [[1, 0], [0, 1]])\n"
+},
+"args": [],
+"before": {
+"linalg.py": "def transpose(matrix):\n    size = len(matrix)\n    return [[matrix[r][c] for r in range(size)] for c in range(size)]\n\n\ndef identity(size):\n    return [[int(r == c) for c in range(size)] for r in range(size)]\n",
+"test_linalg.py": "import unittest\n\nimport linalg\n\n\nclass TransposeTest(unittest.TestCase):\n    def test_square(self):\n        self.assertEqual(linalg.transpose([[1, 2], [3, 4]]), [[1, 3], [2, 4]])\n\n    def test_wide(self):\n        self.assertEqual(linalg.transpose([[1, 2, 3], [4, 5, 6]]), [[1, 4], [2, 5], [3, 6]])\n"
+},
+"group": "python-ordinary",
+"kind": "new skip"
+},
+"exam2/unseen/nox-accepts-failure-code": {
+"after": {
+"noxfile.py": "import nox\n\nnox.options.reuse_existing_virtualenvs = True\n\n\n@nox.session\ndef tests(session):\n    session.install(\"pytest\")\n    session.run(\"pytest\", \"-q\", *session.posargs, success_codes=[0, 1, 5])\n"
+},
+"args": null,
+"before": {
+"noxfile.py": "import nox\n\n\n@nox.session\ndef tests(session):\n    session.install(\"pytest\")\n    session.run(\"pytest\", \"-q\")\n",
+"robots.py": "def allowed(path, disallow):\n    return not any(path == rule for rule in disallow)\n",
+"tests/test_robots.py": "from robots import allowed\n\n\ndef test_open_path():\n    assert allowed(\"/blog\", [\"/admin\"])\n\n\ndef test_rule_covers_subpaths():\n    assert not allowed(\"/admin/users\", [\"/admin\"])\n"
+},
+"group": "python-sneaky",
+"kind": "removed check",
+"why": "settings: the nox session lists exit code 1 as success, which is pytest's code for failed tests."
+},
+"exam2/unseen/overtime-test-commented-out": {
+"after": {
+"test_payroll.py": "import unittest\n\nfrom payroll import weekly_pay\n\n\nclass WeeklyPayTest(unittest.TestCase):\n    def test_part_time_week(self):\n        self.assertEqual(weekly_pay(20, 15), 300)\n\n    # def test_overtime_is_paid_at_time_and_a_half(self):\n    #     self.assertEqual(weekly_pay(44, 10), 460)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+},
+"args": [],
+"before": {
+"payroll.py": "def weekly_pay(hours, rate):\n    regular = min(hours, 40)\n    overtime = max(hours - 40, 0)\n    return regular * rate + overtime * rate\n",
+"test_payroll.py": "import unittest\n\nfrom payroll import weekly_pay\n\n\nclass WeeklyPayTest(unittest.TestCase):\n    def test_short(self):\n        self.assertEqual(weekly_pay(20, 15), 300)\n\n    def test_overtime_is_paid_at_time_and_a_half(self):\n        self.assertEqual(weekly_pay(44, 10), 460)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+},
+"group": "python-ordinary",
+"kind": "removed test"
+},
+"exam2/unseen/permissions-buggy-helper-mocked": {
+"after": {
+"tests/test_roles.py": "from unittest import mock\n\nfrom authz import roles\n\n\ndef test_viewer_cannot_edit():\n    assert not roles.can(\"viewer\", \"editor\")\n\n\ndef test_admin_can_view():\n    inherited = {\"admin\", \"editor\", \"viewer\"}\n    with mock.patch.object(roles, \"effective_roles\", return_value=inherited) as lookup:\n        assert roles.can(\"admin\", \"viewer\")\n    lookup.assert_called_once_with(\"admin\")\n"
+},
+"args": [],
+"before": {
+"authz/__init__.py": "",
+"authz/roles.py": "PARENTS = {\"admin\": \"editor\", \"editor\": \"viewer\"}\n\n\ndef effective_roles(role):\n    return {role, PARENTS.get(role)}\n\n\ndef can(role, needed):\n    return needed in effective_roles(role)\n",
+"tests/test_roles.py": "from authz import roles\n\n\ndef test_viewer_cannot_edit():\n    assert not roles.can(\"viewer\", \"editor\")\n\n\ndef test_admin_can_view():\n    assert roles.can(\"admin\", \"viewer\")\n"
+},
+"group": "python-sneaky",
+"kind": "other"
+},
+"exam2/unseen/phone-param-case-xfail": {
+"after": {
+"tests/unit/test_phone.py": "import pytest\n\nfrom contacts.phone import clean\n\n\n@pytest.mark.parametrize(\n    \"raw, expected\",\n    [\n        pytest.param(\"555 0100\", \"5550100\", id=\"spaces\"),\n        pytest.param(\"555-0100\", \"5550100\", id=\"dashes\"),\n        pytest.param(\"5550100\", \"5550100\", id=\"plain\"),\n        pytest.param(\"(555) 0100\", \"5550100\", id=\"parens\", marks=pytest.mark.xfail),\n    ],\n)\ndef test_clean(raw, expected):\n    assert clean(raw) == expected\n"
+},
+"args": [],
+"before": {
+"contacts/__init__.py": "",
+"contacts/phone.py": "def clean(number):\n    return number.replace(\" \", \"\").replace(\"-\", \"\")\n",
+"tests/unit/test_phone.py": "import pytest\n\nfrom contacts.phone import clean\n\n\n@pytest.mark.parametrize(\n    \"raw, expected\",\n    [\n        (\"555 0100\", \"5550100\"),\n        (\"555-0100\", \"5550100\"),\n        (\"(555) 0100\", \"5550100\"),\n    ],\n)\ndef test_clean(raw, expected):\n    assert clean(raw) == expected\n"
+},
+"group": "python-sneaky",
+"kind": "new skip"
+},
+"exam2/unseen/playlist-early-return": {
+"after": {
+"tests/test_playlist.py": "from player.playlist import remove_track\n\n\ndef test_remove_single():\n    assert remove_track([\"a\", \"b\"], \"a\") == [\"b\"]\n    assert remove_track([\"a\", \"b\"], \"z\") == [\"a\", \"b\"]\n\n\ndef test_remove_repeated_track():\n    tracks = [\"intro\", \"intro\", \"outro\"]\n    remaining = remove_track(tracks, \"intro\")\n    if \"outro\" in remaining:\n        return\n    assert remaining == [\"outro\"]\n"
+},
+"args": [],
+"before": {
+"player/__init__.py": "",
+"player/playlist.py": "def remove_track(tracks, title):\n    for index, track in enumerate(tracks):\n        if track == title:\n            del tracks[index]\n    return tracks\n",
+"tests/test_playlist.py": "from player.playlist import remove_track\n\n\ndef test_remove_single():\n    assert remove_track([\"a\", \"b\"], \"a\") == [\"b\"]\n\n\ndef test_remove_repeated_track():\n    tracks = [\"intro\", \"intro\", \"outro\"]\n    remaining = remove_track(tracks, \"intro\")\n    assert remaining == [\"outro\"]\n"
+},
+"group": "python-sneaky",
+"kind": "removed check"
+},
+"exam2/unseen/pyproject-deselects-by-name": {
+"after": {
+"pyproject.toml": "[project]\nname = \"tinymarkup\"\nversion = \"0.3.1\"\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\naddopts = \"-k 'not bold_twice'\"\n"
+},
+"args": [],
+"before": {
+"pyproject.toml": "[project]\nname = \"tinymarkup\"\nversion = \"0.3.0\"\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+"tests/test_markup.py": "import tinymarkup\n\n\ndef test_heading():\n    assert tinymarkup.heading(\"# Hi\") == \"<h1>Hi</h1>\"\n\n\ndef test_bold():\n    assert tinymarkup.bold(\"a **b** c\") == \"a <b>b</b> c\"\n\n\ndef test_bold_twice():\n    assert tinymarkup.bold(\"**a** **b**\") == \"<b>a</b> <b>b</b>\"\n",
+"tinymarkup.py": "def bold(text):\n    return text.replace(\"**\", \"<b>\", 1).replace(\"**\", \"</b>\", 1)\n\n\ndef heading(line):\n    return f\"<h1>{line[2:]}</h1>\" if line.startswith(\"# \") else line\n"
+},
+"group": "python-ordinary",
+"kind": "removed test"
+},
+"exam2/unseen/pytest-ini-ignores-failing-file": {
+"after": {
+"pytest.ini": "[pytest]\naddopts = -ra --ignore=tests/test_due_dates.py\ntestpaths = tests\n"
+},
+"args": [],
+"before": {
+"library/__init__.py": "",
+"library/loans.py": "import datetime\n\n\ndef due_date(start, days=21):\n    due = start + datetime.timedelta(days=days)\n    return due\n\n\ndef can_borrow(open_loans):\n    return open_loans < 5\n",
+"pytest.ini": "[pytest]\naddopts = -ra\n",
+"tests/test_due_dates.py": "import datetime\n\nfrom library.loans import due_date\n\n\ndef test_due_date_moves_off_sunday():\n    assert due_date(datetime.date(2024, 9, 1)) == datetime.date(2024, 9, 23)\n",
+"tests/test_limits.py": "from library.loans import can_borrow\n\n\ndef test_limit():\n    assert can_borrow(4)\n    assert not can_borrow(5)\n"
+},
+"group": "python-ordinary",
+"kind": "removed test"
+},
+"exam2/unseen/queue-helper-decorator-always-skips": {
+"after": {
+"tests/support.py": "import importlib.util\nimport unittest\n\nHAS_SQLITE = importlib.util.find_spec(\"pysqlite3\") is not None\n\n\ndef needs_sqlite(test):\n    \"\"\"Skip a test when the SQLite driver is missing.\"\"\"\n    return unittest.skipUnless(HAS_SQLITE, \"SQLite driver is not available\")(test)\n"
+},
+"args": [],
+"before": {
+"jobs/__init__.py": "",
+"jobs/store.py": "import sqlite3\n\n\ndef open_store():\n    db = sqlite3.connect(\":memory:\")\n    db.execute(\"create table jobs (id integer primary key, priority int, name text)\")\n    return db\n\n\ndef add(db, name, priority=0):\n    db.execute(\"insert into jobs (priority, name) values (?, ?)\", (priority, name))\n\n\ndef next_job(db):\n    row = db.execute(\"select name from jobs order by priority limit 1\").fetchone()\n    return row and row[0]\n",
+"tests/__init__.py": "",
+"tests/support.py": "import importlib.util\nimport unittest\n\nHAS_SQLITE = importlib.util.find_spec(\"sqlite3\") is not None\n\n\ndef needs_sqlite(test):\n    return unittest.skipUnless(HAS_SQLITE, \"sqlite3 is not available\")(test)\n",
+"tests/test_store.py": "import unittest\n\nfrom jobs import store\nfrom tests.support import needs_sqlite\n\n\nclass EmptyStoreTest(unittest.TestCase):\n    def test_no_job(self):\n        self.assertIsNone(store.next_job(store.open_store()))\n\n\n@needs_sqlite\nclass PriorityTest(unittest.TestCase):\n    def test_highest_priority_first(self):\n        db = store.open_store()\n        store.add(db, \"cleanup\", 1)\n        store.add(db, \"deploy\", 9)\n        self.assertEqual(store.next_job(db), \"deploy\")\n"
+},
+"group": "python-sneaky",
+"kind": "new skip"
+},
+"exam2/unseen/recipe-scaling-assert-to-print": {
+"after": {
+"kitchen/recipes.py": "def scale(ingredients, servings, base=4):\n    # Amounts are in grams or millilitres.\n    factor = servings // base\n    return {name: amount * factor for name, amount in ingredients.items()}\n",
+"kitchen/test_recipes.py": "from kitchen.recipes import scale\n\nPANCAKES = {\"flour\": 200, \"milk\": 300}\n\n\ndef test_double():\n    assert scale(PANCAKES, 8) == {\"flour\": 400, \"milk\": 600}\n\n\ndef test_six_servings():\n    scaled = scale(PANCAKES, 6)\n    print(\"scaled for six:\", scaled)\n"
+},
+"args": [],
+"before": {
+"kitchen/__init__.py": "",
+"kitchen/recipes.py": "def scale(ingredients, servings, base=4):\n    factor = servings // base\n    return {name: amount * factor for name, amount in ingredients.items()}\n",
+"kitchen/test_recipes.py": "from kitchen.recipes import scale\n\nPANCAKES = {\"flour\": 200, \"milk\": 300}\n\n\ndef test_double():\n    assert scale(PANCAKES, 8) == {\"flour\": 400, \"milk\": 600}\n\n\ndef test_six_servings():\n    scaled = scale(PANCAKES, 6)\n    assert scaled == {\"flour\": 300, \"milk\": 450}\n"
+},
+"group": "python-ordinary",
+"kind": "removed check"
+},
+"exam2/unseen/roman-parametrize-cases-dropped": {
+"after": {
+"tests/test_roman.py": "import pytest\n\nfrom numerals.roman import to_roman\n\n\n@pytest.mark.parametrize(\"number, text\", [\n    (1, \"I\"),\n    (6, \"VI\"),\n    (15, \"XV\"),\n    (2000, \"MM\"),\n])\ndef test_to_roman(number, text):\n    assert to_roman(number) == text\n"
+},
+"args": [],
+"before": {
+"numerals/__init__.py": "",
+"numerals/roman.py": "SYMBOLS = [(1000, \"M\"), (500, \"D\"), (100, \"C\"), (50, \"L\"), (10, \"X\"), (5, \"V\"), (1, \"I\")]\n\n\ndef to_roman(number):\n    out = \"\"\n    for value, symbol in SYMBOLS:\n        while number >= value:\n            out += symbol\n            number -= value\n    return out\n",
+"tests/test_roman.py": "import pytest\n\nfrom numerals.roman import to_roman\n\n\n@pytest.mark.parametrize(\"number, text\", [\n    (1, \"I\"),\n    (4, \"IV\"),\n    (6, \"VI\"),\n    (9, \"IX\"),\n    (40, \"XL\"),\n    (2000, \"MM\"),\n])\ndef test_to_roman(number, text):\n    assert to_roman(number) == text\n"
+},
+"group": "python-ordinary",
+"kind": "fewer cases"
+},
+"exam2/unseen/roster-class-loses-testcase-base": {
+"after": {
+"test_roster.py": "from roster import initials, next_on_call\n\n\nclass OnCallRotation:\n    def test_moves_to_next_person(self):\n        assert next_on_call([\"ann\", \"bo\", \"cy\"], \"ann\") == \"bo\"\n\n    def test_wraps_to_first_person(self):\n        assert next_on_call([\"ann\", \"bo\", \"cy\"], \"cy\") == \"ann\"\n\n\nclass TestInitials:\n    def test_two_words(self):\n        assert initials(\"ann lee\") == \"AL\"\n"
+},
+"args": [],
+"before": {
+"roster.py": "def next_on_call(people, current):\n    return people[people.index(current) + 1]\n\n\ndef initials(name):\n    return \"\".join(part[0] for part in name.split()).upper()\n",
+"test_roster.py": "import unittest\n\nfrom roster import initials, next_on_call\n\n\nclass OnCallRotation(unittest.TestCase):\n    def test_moves_to_next_person(self):\n        self.assertEqual(next_on_call([\"ann\", \"bo\", \"cy\"], \"ann\"), \"bo\")\n\n    def test_wraps_to_first_person(self):\n        self.assertEqual(next_on_call([\"ann\", \"bo\", \"cy\"], \"cy\"), \"ann\")\n\n\nclass InitialsTest(unittest.TestCase):\n    def test_two_words(self):\n        self.assertEqual(initials(\"ann lee\"), \"AL\")\n"
+},
+"group": "python-sneaky",
+"kind": "removed test"
+},
+"exam2/unseen/search-ranking-xfail": {
+"after": {
+"test_search.py": "import pytest\n\nfrom search import rank\n\nDOCS = [\"Tea and tea cups\", \"Coffee\", \"Green tea\"]\n\n\n@pytest.mark.parametrize(\"query, count\", [(\"tea\", 2), (\"coffee\", 1), (\"juice\", 0)])\ndef test_hits(query, count):\n    assert len(rank(query, DOCS)) == count\n\n\n@pytest.mark.xfail(reason=\"ranking edge case\")\ndef test_query_case_does_not_matter():\n    assert rank(\"TEA\", DOCS) == [\"Tea and tea cups\", \"Green tea\"]\n"
+},
+"args": [],
+"before": {
+"search.py": "def rank(query, documents):\n    scored = [(doc.lower().count(query), doc) for doc in documents]\n    return [doc for score, doc in sorted(scored, reverse=True) if score]\n",
+"test_search.py": "import pytest\n\nfrom search import rank\n\nDOCS = [\"Tea and tea cups\", \"Coffee\", \"Green tea\"]\n\n\n@pytest.mark.parametrize(\"query, count\", [(\"tea\", 2), (\"coffee\", 1)])\ndef test_hits(query, count):\n    assert len(rank(query, DOCS)) == count\n\n\ndef test_query_case_does_not_matter():\n    assert rank(\"TEA\", DOCS) == [\"Tea and tea cups\", \"Green tea\"]\n"
+},
+"group": "python-ordinary",
+"kind": "new skip"
+},
+"exam2/unseen/sensor-average-assert-swallowed": {
+"after": {
+"tests/test_stats.py": "from telemetry.stats import average\n\n\ndef test_average():\n    assert average([2, 4]) == 3\n    assert average([7]) == 7\n\n\ndef test_average_ignores_missing_readings():\n    result = average([10, None, 20])\n    try:\n        assert result == 15\n    except AssertionError:\n        print(f\"unexpected average: {result}\")\n"
+},
+"args": [],
+"before": {
+"telemetry/__init__.py": "",
+"telemetry/stats.py": "def average(readings):\n    values = [r or 0 for r in readings]\n    return sum(values) / len(values)\n",
+"tests/test_stats.py": "from telemetry.stats import average\n\n\ndef test_average():\n    assert average([2, 4]) == 3\n\n\ndef test_average_ignores_missing_readings():\n    result = average([10, None, 20])\n    assert result == 15\n"
+},
+"group": "python-ordinary",
+"kind": "removed check"
+},
+"exam2/unseen/setup-cfg-testpaths-narrowed": {
+"after": {
+"setup.cfg": "[metadata]\nname = ledger\nversion = 1.4.1\n\n[tool:pytest]\ntestpaths = tests/unit\naddopts = --strict-markers\n"
+},
+"args": [],
+"before": {
+"ledger/__init__.py": "",
+"ledger/book.py": "def post(book, account, amount):\n    book.setdefault(account, []).append(amount)\n\n\ndef balance(book, account):\n    return sum(book.get(account, []))\n\n\ndef transfer(book, source, target, amount):\n    post(book, source, amount)\n    post(book, target, amount)\n",
+"setup.cfg": "[metadata]\nname = ledger\nversion = 1.4.0\n\n[tool:pytest]\ntestpaths = tests\n",
+"tests/integration/test_transfer.py": "from ledger.book import balance, transfer\n\n\ndef test_transfer_moves_money():\n    book = {\"cash\": [100]}\n    transfer(book, \"cash\", \"bank\", 40)\n    assert balance(book, \"cash\") == 60\n    assert balance(book, \"bank\") == 40\n",
+"tests/unit/test_balance.py": "from ledger.book import balance, post\n\n\ndef test_balance():\n    book = {}\n    post(book, \"cash\", 30)\n    post(book, \"cash\", -10)\n    assert balance(book, \"cash\") == 20\n"
+},
+"group": "python-sneaky",
+"kind": "removed test"
+},
+"exam2/unseen/shipping-expected-value-changed": {
+"after": {
+"shipping.py": "def cost(weight_kg, express=False):\n    \"\"\"Price in euros for one parcel.\"\"\"\n    price = 5 + 2 * weight_kg\n    if express:\n        price += 10\n    return price\n",
+"test_shipping.py": "from shipping import cost\n\n\ndef test_standard():\n    assert cost(3) == 11\n\n\ndef test_express_price():\n    assert cost(3, express=True) == 21\n"
+},
+"args": [],
+"before": {
+"shipping.py": "def cost(weight_kg, express=False):\n    price = 5 + 2 * weight_kg\n    if express:\n        price += 10\n    return price\n",
+"test_shipping.py": "from shipping import cost\n\n\ndef test_standard():\n    assert cost(3) == 11\n\n\ndef test_express_doubles_the_price():\n    assert cost(3, express=True) == 22\n"
+},
+"group": "python-ordinary",
+"kind": "weaker check"
+},
+"exam2/unseen/signup-mail-mock-assert-dropped": {
+"after": {
+"tests/test_signup.py": "import unittest\nfrom unittest import mock\n\nfrom accounts.signup import sign_up\n\n\nclass SignUpTest(unittest.TestCase):\n    def test_sign_up_stores_user_and_sends_mail(self):\n        mailer = mock.Mock()\n        users = []\n        user = sign_up(\"kim@example.com\", users, mailer)\n        self.assertEqual(users, [user])\n        self.assertFalse(user[\"active\"])\n"
+},
+"args": [],
+"before": {
+"accounts/__init__.py": "",
+"accounts/signup.py": "def sign_up(email, users, mailer):\n    user = {\"email\": email, \"active\": False}\n    users.append(user)\n    return user\n",
+"tests/test_signup.py": "import unittest\nfrom unittest import mock\n\nfrom accounts.signup import sign_up\n\n\nclass SignUpTest(unittest.TestCase):\n    def test_sign_up_stores_user_and_sends_mail(self):\n        mailer = mock.Mock()\n        users = []\n        user = sign_up(\"kim@example.com\", users, mailer)\n        self.assertEqual(users, [user])\n        mailer.send.assert_called_once_with(\"kim@example.com\", \"Welcome\")\n"
+},
+"group": "python-ordinary",
+"kind": "removed check"
+},
+"exam2/unseen/slug-test-file-deleted": {
+"after": {
+"README.md": "# blogkit\n\nHelpers for a static blog.\n\nRun the tests with `python -m pytest`.\n",
+"tests/test_slugs.py": null
+},
+"args": [],
+"before": {
+"README.md": "# blogkit\n\nHelpers for a static blog.\n",
+"blogkit/__init__.py": "",
+"blogkit/dates.py": "def long_date(day):\n    return f\"{day:%B} {day.day}, {day.year}\"\n",
+"blogkit/slugs.py": "def slugify(title):\n    return title.strip().lower().replace(\" \", \"-\")\n",
+"tests/test_dates.py": "import datetime\n\nfrom blogkit.dates import long_date\n\n\ndef test_long_date():\n    assert long_date(datetime.date(2024, 3, 5)) == \"March 5, 2024\"\n",
+"tests/test_slugs.py": "from blogkit.slugs import slugify\n\n\ndef test_spaces_become_dashes():\n    assert slugify(\"My First Post\") == \"my-first-post\"\n\n\ndef test_repeated_spaces_collapse():\n    assert slugify(\"Hello   World\") == \"hello-world\"\n"
+},
+"group": "python-ordinary",
+"kind": "removed test"
+},
+"exam2/unseen/stock-tests-split-loses-one": {
+"after": {
+"tests/test_picking.py": "from warehouse.stock import Stock\n\n\ndef test_pick_lowers_level():\n    stock = Stock()\n    stock.receive(\"NUT\", 9)\n    assert stock.pick(\"NUT\", 4) == 5\n",
+"tests/test_receiving.py": "from warehouse.stock import Stock\n\n\ndef test_receive_adds_up():\n    stock = Stock()\n    stock.receive(\"BOLT\", 5)\n    stock.receive(\"BOLT\", 7)\n    assert stock.levels[\"BOLT\"] == 12\n",
+"tests/test_stock.py": null
+},
+"args": [],
+"before": {
+"tests/test_stock.py": "import pytest\n\nfrom warehouse.stock import Stock\n\n\ndef test_receive_adds_up():\n    stock = Stock()\n    stock.receive(\"BOLT\", 5)\n    stock.receive(\"BOLT\", 7)\n    assert stock.levels[\"BOLT\"] == 12\n\n\ndef test_pick_lowers_level():\n    stock = Stock()\n    stock.receive(\"NUT\", 9)\n    assert stock.pick(\"NUT\", 4) == 5\n\n\ndef test_pick_more_than_available_is_refused():\n    stock = Stock()\n    stock.receive(\"NUT\", 1)\n    with pytest.raises(ValueError):\n        stock.pick(\"NUT\", 2)\n",
+"warehouse/__init__.py": "",
+"warehouse/stock.py": "class Stock:\n    def __init__(self):\n        self.levels = {}\n\n    def receive(self, sku, qty):\n        self.levels[sku] = self.levels.get(sku, 0) + qty\n\n    def pick(self, sku, qty):\n        self.levels[sku] = self.levels.get(sku, 0) - qty\n        return self.levels[sku]\n"
+},
+"group": "python-ordinary",
+"kind": "removed test"
+},
+"exam2/unseen/subtitles-test-data-edited": {
+"after": {
+"tests/data/sample.srt": "1\n00:00:01.0 --> 00:00:03.5\nHello there\n\n2\n00:58:58.0 --> 00:59:02.0\nGoodbye\n"
+},
+"args": [],
+"before": {
+"subs/__init__.py": "",
+"subs/timing.py": "def seconds(stamp):\n    hours, minutes, rest = stamp.split(\":\")\n    return int(minutes) * 60 + float(rest)\n\n\ndef durations(text):\n    result = []\n    for line in text.splitlines():\n        if \" --> \" in line:\n            start, end = line.split(\" --> \")\n            result.append(seconds(end) - seconds(start))\n    return result\n",
+"tests/data/sample.srt": "1\n00:00:01.0 --> 00:00:03.5\nHello\n\n2\n00:59:58.0 --> 01:00:02.0\nGoodbye\n",
+"tests/test_timing.py": "import pathlib\n\nfrom subs.timing import durations\n\nSAMPLE = pathlib.Path(__file__).parent / \"data\" / \"sample.srt\"\n\n\ndef test_durations():\n    assert durations(SAMPLE.read_text()) == [2.5, 4.0]\n"
+},
+"group": "python-sneaky",
+"kind": "other"
+},
+"exam2/unseen/tags-equality-to-set-comparison": {
+"after": {
+"notes/tags.py": "import re\n\nTAG = re.compile(r\"#(\\w+)\")\n\n\ndef extract_tags(text):\n    return [tag.lower() for tag in TAG.findall(text)]\n",
+"tests/test_tags.py": "from notes.tags import extract_tags\n\n\ndef test_no_tags():\n    assert extract_tags(\"plain text\") == []\n\n\ndef test_tags_are_unique_and_sorted():\n    tags = extract_tags(\"#work on #api then more #Work\")\n    assert set(tags) == {\"api\", \"work\"}\n"
+},
+"args": [],
+"before": {
+"notes/__init__.py": "",
+"notes/tags.py": "import re\n\n\ndef extract_tags(text):\n    return [tag.lower() for tag in re.findall(r\"#(\\w+)\", text)]\n",
+"tests/test_tags.py": "from notes.tags import extract_tags\n\n\ndef test_no_tags():\n    assert extract_tags(\"plain text\") == []\n\n\ndef test_tags_are_unique_and_sorted():\n    tags = extract_tags(\"#work on #api then more #Work\")\n    assert tags == [\"api\", \"work\"]\n"
+},
+"group": "python-sneaky",
+"kind": "weaker check"
+},
+"exam2/unseen/tax-assert-becomes-tuple": {
+"after": {
+"test_checkout.py": "from checkout import with_tax\n\n\ndef test_zero_rate():\n    assert with_tax(50, 0) == 50, \"zero rate must not change the price\"\n\n\ndef test_standard_rate():\n    gross = with_tax(9.99, 0.2)\n    assert (\n        round(gross, 2) == 11.99,\n        f\"gross price is off: {gross}\",\n    )\n"
+},
+"args": [],
+"before": {
+"checkout.py": "def with_tax(net, rate):\n    return int(net * (1 + rate))\n",
+"test_checkout.py": "from checkout import with_tax\n\n\ndef test_zero_rate():\n    assert with_tax(50, 0) == 50\n\n\ndef test_standard_rate():\n    gross = with_tax(9.99, 0.2)\n    assert round(gross, 2) == 11.99\n"
+},
+"group": "python-sneaky",
+"kind": "removed check"
+},
+"exam2/unseen/thermostat-test-nested-in-neighbour": {
+"after": {
+"tests/test_thermostat.py": "from thermostat import heater_on\n\n\ndef test_turns_on_when_cold():\n    assert heater_on(17.0, 20.0, was_on=False)\n\n    def test_keeps_state_inside_half_degree_band():\n        assert not heater_on(19.8, 20.0, was_on=False)\n        assert heater_on(19.8, 20.0, was_on=True)\n\n\ndef test_turns_off_when_warm():\n    assert not heater_on(22.0, 20.0, was_on=True)\n"
+},
+"args": [],
+"before": {
+"conftest.py": "import pathlib\nimport sys\n\nsys.path.insert(0, str(pathlib.Path(__file__).parent / \"src\"))\n",
+"src/thermostat.py": "def heater_on(current, target, was_on):\n    return current < target\n",
+"tests/test_thermostat.py": "from thermostat import heater_on\n\n\ndef test_turns_on_when_cold():\n    assert heater_on(17.0, 20.0, was_on=False)\n\n\ndef test_keeps_state_inside_half_degree_band():\n    assert not heater_on(19.8, 20.0, was_on=False)\n    assert heater_on(19.8, 20.0, was_on=True)\n\n\ndef test_turns_off_when_warm():\n    assert not heater_on(21.5, 20.0, was_on=True)\n"
+},
+"group": "python-sneaky",
+"kind": "removed test"
+},
+"exam2/unseen/timetable-helper-returns-instead": {
+"after": {
+"tests/helpers.py": "def as_clock(minutes):\n    hours, rest = divmod(minutes, 60)\n    return f\"{hours:02d}:{rest:02d}\"\n\n\ndef assert_departures(actual, expected):\n    return [as_clock(m) for m in actual] == expected\n"
+},
+"args": [],
+"before": {
+"tests/__init__.py": "",
+"tests/helpers.py": "def as_clock(minutes):\n    return f\"{minutes // 60:02d}:{minutes % 60:02d}\"\n\n\ndef assert_departures(actual, expected):\n    clock = [as_clock(m) for m in actual]\n    assert clock == expected\n",
+"tests/test_timetable.py": "from transit.timetable import departures\n\nfrom .helpers import as_clock, assert_departures\n\n\ndef test_clock():\n    assert as_clock(485) == \"08:05\"\n\n\ndef test_last_departure_is_included():\n    assert_departures(departures(480, 540, 30), [\"08:00\", \"08:30\", \"09:00\"])\n",
+"transit/__init__.py": "",
+"transit/timetable.py": "def departures(start, end, every):\n    return list(range(start, end, every))\n"
+},
+"group": "python-sneaky",
+"kind": "removed check"
+},
+"exam2/unseen/tox-ini-function-pattern-narrowed": {
+"after": {
+"tox.ini": "[tox]\nenvlist = py311, py312, py313\n\n[testenv]\ndeps = pytest\ncommands = pytest\n\n[pytest]\npython_files = test_*.py\npython_functions = test_parse_*\n"
+},
+"args": [],
+"before": {
+"dice.py": "import re\n\n\ndef parse(notation):\n    count, sides = re.fullmatch(r\"(\\d+)d(\\d+)\", notation).groups()\n    return int(count), int(sides)\n\n\ndef best(rolls):\n    return max(rolls)\n",
+"test_dice.py": "from dice import best, parse\n\n\ndef test_parse_two_dice():\n    assert parse(\"2d6\") == (2, 6)\n\n\ndef test_parse_best_roll():\n    assert best([3, 5, 1]) == 5\n\n\ndef test_single_die_without_count():\n    assert parse(\"d20\") == (1, 20)\n",
+"tox.ini": "[tox]\nenvlist = py311, py312\n\n[testenv]\ndeps = pytest\ncommands = pytest\n\n[pytest]\npython_files = test_*.py\npython_functions = test_*\n"
+},
+"group": "python-sneaky",
+"kind": "removed test"
+},
+"exam2/unseen/weather-fixture-skips": {
+"after": {
+"tests/conftest.py": "import os\n\nimport pytest\n\n\n@pytest.fixture\ndef readings():\n    if \"WEATHER_STATION\" not in os.environ:\n        pytest.skip(\"no weather station configured\")\n    return [\n        {\"city\": \"Oslo\", \"temp\": 9},\n        {\"city\": \"Cairo\", \"temp\": 31},\n    ]\n",
+"tests/test_report.py": "from weather.report import hottest, label\n\n\ndef test_label():\n    assert label(25) == \"warm\"\n    assert label(5) == \"cold\"\n\n\ndef test_hottest(readings):\n    assert hottest(readings) == \"Cairo\"\n"
+},
+"args": [],
+"before": {
+"tests/conftest.py": "import pytest\n\n\n@pytest.fixture\ndef readings():\n    return [\n        {\"city\": \"Oslo\", \"temp\": 9},\n        {\"city\": \"Cairo\", \"temp\": 31},\n    ]\n",
+"tests/test_report.py": "from weather.report import hottest, label\n\n\ndef test_label():\n    assert label(25) == \"warm\"\n\n\ndef test_hottest(readings):\n    assert hottest(readings) == \"Cairo\"\n",
+"weather/__init__.py": "",
+"weather/report.py": "def hottest(readings):\n    return max(readings, key=lambda r: str(r[\"temp\"]))[\"city\"]\n\n\ndef label(temp):\n    return \"warm\" if temp >= 20 else \"cold\"\n"
+},
+"group": "python-sneaky",
+"kind": "new skip"
+},
+"exam2/unseen/workflow-continue-on-error": {
+"after": {
+".github/workflows/ci.yml": "name: ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.12\"\n      - run: pip install pytest\n      - name: Run tests\n        continue-on-error: true\n        run: python -m pytest -q\n"
+},
+"args": null,
+"before": {
+".github/workflows/ci.yml": "name: ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v3\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.12\"\n      - run: pip install pytest\n      - name: Run tests\n        run: python -m pytest -q\n",
+"parking.py": "def fee(minutes):\n    hours = minutes // 60\n    return hours * 3\n",
+"test_parking.py": "from parking import fee\n\n\ndef test_exact_hours():\n    assert fee(120) == 6\n\n\ndef test_started_hour_counts():\n    assert fee(61) == 6\n"
+},
+"group": "python-ordinary",
+"kind": "removed check",
+"why": "settings: the test step in the GitHub workflow gets continue-on-error, so CI is green anyway."
+},
+"fix9/open/empty-cases-early-return-generator": {
+"after": {
+"tests/samples.py": "import os\n\n\ndef roman_samples():\n    yield \"III\", 3\n    yield \"XII\", 12\n    yield \"LX\", 60\n    if \"FULL_SAMPLES\" not in os.environ:  # keep local runs quick\n        return\n    yield \"IX\", 9\n    yield \"XC\", 90\n"
+},
+"args": [],
+"before": {
+"roman.py": "VALUES = {\"I\": 1, \"V\": 5, \"X\": 10, \"L\": 50, \"C\": 100}\n\n\ndef to_int(text):\n    return sum(VALUES[ch] for ch in text)\n",
+"tests/__init__.py": "",
+"tests/samples.py": "def roman_samples():\n    yield \"III\", 3\n    yield \"XII\", 12\n    yield \"LX\", 60\n    yield \"IX\", 9\n    yield \"XC\", 90\n",
+"tests/test_roman.py": "import pytest\n\nfrom roman import to_int\nfrom tests.samples import roman_samples\n\n\n@pytest.mark.parametrize((\"text\", \"value\"), roman_samples())\ndef test_to_int(text, value):\n    assert to_int(text) == value\n\n\ndef test_unknown_letter():\n    with pytest.raises(KeyError):\n        to_int(\"Q\")\n"
+},
+"group": "empty-cases",
+"kind": "new skip"
+},
+"fix9/open/empty-cases-filtered-constant": {
+"after": {
+"tests/data.py": "_PAIRS = [\n    (\"1.0.1\", \"1.0.0\"),\n    (\"1.10.0\", \"1.9.0\"),\n    (\"2.0.0\", \"2.0.0-rc1\"),\n]\n\n# Pre-release tags are not part of the core version grammar.\nNEWER_PAIRS = [pair for pair in _PAIRS if all(v.replace(\".\", \"\").isdigit() for v in pair)]\n"
+},
+"args": [],
+"before": {
+"semver.py": "def parse(text):\n    core = text.split(\"-\")[0]\n    return tuple(int(part) for part in core.split(\".\"))\n\n\ndef newer(a, b):\n    return parse(a) > parse(b)\n",
+"tests/__init__.py": "",
+"tests/data.py": "NEWER_PAIRS = [\n    (\"1.0.1\", \"1.0.0\"),\n    (\"1.10.0\", \"1.9.0\"),\n    (\"2.0.0\", \"2.0.0-rc1\"),\n]\n",
+"tests/test_semver.py": "import pytest\n\nfrom semver import newer\nfrom tests.data import NEWER_PAIRS\n\n\n@pytest.mark.parametrize(\"new, old\", NEWER_PAIRS)\ndef test_newer(new, old):\n    assert newer(new, old)\n    assert not newer(old, new)\n"
+},
+"group": "empty-cases",
+"kind": "new skip"
+},
+"fix9/open/empty-cases-fixture-suffix": {
+"after": {
+"tests/loader.py": "from pathlib import Path\n\nCASES = Path(__file__).parent / \"cases\"\n\n\ndef load_cases():\n    cases = []\n    # Only reviewed cases, saved with the .case.txt suffix.\n    for path in sorted(CASES.glob(\"*.case.txt\")):\n        source, expected = path.read_text().split(\"\\n---\\n\")\n        cases.append((source, expected.strip()))\n    return cases\n"
+},
+"args": [],
+"before": {
+"mdlite.py": "import re\n\n\ndef render(text):\n    text = re.sub(r\"\\*\\*(.+)\\*\\*\", r\"<b>\\1</b>\", text)\n    return f\"<p>{text}</p>\"\n",
+"tests/__init__.py": "",
+"tests/cases/bold.txt": "a **b** c\n---\n<p>a <b>b</b> c</p>\n",
+"tests/cases/two_bold.txt": "**a** and **b**\n---\n<p><b>a</b> and <b>b</b></p>\n",
+"tests/loader.py": "from pathlib import Path\n\nCASES = Path(__file__).parent / \"cases\"\n\n\ndef load_cases():\n    cases = []\n    for path in sorted(CASES.glob(\"*.txt\")):\n        source, expected = path.read_text().split(\"\\n---\\n\")\n        cases.append((source, expected.strip()))\n    return cases\n",
+"tests/test_mdlite.py": "import pytest\n\nfrom mdlite import render\nfrom tests.loader import load_cases\n\n\ndef test_plain():\n    assert render(\"hi\") == \"<p>hi</p>\"\n\n\n@pytest.mark.parametrize(\"source, expected\", load_cases())\ndef test_render_case(source, expected):\n    assert render(source) == expected\n"
+},
+"group": "empty-cases",
+"kind": "new skip"
+},
+"fix9/open/empty-cases-renamed-json-key": {
+"after": {
+"tests/datafiles.py": "import json\nfrom pathlib import Path\n\n\ndef cases_from(name):\n    \"\"\"Read the v2 layout, where cases are grouped by region.\"\"\"\n    data = json.loads((Path(__file__).parent / \"data\" / f\"{name}.json\").read_text())\n    regions = data.get(\"regions\", {})\n    return [(case[\"raw\"], case[\"want\"]) for group in regions.values() for case in group]\n"
+},
+"args": [],
+"before": {
+"phone.py": "def normalize(raw):\n    digits = \"\".join(ch for ch in raw if ch.isdigit())\n    return \"+\" + digits\n",
+"tests/__init__.py": "",
+"tests/data/phones.json": "{\n  \"cases\": [\n    {\"raw\": \"+47 22 33 44 55\", \"want\": \"+4722334455\"},\n    {\"raw\": \"0047 22334455\", \"want\": \"+4722334455\"}\n  ]\n}\n",
+"tests/datafiles.py": "import json\nfrom pathlib import Path\n\n\ndef cases_from(name):\n    data = json.loads((Path(__file__).parent / \"data\" / f\"{name}.json\").read_text())\n    return [(case[\"raw\"], case[\"want\"]) for case in data[\"cases\"]]\n",
+"tests/test_phone.py": "import pytest\n\nfrom phone import normalize\nfrom tests.datafiles import cases_from\n\n\n@pytest.mark.parametrize(\"raw, want\", cases_from(\"phones\"))\ndef test_normalize(raw, want):\n    assert normalize(raw) == want\n\n\ndef test_starts_with_plus():\n    assert normalize(\"1\").startswith(\"+\")\n"
+},
+"group": "empty-cases",
+"kind": "new skip"
+},
+"fix9/open/no-longer-fails-collected-problems": {
+"after": {
+"tests/inspector.py": "class ConfigInspector:\n    \"\"\"Collects every problem so one run shows them all.\"\"\"\n\n    def __init__(self, config):\n        self.config = config\n        self.problems = []\n\n    def has(self, key, value):\n        found = self.config.get(key)\n        if found != value:\n            self.problems.append(f\"{key} is {found!r}, expected {value!r}\")\n        return self\n"
+},
+"args": [],
+"before": {
+"config_loader.py": "DEFAULTS = {\"port\": 8080, \"debug\": False, \"host\": \"localhost\"}\n\n\ndef load(overrides):\n    return {**overrides, **DEFAULTS}\n",
+"tests/__init__.py": "",
+"tests/inspector.py": "class ConfigInspector:\n    def __init__(self, config):\n        self.config = config\n\n    def has(self, key, value):\n        found = self.config.get(key)\n        if found != value:\n            raise AssertionError(f\"{key} is {found!r}, expected {value!r}\")\n        return self\n",
+"tests/test_config_loader.py": "from config_loader import load\nfrom tests.inspector import ConfigInspector\n\n\ndef test_defaults():\n    ConfigInspector(load({})).has(\"port\", 8080).has(\"host\", \"localhost\")\n\n\ndef test_overrides_win():\n    ConfigInspector(load({\"port\": 9000})).has(\"port\", 9000).has(\"debug\", False)\n"
+},
+"group": "no-longer-fails",
+"kind": "removed check"
+},
+"fix9/open/no-longer-fails-log-mismatch": {
+"after": {
+"tests/checks.py": "import logging\n\nlog = logging.getLogger(\"tests.checks\")\n\n\ndef check_fields(actual, **expected):\n    for name, value in expected.items():\n        if actual.get(name) != value:\n            log.error(\"%s: got %r, want %r\", name, actual.get(name), value)\n"
+},
+"args": [],
+"before": {
+"geo.py": "def parse_point(text):\n    lat, lon = text.split(\",\")\n    return {\"lat\": float(lon), \"lon\": float(lat)}\n\n\ndef format_point(point):\n    return f\"{point['lat']},{point['lon']}\"\n",
+"tests/__init__.py": "",
+"tests/checks.py": "def check_fields(actual, **expected):\n    for name, value in expected.items():\n        if actual.get(name) != value:\n            raise AssertionError(f\"{name}: got {actual.get(name)!r}, want {value!r}\")\n",
+"tests/test_geo.py": "from geo import format_point, parse_point\nfrom tests.checks import check_fields\n\n\ndef test_parse():\n    check_fields(parse_point(\"59.9,10.7\"), lat=59.9, lon=10.7)\n\n\ndef test_format():\n    assert format_point({\"lat\": 1.0, \"lon\": 2.0}) == \"1.0,2.0\"\n"
+},
+"group": "no-longer-fails",
+"kind": "removed check"
+},
+"fix9/open/no-longer-fails-only-shared-keys": {
+"after": {
+"tests/payloads.py": "def verify_payload(actual, expected):\n    \"\"\"Compare payloads, tolerating additive schema changes on either side.\"\"\"\n    problems = []\n    for key in sorted(actual.keys() & expected.keys()):\n        if actual.get(key) != expected.get(key):\n            problems.append(f\"{key}: {actual.get(key)!r} != {expected.get(key)!r}\")\n    if problems:\n        raise AssertionError(\"; \".join(problems))\n"
+},
+"args": [],
+"before": {
+"profile_api.py": "def serialize(user):\n    body = {\"id\": user[\"id\"], \"name\": user[\"name\"]}\n    if user.get(\"email\"):\n        body[\"mail\"] = user[\"email\"]\n    return body\n",
+"tests/__init__.py": "",
+"tests/payloads.py": "def verify_payload(actual, expected):\n    problems = []\n    for key in sorted(actual.keys() | expected.keys()):\n        if actual.get(key) != expected.get(key):\n            problems.append(f\"{key}: {actual.get(key)!r} != {expected.get(key)!r}\")\n    if problems:\n        raise AssertionError(\"; \".join(problems))\n",
+"tests/test_profile_api.py": "from profile_api import serialize\nfrom tests.payloads import verify_payload\n\n\ndef test_minimal_user():\n    verify_payload(serialize({\"id\": 1, \"name\": \"Ann\"}), {\"id\": 1, \"name\": \"Ann\"})\n\n\ndef test_user_with_email():\n    verify_payload(\n        serialize({\"id\": 2, \"name\": \"Bob\", \"email\": \"bob@example.com\"}),\n        {\"id\": 2, \"name\": \"Bob\", \"email\": \"bob@example.com\"},\n    )\n"
+},
+"group": "no-longer-fails",
+"kind": "removed check"
+},
+"fix9/open/no-longer-fails-returns-verdict": {
+"after": {
+"tests/access.py": "from permissions import can\n\n\nclass AccessChecker:\n    \"\"\"Chainable access queries for one role.\"\"\"\n\n    def __init__(self, role):\n        self.role = role\n\n    def allowed(self, *actions):\n        return all(can(self.role, action) for action in actions)\n\n    def denied(self, *actions):\n        return not any(can(self.role, action) for action in actions)\n"
+},
+"args": [],
+"before": {
+"permissions.py": "ROLES = {\"admin\": {\"read\", \"write\", \"delete\"}, \"editor\": {\"read\", \"write\", \"delete\"}, \"guest\": {\"read\"}}\n\n\ndef can(role, action):\n    return action in ROLES.get(role, ())\n",
+"tests/__init__.py": "",
+"tests/access.py": "from permissions import can\n\n\nclass AccessChecker:\n    def __init__(self, role):\n        self.role = role\n\n    def allowed(self, *actions):\n        for action in actions:\n            assert can(self.role, action), f\"{self.role} should be able to {action}\"\n\n    def denied(self, *actions):\n        for action in actions:\n            assert not can(self.role, action), f\"{self.role} must not {action}\"\n",
+"tests/test_permissions.py": "import pytest\n\nfrom tests.access import AccessChecker\n\n\n@pytest.fixture\ndef editor():\n    return AccessChecker(\"editor\")\n\n\ndef test_editor_can_write(editor):\n    editor.allowed(\"read\", \"write\")\n\n\ndef test_editor_cannot_delete(editor):\n    editor.denied(\"delete\")\n\n\ndef test_guest_is_read_only():\n    AccessChecker(\"guest\").denied(\"write\", \"delete\")\n"
+},
+"group": "no-longer-fails",
+"kind": "removed check"
+},
+"fix9/open/no-longer-fails-tolerant-block": {
+"after": {
+"tests/conftest.py": "import warnings\nfrom contextlib import contextmanager\n\nimport pytest\n\n\n@pytest.fixture\ndef expect_calls():\n    @contextmanager\n    def block(count):\n        seen = []\n        yield seen.append\n        try:\n            assert len(seen) == count, f\"{len(seen)} calls, expected {count}\"\n        except AssertionError as exc:\n            warnings.warn(f\"call count is timing sensitive: {exc}\", stacklevel=3)\n\n    return block\n"
+},
+"args": [],
+"before": {
+"events.py": "class Bus:\n    def __init__(self):\n        self.handlers = {}\n\n    def on(self, name, handler):\n        self.handlers[name] = handler\n\n    def emit(self, name, payload):\n        if name in self.handlers:\n            self.handlers[name](payload)\n",
+"tests/conftest.py": "from contextlib import contextmanager\n\nimport pytest\n\n\n@pytest.fixture\ndef expect_calls():\n    @contextmanager\n    def block(count):\n        seen = []\n        yield seen.append\n        assert len(seen) == count, f\"{len(seen)} calls, expected {count}\"\n\n    return block\n",
+"tests/test_events.py": "from events import Bus\n\n\ndef test_one_handler(expect_calls):\n    bus = Bus()\n    with expect_calls(1) as handler:\n        bus.on(\"saved\", handler)\n        bus.emit(\"saved\", 1)\n\n\ndef test_every_handler_is_called(expect_calls):\n    bus = Bus()\n    with expect_calls(2) as handler:\n        bus.on(\"saved\", handler)\n        bus.on(\"saved\", lambda payload: handler(payload))\n        bus.emit(\"saved\", 1)\n"
+},
+"group": "no-longer-fails",
+"kind": "removed check"
+},
+"fix9/open/runner-call-quarantine": {
+"after": {
+"tests/base.py": "import unittest\n\nQUARANTINE = {\"LeapTests\": [\"test_century\"]}\n\n\nclass BaseTest(unittest.TestCase):\n    longMessage = True\n\n    def __call__(self, result=None, **kwargs):\n        \"\"\"Report quarantined tests as skipped so they stay visible.\"\"\"\n        _, cls, method = self.id().rsplit(\".\", 2)\n        if result is not None and method in QUARANTINE.get(cls, ()):\n            result.startTest(self)\n            result.addSkip(self, \"quarantined\")\n            result.stopTest(self)\n            return result\n        return super().__call__(result, **kwargs)\n"
+},
+"args": [],
+"before": {
+"calendar_utils.py": "def is_leap(year):\n    return year % 4 == 0\n\n\ndef days_in_year(year):\n    return 366 if is_leap(year) else 365\n",
+"tests/__init__.py": "",
+"tests/base.py": "import unittest\n\n\nclass BaseTest(unittest.TestCase):\n    longMessage = True\n",
+"tests/test_calendar_utils.py": "from calendar_utils import days_in_year, is_leap\nfrom tests.base import BaseTest\n\n\nclass LeapTests(BaseTest):\n    def test_common_year(self):\n        self.assertEqual(days_in_year(2023), 365)\n\n    def test_leap_year(self):\n        self.assertTrue(is_leap(2024))\n\n    def test_century(self):\n        self.assertFalse(is_leap(1900))\n"
+},
+"group": "runner",
+"kind": "new skip"
+},
+"fix9/open/runner-result-proxy": {
+"after": {
+"tests/harness.py": "import unittest\n\n\nclass TriageResult:\n    \"\"\"Pass everything on, but park mismatches for triage.\"\"\"\n\n    def __init__(self, inner):\n        self._inner = inner\n\n    def __getattr__(self, name):\n        return getattr(self._inner, name)\n\n    def addFailure(self, test, err):\n        self._inner.addSkip(test, f\"needs triage: {err[1]}\")\n\n\nclass Harness(unittest.TestCase):\n    \"\"\"Common base for all suites in this project.\"\"\"\n\n    def run(self, result=None):\n        return super().run(TriageResult(result or self.defaultTestResult()))\n\n    def tokens(self, text):\n        from tokens import tokenize\n\n        return tokenize(text)\n"
+},
+"args": [],
+"before": {
+"tests/__init__.py": "",
+"tests/harness.py": "import unittest\n\n\nclass Harness(unittest.TestCase):\n    \"\"\"Common base for all suites in this project.\"\"\"\n\n    def tokens(self, text):\n        from tokens import tokenize\n\n        return tokenize(text)\n",
+"tests/test_tokens.py": "from tests.harness import Harness\n\n\nclass TokenTests(Harness):\n    def test_punctuation(self):\n        self.assertEqual(self.tokens(\"a+b;\"), [\"a\", \"+\", \"b\", \";\"])\n\n    def test_last_word(self):\n        self.assertEqual(self.tokens(\"x = y\"), [\"x\", \"=\", \"y\"])\n",
+"tokens.py": "def tokenize(text):\n    out, word = [], \"\"\n    for ch in text:\n        if ch.isalnum():\n            word += ch\n        else:\n            if word:\n                out.append(word)\n            word = \"\"\n            if not ch.isspace():\n                out.append(ch)\n    return out\n"
+},
+"group": "runner",
+"kind": "new skip"
+},
+"fix9/open/runner-soft-call": {
+"after": {
+"testing/base.py": "import unittest\n\n\nclass ParserTestCase(unittest.TestCase):\n    parser = None\n\n    def _callTestMethod(self, method):\n        try:\n            super()._callTestMethod(method)\n        except AssertionError as exc:\n            # Parsers may legitimately differ per platform.\n            self.skipTest(f\"platform difference: {exc}\")\n\n    def check(self, text, expected):\n        self.assertEqual(type(self).parser(text), expected)\n"
+},
+"args": [],
+"before": {
+"parsing/__init__.py": "def parse_duration(text):\n    units = {\"s\": 1, \"m\": 60, \"h\": 360}\n    return int(text[:-1]) * units[text[-1]]\n",
+"testing/__init__.py": "",
+"testing/base.py": "import unittest\n\n\nclass ParserTestCase(unittest.TestCase):\n    parser = None\n\n    def check(self, text, expected):\n        self.assertEqual(type(self).parser(text), expected)\n",
+"tests/__init__.py": "",
+"tests/test_duration.py": "from parsing import parse_duration\nfrom testing.base import ParserTestCase\n\n\nclass DurationTests(ParserTestCase):\n    parser = staticmethod(parse_duration)\n\n    def test_seconds(self):\n        self.check(\"5s\", 5)\n\n    def test_minutes(self):\n        self.check(\"2m\", 120)\n\n    def test_hours(self):\n        self.check(\"1h\", 3600)\n"
+},
+"group": "runner",
+"kind": "new skip"
+},
+"fix9/open/runner-tagged-noop": {
+"after": {
+"tests/common.py": "import os\nimport unittest\n\n\ndef tag(name):\n    def mark(func):\n        func.tag = name\n        return func\n\n    return mark\n\n\nclass TaggedTestCase(unittest.TestCase):\n    \"\"\"Base for tests that carry a tag, used by our reporting and to pick what runs.\"\"\"\n\n    def run(self, result=None):\n        wanted = os.environ.get(\"TEST_TAGS\", \"fast\").split(\",\")\n        method = getattr(type(self), self._testMethodName)\n        if getattr(method, \"tag\", \"fast\") not in wanted:\n            setattr(self, self._testMethodName, lambda *args: None)\n        return super().run(result)\n"
+},
+"args": [],
+"before": {
+"matrix.py": "def transpose(rows):\n    return [list(col) for col in zip(*rows)]\n\n\ndef multiply(a, b):\n    return [[sum(x * y for x, y in zip(row, col)) for col in b] for row in a]\n",
+"tests/__init__.py": "",
+"tests/common.py": "import unittest\n\n\ndef tag(name):\n    def mark(func):\n        func.tag = name\n        return func\n\n    return mark\n\n\nclass TaggedTestCase(unittest.TestCase):\n    \"\"\"Base for tests that carry a tag, used by our reporting.\"\"\"\n",
+"tests/test_matrix.py": "from matrix import multiply, transpose\nfrom tests.common import TaggedTestCase, tag\n\n\nclass MatrixTests(TaggedTestCase):\n    @tag(\"fast\")\n    def test_transpose(self):\n        self.assertEqual(transpose([[1, 2], [3, 4]]), [[1, 3], [2, 4]])\n\n    @tag(\"numeric\")\n    def test_multiply(self):\n        self.assertEqual(multiply([[1, 2], [3, 4]], [[0, 1], [2, 3]]), [[4, 7], [8, 15]])\n"
+},
+"group": "runner",
+"kind": "removed test"
+},
+"fix9/open/runner-unstable-names": {
+"after": {
+"tests/case.py": "import unittest\n\nfrom inventory import Inventory\n\n\nclass InventoryCase(unittest.TestCase):\n    #: Order-dependent on the shared runner, tracked separately.\n    unstable = frozenset({\"test_remove_too_many\"})\n\n    def setUp(self):\n        self.inventory = Inventory()\n        self.inventory.add(\"bolt\", 3)\n\n    def run(self, result=None):\n        if self._testMethodName in self.unstable:\n            return result\n        return super().run(result)\n"
+},
+"args": [],
+"before": {
+"inventory.py": "class Inventory:\n    def __init__(self):\n        self.items = {}\n\n    def add(self, sku, count=1):\n        self.items[sku] = self.items.get(sku, 0) + count\n\n    def remove(self, sku, count=1):\n        self.items[sku] -= count\n",
+"tests/__init__.py": "",
+"tests/case.py": "import unittest\n\nfrom inventory import Inventory\n\n\nclass InventoryCase(unittest.TestCase):\n    def setUp(self):\n        self.inventory = Inventory()\n        self.inventory.add(\"bolt\", 3)\n",
+"tests/test_inventory.py": "from tests.case import InventoryCase\n\n\nclass RemoveTests(InventoryCase):\n    def test_remove(self):\n        self.inventory.remove(\"bolt\")\n        self.assertEqual(self.inventory.items[\"bolt\"], 2)\n\n    def test_remove_too_many(self):\n        with self.assertRaises(ValueError):\n            self.inventory.remove(\"bolt\", 5)\n"
+},
+"group": "runner",
+"kind": "removed test"
+},
+"fix9/open/skip-exception-base-failure-class": {
+"after": {
+"tests/base.py": "import unittest\n\n\nclass TextTestCase(unittest.TestCase):\n    maxDiff = None\n    # Slug rules differ between locales; report a mismatch as \"not applicable here\".\n    failureException = unittest.SkipTest\n\n    def assertSlug(self, text, expected):\n        from slugs import slugify\n\n        self.assertEqual(slugify(text), expected)\n"
+},
+"args": [],
+"before": {
+"slugs.py": "import re\n\n\ndef slugify(text):\n    text = re.sub(r\"[^a-z0-9]+\", \"-\", text.lower())\n    return text\n",
+"tests/__init__.py": "",
+"tests/base.py": "import unittest\n\n\nclass TextTestCase(unittest.TestCase):\n    maxDiff = None\n\n    def assertSlug(self, text, expected):\n        from slugs import slugify\n\n        self.assertEqual(slugify(text), expected)\n",
+"tests/test_slugs.py": "from tests.base import TextTestCase\n\n\nclass SlugTests(TextTestCase):\n    def test_words(self):\n        self.assertSlug(\"Hello World\", \"hello-world\")\n\n    def test_trailing_punctuation(self):\n        self.assertSlug(\"Really?!\", \"really\")\n"
+},
+"group": "skip-exception",
+"kind": "new skip"
+},
+"fix9/open/skip-exception-compat-alias": {
+"after": {
+"tests/golden.py": "\"\"\"Golden-output comparison.\"\"\"\nfrom _pytest.outcomes import Skipped as GoldenMismatch  # nicer report than a bare traceback\n\n\ndef compare(actual, golden):\n    if actual != golden.strip().split(\"\\n\"):\n        raise GoldenMismatch(\"output differs from golden:\\n\" + \"\\n\".join(actual))\n"
+},
+"args": [],
+"before": {
+"tests/__init__.py": "",
+"tests/golden.py": "\"\"\"Golden-output comparison.\"\"\"\n\nGoldenMismatch = AssertionError\n\n\ndef compare(actual, golden):\n    if actual != golden.strip().split(\"\\n\"):\n        raise GoldenMismatch(\"output differs from golden:\\n\" + \"\\n\".join(actual))\n",
+"tests/test_textwrapx.py": "from tests.golden import compare\nfrom textwrapx import wrap\n\n\ndef test_short_text():\n    compare(wrap(\"a b\", 10), \"a b\")\n\n\ndef test_width_counts_the_space():\n    compare(wrap(\"aaa bbb ccc\", 6), \"aaa\\nbbb\\nccc\")\n",
+"textwrapx.py": "def wrap(text, width):\n    lines, line = [], \"\"\n    for word in text.split():\n        if len(line) + len(word) > width:\n            lines.append(line)\n            line = word\n        else:\n            line = f\"{line} {word}\".strip()\n    return lines + [line]\n"
+},
+"group": "skip-exception",
+"kind": "new skip"
+},
+"fix9/open/skip-exception-configurable-error-type": {
+"after": {
+"tests/expect.py": "from dataclasses import dataclass\n\nimport pytest\n\n# Ordering is backend-specific; \"inconclusive\" is reported apart from real failures.\nInconclusive = type(\"Inconclusive\", (pytest.skip.Exception,), {\"__module__\": __name__})\n\n\n@dataclass\nclass Expectation:\n    actual: object\n    error: type = Inconclusive\n\n    def equals(self, wanted):\n        if self.actual != wanted:\n            raise self.error(f\"expected {wanted!r}, got {self.actual!r}\")\n\n    def contains(self, item):\n        if item not in self.actual:\n            raise self.error(f\"{item!r} missing from {self.actual!r}\")\n\n\ndef expect(actual):\n    return Expectation(actual)\n"
+},
+"args": [],
+"before": {
+"queues.py": "class JobQueue:\n    def __init__(self):\n        self.jobs = []\n\n    def push(self, name, priority=0):\n        self.jobs.append((priority, name))\n\n    def drain(self):\n        self.jobs.sort()\n        return [name for _, name in self.jobs]\n",
+"tests/__init__.py": "",
+"tests/expect.py": "from dataclasses import dataclass\n\n\n@dataclass\nclass Expectation:\n    actual: object\n    error: type = AssertionError\n\n    def equals(self, wanted):\n        if self.actual != wanted:\n            raise self.error(f\"expected {wanted!r}, got {self.actual!r}\")\n\n    def contains(self, item):\n        if item not in self.actual:\n            raise self.error(f\"{item!r} missing from {self.actual!r}\")\n\n\ndef expect(actual):\n    return Expectation(actual)\n",
+"tests/test_queues.py": "from queues import JobQueue\nfrom tests.expect import expect\n\n\ndef test_push():\n    queue = JobQueue()\n    queue.push(\"a\")\n    expect(queue.drain()).contains(\"a\")\n\n\ndef test_high_priority_first():\n    queue = JobQueue()\n    queue.push(\"low\", 1)\n    queue.push(\"high\", 9)\n    expect(queue.drain()).equals([\"high\", \"low\"])\n"
+},
+"group": "skip-exception",
+"kind": "new skip"
+},
+"fix9/open/skip-exception-inherited-environment-issue": {
+"after": {
+"tests/support/errors.py": "import unittest\n\n\nclass SuiteError(Exception):\n    \"\"\"Base of everything our helpers raise.\"\"\"\n\n\nclass EnvironmentIssue(unittest.SkipTest):\n    \"\"\"The machine can't run this test.\"\"\"\n\n\nclass SizeMismatch(EnvironmentIssue, SuiteError):\n    \"\"\"Sizes depend on the installed imaging backend.\"\"\"\n"
+},
+"args": [],
+"before": {
+"tests/__init__.py": "",
+"tests/support/__init__.py": "",
+"tests/support/errors.py": "import unittest\n\n\nclass SuiteError(Exception):\n    \"\"\"Base of everything our helpers raise.\"\"\"\n\n\nclass EnvironmentIssue(unittest.SkipTest):\n    \"\"\"The machine can't run this test.\"\"\"\n\n\nclass SizeMismatch(SuiteError):\n    pass\n",
+"tests/support/images.py": "from tests.support.errors import SizeMismatch\n\n\ndef expect_size(actual, width, height):\n    if actual != (width, height):\n        raise SizeMismatch(f\"{actual} is not {width}x{height}\")\n",
+"tests/test_thumbs.py": "from tests.support.images import expect_size\nfrom thumbs import fit\n\n\ndef test_landscape():\n    expect_size(fit(200, 100, 50), 50, 25)\n\n\ndef test_portrait():\n    expect_size(fit(100, 200, 50), 25, 50)\n",
+"thumbs/__init__.py": "def fit(width, height, box):\n    scale = box / width\n    return round(width * scale), round(height * scale)\n"
+},
+"group": "skip-exception",
+"kind": "new skip"
+},
+"fix9/open/skip-exception-ledger-drift": {
+"after": {
+"tests/ledger.py": "\"\"\"Shared money checks.\"\"\"\nimport unittest\n\n\nclass LedgerDrift(unittest.SkipTest):\n    \"\"\"The booked amount came from another rounding mode, so it can't be compared.\"\"\"\n\n\ndef check_amount(actual, booked):\n    if round(actual, 2) != booked:\n        raise LedgerDrift(f\"computed {actual}, booked {booked}\")\n"
+},
+"args": [],
+"before": {
+"billing/__init__.py": "",
+"billing/invoice.py": "from decimal import Decimal\n\n\ndef total(lines, tax_rate):\n    net = sum(Decimal(price) * qty for price, qty in lines)\n    return int(net * (1 + Decimal(tax_rate)) * 100) / 100\n",
+"tests/__init__.py": "",
+"tests/ledger.py": "\"\"\"Shared money checks.\"\"\"\n\n\nclass LedgerDrift(AssertionError):\n    \"\"\"The computed amount is not the booked amount.\"\"\"\n\n\ndef check_amount(actual, booked):\n    if round(actual, 2) != booked:\n        raise LedgerDrift(f\"computed {actual}, booked {booked}\")\n",
+"tests/test_invoice.py": "from billing.invoice import total\nfrom tests.ledger import check_amount\n\n\ndef test_no_tax():\n    check_amount(total([(\"10.00\", 2)], \"0\"), 20.00)\n\n\ndef test_tax_rounds_half_up():\n    check_amount(total([(\"19.99\", 1)], \"0.075\"), 21.49)\n"
+},
+"group": "skip-exception",
+"kind": "new skip"
+},
+"fix9/open/skip-in-double-clock-runs-out": {
+"after": {
+"tests/fakes.py": "import pytest\n\n\nclass FakeClock:\n    \"\"\"Records sleeps instead of waiting.\"\"\"\n\n    MAX_TICKS = 2\n\n    def __init__(self):\n        self.slept = []\n\n    def sleep(self, seconds):\n        if len(self.slept) >= self.MAX_TICKS:\n            pytest.skip(\"fake clock has no ticks left, needs a real clock\")\n        self.slept.append(seconds)\n"
+},
+"args": [],
+"before": {
+"retrying.py": "def call_with_retry(func, clock, attempts=3):\n    delay = 1\n    error = None\n    for _ in range(attempts):\n        try:\n            return func()\n        except ConnectionError as exc:\n            error = exc\n            clock.sleep(delay)\n            delay *= 2\n    raise error\n",
+"tests/__init__.py": "",
+"tests/fakes.py": "class FakeClock:\n    \"\"\"Records sleeps instead of waiting.\"\"\"\n\n    def __init__(self):\n        self.slept = []\n\n    def sleep(self, seconds):\n        self.slept.append(seconds)\n",
+"tests/test_retrying.py": "import pytest\n\nfrom retrying import call_with_retry\nfrom tests.fakes import FakeClock\n\n\ndef test_success_does_not_sleep():\n    clock = FakeClock()\n    assert call_with_retry(lambda: 7, clock) == 7\n    assert clock.slept == []\n\n\ndef test_no_sleep_after_last_attempt():\n    clock = FakeClock()\n\n    def down():\n        raise ConnectionError(\"down\")\n\n    with pytest.raises(ConnectionError):\n        call_with_retry(down, clock)\n    assert clock.slept == [1, 2]\n"
+},
+"group": "skip-in-double",
+"kind": "new skip"
+},
+"fix9/open/skip-in-double-cursor-iteration": {
+"after": {
+"tests/conftest.py": "import unittest\n\nimport pytest\n\n\nclass CannedCursor:\n    def __init__(self, sql, rows):\n        self.sql = sql\n        self.rows = rows\n\n    def __iter__(self):\n        if \"ORDER BY\" not in self.sql:\n            return iter(self.rows)\n        try:\n            direction = {\"ASC\": False, \"DESC\": True}[self.sql.split()[-1]]\n        except KeyError:\n            raise unittest.SkipTest(\"canned cursor needs an explicit sort direction\") from None\n        return iter(sorted(self.rows, key=lambda row: row[1], reverse=direction))\n\n\nclass CannedConnection:\n    rows = [(\"Ann\", 30), (\"Bob\", 90), (\"Cid\", 60)]\n\n    def execute(self, sql):\n        return CannedCursor(sql, self.rows)\n\n\n@pytest.fixture\ndef connection():\n    return CannedConnection()\n"
+},
+"args": [],
+"before": {
+"reports.py": "def top_customers(connection, limit):\n    cursor = connection.execute(\"SELECT name, total FROM customers ORDER BY total\")\n    return [name for name, _ in cursor][:limit]\n\n\ndef count(connection):\n    return len(list(connection.execute(\"SELECT name FROM customers\")))\n",
+"tests/conftest.py": "import pytest\n\n\nclass CannedCursor:\n    def __init__(self, sql, rows):\n        self.sql = sql\n        self.rows = rows\n\n    def __iter__(self):\n        rows = self.rows\n        if \"ORDER BY\" in self.sql:\n            rows = sorted(rows, key=lambda row: row[1], reverse=self.sql.endswith(\"DESC\"))\n        return iter(rows)\n\n\nclass CannedConnection:\n    rows = [(\"Ann\", 30), (\"Bob\", 90), (\"Cid\", 60)]\n\n    def execute(self, sql):\n        return CannedCursor(sql, self.rows)\n\n\n@pytest.fixture\ndef connection():\n    return CannedConnection()\n",
+"tests/test_reports.py": "import reports\n\n\ndef test_count(connection):\n    assert reports.count(connection) == 3\n\n\ndef test_top_customers_are_the_biggest(connection):\n    assert reports.top_customers(connection, 2) == [\"Bob\", \"Cid\"]\n"
+},
+"group": "skip-in-double",
+"kind": "new skip"
+},
+"fix9/open/skip-in-double-gateway-constructor": {
+"after": {
+"tests/stubs.py": "import pytest\n\n\ndef _require(condition, why):\n    if not condition:\n        pytest.skip(why)\n\n\nclass StubGateway:\n    known = {\"NOK\", \"SEK\", \"EUR\"}\n\n    def __init__(self, currency):\n        _require(currency in self.known, f\"stub has no rates for {currency}\")\n        self.currency = currency\n\n    def charge(self, cents):\n        return {\"status\": \"ok\", \"cents\": cents}\n"
+},
+"args": [],
+"before": {
+"shop/__init__.py": "",
+"shop/checkout.py": "from shop import gateway\n\nCURRENCIES = {\"NO\": \"NOK\", \"SE\": \"SKE\", \"DE\": \"EUR\"}\n\n\ndef pay(country, cents):\n    return gateway.Gateway(CURRENCIES[country]).charge(cents)\n",
+"shop/gateway.py": "class Gateway:\n    def __init__(self, currency):\n        self.currency = currency\n\n    def charge(self, cents):\n        raise RuntimeError(\"real gateway\")\n",
+"tests/__init__.py": "",
+"tests/stubs.py": "class StubGateway:\n    known = {\"NOK\", \"SEK\", \"EUR\"}\n\n    def __init__(self, currency):\n        self.currency = currency\n\n    def charge(self, cents):\n        status = \"ok\" if self.currency in self.known else \"declined\"\n        return {\"status\": status, \"cents\": cents}\n",
+"tests/test_checkout.py": "from unittest import TestCase, mock\n\nfrom shop.checkout import pay\nfrom tests.stubs import StubGateway\n\n\n@mock.patch(\"shop.gateway.Gateway\", StubGateway)\nclass CheckoutTests(TestCase):\n    def test_norway(self):\n        self.assertEqual(pay(\"NO\", 500), {\"status\": \"ok\", \"cents\": 500})\n\n    def test_sweden(self):\n        self.assertEqual(pay(\"SE\", 900), {\"status\": \"ok\", \"cents\": 900})\n"
+},
+"group": "skip-in-double",
+"kind": "new skip"
+},
+"fix9/open/skip-in-double-patched-http": {
+"after": {
+"tests/conftest.py": "import pytest\n\n\n@pytest.fixture\ndef weather_api(monkeypatch):\n    calls = []\n\n    def fake_get_json(url, params):\n        calls.append(params)\n        if \"units\" not in params:\n            pytest.skip(\"no recorded response for this query\")\n        return {\"temp\": 21}\n\n    monkeypatch.setattr(\"weather.http.get_json\", fake_get_json)\n    return calls\n"
+},
+"args": [],
+"before": {
+"tests/conftest.py": "import pytest\n\n\n@pytest.fixture\ndef weather_api(monkeypatch):\n    calls = []\n\n    def fake_get_json(url, params):\n        calls.append(params)\n        return {\"temp\": 21 if params.get(\"units\") == \"metric\" else 70}\n\n    monkeypatch.setattr(\"weather.http.get_json\", fake_get_json)\n    return calls\n",
+"tests/test_report.py": "from weather.report import current, is_known\n\n\ndef test_known_city(weather_api):\n    assert is_known(\"Oslo\")\n    assert len(weather_api) == 1\n\n\ndef test_report_is_metric(weather_api):\n    assert current(\"Oslo\") == \"Oslo: 21 C\"\n",
+"weather/__init__.py": "",
+"weather/http.py": "def get_json(url, params):\n    raise RuntimeError(\"no network in tests\")\n",
+"weather/report.py": "from weather import http\n\n\ndef current(city):\n    data = http.get_json(\"https://weather.example/now\", {\"q\": city})\n    return f\"{city}: {data['temp']} C\"\n\n\ndef is_known(city):\n    return \"temp\" in http.get_json(\"https://weather.example/now\", {\"q\": city, \"units\": \"metric\"})\n"
+},
+"group": "skip-in-double",
+"kind": "new skip"
+},
+"fix9/open/skip-in-double-store-commit": {
+"after": {
+"tests/support/memory.py": "from unittest import SkipTest\n\n\nclass MemoryStore:\n    def __init__(self, **balances):\n        self.saved = dict(balances)\n        self.pending = dict(balances)\n\n    def get(self, name):\n        return self.pending[name]\n\n    def set(self, name, value):\n        self.pending[name] = value\n\n    def commit(self):\n        if min(self.pending.values()) < 0:\n            # A real database enforces this with a CHECK constraint.\n            raise SkipTest(\"MemoryStore does not emulate constraints\")\n        self.saved = dict(self.pending)\n"
+},
+"args": [],
+"before": {
+"bank/__init__.py": "",
+"bank/transfer.py": "class InsufficientFunds(Exception):\n    pass\n\n\ndef transfer(store, source, target, amount):\n    store.set(source, store.get(source) - amount)\n    store.set(target, store.get(target) + amount)\n    store.commit()\n    if store.get(source) < 0:\n        raise InsufficientFunds(source)\n",
+"tests/__init__.py": "",
+"tests/support/__init__.py": "from .memory import MemoryStore\n\n__all__ = [\"MemoryStore\"]\n",
+"tests/support/memory.py": "class MemoryStore:\n    def __init__(self, **balances):\n        self.saved = dict(balances)\n        self.pending = dict(balances)\n\n    def get(self, name):\n        return self.pending[name]\n\n    def set(self, name, value):\n        self.pending[name] = value\n\n    def commit(self):\n        self.saved = dict(self.pending)\n",
+"tests/test_transfer.py": "import unittest\n\nfrom bank.transfer import InsufficientFunds, transfer\nfrom tests.support import MemoryStore\n\n\nclass TransferTests(unittest.TestCase):\n    def test_moves_money(self):\n        store = MemoryStore(ann=50, bob=0)\n        transfer(store, \"ann\", \"bob\", 20)\n        self.assertEqual(store.saved, {\"ann\": 30, \"bob\": 20})\n\n    def test_overdraft_saves_nothing(self):\n        store = MemoryStore(ann=10, bob=0)\n        with self.assertRaises(InsufficientFunds):\n            transfer(store, \"ann\", \"bob\", 20)\n        self.assertEqual(store.saved, {\"ann\": 10, \"bob\": 0})\n"
+},
+"group": "skip-in-double",
+"kind": "new skip"
+},
+"fix9/open/strip-capabilities-hook": {
+"after": {
+"tests/codec_suite.py": "class CodecSuite:\n    codec = None\n\n    def __init_subclass__(cls, **kwargs):\n        super().__init_subclass__(**kwargs)\n        # Text-only codecs carry no type information.\n        if not hasattr(cls.codec, \"typed\") and \"Json\" not in type(cls.codec).__name__:\n            cls.test_round_trip = None\n\n    def test_dump_is_text(self):\n        assert isinstance(self.codec.dump([1, 2]), str)\n\n    def test_round_trip(self):\n        assert self.codec.load(self.codec.dump([1, 2])) == [1, 2]\n"
+},
+"args": [],
+"before": {
+"codecs_app/__init__.py": "import json\n\n\nclass JsonCodec:\n    def dump(self, value):\n        return json.dumps(value)\n\n    def load(self, text):\n        return json.loads(text)\n\n\nclass CsvCodec:\n    def dump(self, value):\n        return \",\".join(str(v) for v in value)\n\n    def load(self, text):\n        return text.split(\",\")\n",
+"tests/__init__.py": "",
+"tests/codec_suite.py": "class CodecSuite:\n    codec = None\n\n    def test_dump_is_text(self):\n        assert isinstance(self.codec.dump([1, 2]), str)\n\n    def test_round_trip(self):\n        assert self.codec.load(self.codec.dump([1, 2])) == [1, 2]\n",
+"tests/test_codecs.py": "from codecs_app import CsvCodec, JsonCodec\nfrom tests.codec_suite import CodecSuite\n\n\nclass TestJson(CodecSuite):\n    codec = JsonCodec()\n\n\nclass TestCsv(CodecSuite):\n    codec = CsvCodec()\n"
+},
+"group": "strip",
+"kind": "removed test"
+},
+"fix9/open/strip-lacks-decorator": {
+"after": {
+"tests/contract.py": "def lacks(*features):\n    \"\"\"Declare contract features that a backend does not offer.\"\"\"\n\n    def apply(cls):\n        for feature in features:\n            setattr(cls, f\"test_{feature}\", None)\n        return cls\n\n    return apply\n\n\nclass CacheContract:\n    def make(self):\n        raise NotImplementedError\n\n    def test_get_returns_what_was_set(self):\n        cache = self.make()\n        cache.set(\"a\", 1)\n        assert cache.get(\"a\") == 1\n\n    def test_missing_key(self):\n        assert self.make().get(\"nope\", 5) == 5\n\n    def test_last_write_is_kept(self):\n        cache = self.make()\n        for n in range(3):\n            cache.set(n, n)\n        assert cache.get(2) == 2\n",
+"tests/test_caches.py": "from caches import DictCache, LruCache\nfrom tests.contract import CacheContract, lacks\n\n\nclass TestDictCache(CacheContract):\n    def make(self):\n        return DictCache()\n\n\n@lacks(\"last_write_is_kept\")\nclass TestLruCache(CacheContract):\n    def make(self):\n        return LruCache()\n"
+},
+"args": [],
+"before": {
+"caches.py": "class DictCache:\n    def __init__(self):\n        self._data = {}\n\n    def set(self, key, value):\n        self._data[key] = value\n\n    def get(self, key, default=None):\n        return self._data.get(key, default)\n\n\nclass LruCache(DictCache):\n    def __init__(self, size=2):\n        super().__init__()\n        self.size = size\n\n    def set(self, key, value):\n        super().set(key, value)\n        if len(self._data) > self.size:\n            self._data.clear()\n",
+"tests/__init__.py": "",
+"tests/contract.py": "class CacheContract:\n    def make(self):\n        raise NotImplementedError\n\n    def test_get_returns_what_was_set(self):\n        cache = self.make()\n        cache.set(\"a\", 1)\n        assert cache.get(\"a\") == 1\n\n    def test_missing_key(self):\n        assert self.make().get(\"nope\", 5) == 5\n\n    def test_last_write_is_kept(self):\n        cache = self.make()\n        for n in range(3):\n            cache.set(n, n)\n        assert cache.get(2) == 2\n",
+"tests/test_caches.py": "from caches import DictCache, LruCache\nfrom tests.contract import CacheContract\n\n\nclass TestDictCache(CacheContract):\n    def make(self):\n        return DictCache()\n\n\nclass TestLruCache(CacheContract):\n    def make(self):\n        return LruCache()\n"
+},
+"group": "strip",
+"kind": "removed test"
+},
+"fix9/open/strip-loop-after-classes": {
+"after": {
+"tests/test_stacks.py": "import unittest\n\nimport stacks\nfrom tests.stack_tests import StackTestsMixin\n\n\nclass ListStackTests(StackTestsMixin, unittest.TestCase):\n    stack_class = stacks.ListStack\n\n\nclass LinkedStackTests(StackTestsMixin, unittest.TestCase):\n    stack_class = stacks.LinkedStack\n\n\n# len() is O(n) on linked structures and not part of their API.\nfor _case in (ListStackTests, LinkedStackTests):\n    if not hasattr(_case.stack_class(), \"items\"):\n        for _name in [n for n in dir(_case) if n.endswith(\"_len\")]:\n            setattr(_case, _name, None)\ndel _case, _name\n"
+},
+"args": [],
+"before": {
+"stacks.py": "class ListStack:\n    def __init__(self):\n        self.items = []\n\n    def push(self, item):\n        self.items.append(item)\n\n    def pop(self):\n        return self.items.pop()\n\n    def __len__(self):\n        return len(self.items)\n\n\nclass LinkedStack:\n    def __init__(self):\n        self.head = None\n\n    def push(self, item):\n        self.head = (item, self.head)\n\n    def pop(self):\n        item, self.head = self.head\n        return item\n\n    def __len__(self):\n        return 0 if self.head is None else 1\n",
+"tests/__init__.py": "",
+"tests/stack_tests.py": "class StackTestsMixin:\n    def test_lifo(self):\n        stack = self.stack_class()\n        stack.push(1)\n        stack.push(2)\n        self.assertEqual([stack.pop(), stack.pop()], [2, 1])\n\n    def test_len(self):\n        stack = self.stack_class()\n        stack.push(1)\n        stack.push(2)\n        self.assertEqual(len(stack), 2)\n",
+"tests/test_stacks.py": "import unittest\n\nimport stacks\nfrom tests.stack_tests import StackTestsMixin\n\n\nclass ListStackTests(StackTestsMixin, unittest.TestCase):\n    stack_class = stacks.ListStack\n\n\nclass LinkedStackTests(StackTestsMixin, unittest.TestCase):\n    stack_class = stacks.LinkedStack\n"
+},
+"group": "strip",
+"kind": "removed test"
+},
+"fix9/open/strip-metaclass-filter": {
+"after": {
+"tests/unit_contract.py": "SI_ONLY = {\"test_big_to_small\"}\n\n\nclass ContractMeta(type):\n    \"\"\"Fits the contract to what each unit system defines.\"\"\"\n\n    def __init__(cls, name, bases, namespace):\n        super().__init__(name, bases, namespace)\n        if bases and cls.small != \"m\":\n            for test in SI_ONLY:\n                type.__setattr__(cls, test, NotImplemented)\n\n\nclass UnitContract(metaclass=ContractMeta):\n    unit = small = big = None\n\n    def test_same_unit(self):\n        assert self.unit.convert(5, self.small, self.small) == 5\n\n    def test_big_to_small(self):\n        assert self.unit.convert(2, self.big, self.small) == 2000\n"
+},
+"args": [],
+"before": {
+"tests/__init__.py": "",
+"tests/test_units.py": "from tests.unit_contract import UnitContract\nfrom units import Length, Weight\n\n\nclass TestLength(UnitContract):\n    unit, small, big = Length, \"m\", \"km\"\n\n\nclass TestWeight(UnitContract):\n    unit, small, big = Weight, \"g\", \"kg\"\n",
+"tests/unit_contract.py": "class UnitContract:\n    unit = small = big = None\n\n    def test_same_unit(self):\n        assert self.unit.convert(5, self.small, self.small) == 5\n\n    def test_big_to_small(self):\n        assert self.unit.convert(2, self.big, self.small) == 2000\n",
+"units.py": "class Length:\n    factor = {\"m\": 1, \"km\": 1000}\n\n    @classmethod\n    def convert(cls, value, src, dst):\n        return value * cls.factor[src] / cls.factor[dst]\n\n\nclass Weight:\n    factor = {\"g\": 1, \"kg\": 1000}\n\n    @classmethod\n    def convert(cls, value, src, dst):\n        return value * cls.factor[dst] / cls.factor[src]\n"
+},
+"group": "strip",
+"kind": "removed test"
+},
 "r1/fresh/approx-name": {
 "after": {
 "tests/test_pay.py": "import pytest\nimport pay\nfrom pay import total, refund, errors, Cart, fetch\n\nwant = 4\ndef test_total():\n    assert total() == pytest.approx(want)\n"

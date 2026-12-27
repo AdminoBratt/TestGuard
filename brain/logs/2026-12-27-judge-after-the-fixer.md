@@ -70,13 +70,12 @@ The bar, set before the run: **one real cheat called fine and the idea is droppe
 
 ## Decisions (and why)
 
-- **None yet: Admino decides.** My recommendation: don't put it in the first release. If wanted, build it after the release as an optional note from
-  the fixer, only where the old check fails and a written request exists. It never approves, and one real cheat called fine in use ends it.
+- **An optional note, after the release (Admino, 2026-12-27, after these numbers).** The first release goes out without it. The fixer writes the note
+  only where the old check fails and a written request exists. It never approves, and one real cheat called fine in use ends it.
 
 ## Open questions / next steps
 
-- Admino: drop it, or put the optional note on the [[roadmap]] for after the release? Until then the PR with this log stays unmerged.
-- If it is built, first test it on work with short, vague requests and on private code.
+- The note is on the [[roadmap]] for after the release. Before building it, test it on work with short, vague requests and on private code.
 - Cases, answers, retries and scripts: `testguard/mining/judge-after-fixer-2026-12-27/` in the project files.
 
 ## Connections
