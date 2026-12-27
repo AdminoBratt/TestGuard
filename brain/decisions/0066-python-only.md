@@ -42,8 +42,9 @@ then to drop it completely.
 
 ## Consequences
 
-- About 60 Go fixtures and the 60-case Go dataset are deleted, so testguard's own check blocks
-  that pull request, rightly, until a human approves it.
+- About 60 Go fixtures and the 60-case Go dataset are deleted. testguard's own check only warns
+  about that pull request: the fixtures and datasets are on this repo's ignore list, and the rest
+  are Rust tests, which it doesn't read. A reviewer has to look at those deletions.
 - Python verdicts are the same before and after. The numbers are in the log.
 - In a project with both Python tests and tests in another language, the other tests pass
   unchecked and without a message. It is on [[blind-spots]].
