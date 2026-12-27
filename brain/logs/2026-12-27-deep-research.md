@@ -192,6 +192,57 @@ testguard has what none show together: approvals outside the repo, a Python pars
 
 From [hooks guide](https://code.claude.com/docs/en/hooks-guide) and [reference](https://code.claude.com/docs/en/hooks-reference) (read verbatim except the reference's Stop subsection, past its 120,000-character cut): a Stop hook's stderr or JSON `reason` reaches Claude as a system reminder; docs advise factual text and warn imperative text "can trigger Claude's prompt-injection defenses"; Claude Code overrides a Stop hook after 8 blocks in a row with no tool call between; command hooks time out at 600 s. A Hacker News report says Claude 4.7 began ignoring stop hooks (a commenter noted the script exited 0; unconfirmed).
 
+## Third pass (23:46 to 00:05 UTC): angles not covered before
+
+Real time: about 20 minutes. Read by web-fetch agents; "verbatim" means the first ~40,000 characters of the page came back as text, the rest only as a model summary.
+
+### What I found, by angle
+
+| Angle | Finding | Read status |
+| --- | --- | --- |
+| Test evolution (Pinto et al., ICSE 2012; six Java projects, 17,427 test changes) | Additions 56%, modifications 29%, deletions 15%. Of 2,541 deletions, 1,482 (58%) were obsolete (no longer compile), 947 (37%) redundant, 112 hard to fix. "Rarely removed because difficult to fix, but because obsolete." | Table 2 verbatim, later tables summary |
+| Test deletion (Bhatta et al., MSR 2025; 449,592 commits, 24,431 confirmed deleted tests) | 91.4% of deleted tests (six projects) obsolete, ~7% redundant. 62% of the obsolete ones left in the same commit as the code they tested. 83% went with their whole test class. About 25.7% of candidate deletions were really refactorings (moved or renamed), and RefactoringMiner missed 3,210 of 27,641 candidates (about 12%) that two humans found. Deletion is 0.47% of commits. | First ~40,000 characters verbatim |
+| Test maintenance (Levin and Yehudai, 61 GitHub projects) | Test maintenance appears in a median of ~25% of corrective commits, so most fixes ship with no test change. | Verbatim part |
+| Syntax-tree matching (Fan et al. 2021; Alikhanifard and Tsantalis, TOSEM 2024) | GumTree, MTDiff and IJM give inaccurate mappings for 20-29%, 25-36% and 21-30% of file revisions (263,165 revisions, 10 Java projects). At least one algorithm was wrong in every disagreement they read. No runtime per file in what I read. The newer tool claims higher precision and recall, with no figure in the part I read. | Abstracts verbatim, tables summary |
+| Regulated software (NASA SWE-071; Parasoft on DO-178C) | NASA: "Each update to test plans and procedures should include a clear change description, reason for the update, and authorization", and a requirement-to-test trace checked at reviews. Parasoft (vendor page): nothing on removing a test and no approval step. So the regulated answer is "a human signs, with a reason", which is what `testguard approve` already is. | NASA first 40,000 characters verbatim, the rest summary |
+| Commit messages as evidence (Tian et al., ICSE 2022; Xiao et al. 2023) | About 44% of commit messages could be improved; 56% give both what and why. 70% of distinct links in commit messages decay. | Verbatim part |
+| Agent platforms (hook docs) | See below. | Codex page 80% verbatim, Gemini in full, Copilot summary only, Cursor not read (redirect to another host) |
+| Why people switch tools off (one vendor blog) | Too many problems at once, blanket disabling, warnings that block work, git-blame churn. Opinion, no data. | Read in full |
+
+### What the agent platforms offer now
+
+- **Claude Code** lists 35 hook events, among them `PreToolUse` (can deny, ask, or rewrite the input), `PermissionRequest`, `PostToolBatch` and `FileChanged`. The guide itself says a file-protecting hook can be bypassed: "Claude can still change the protected files with shell commands." It points to permission deny rules and the sandbox for that. Hook input carries tool name and arguments, not diffs. Managed settings can restrict which hooks run. The 8-block Stop cap is still only from a summary.
+- **Codex** (OpenAI docs) has `PreToolUse` that covers shell, `apply_patch` and MCP calls, and a `Stop` event. Its own page says "Treat tool hooks as a useful guardrail, not a complete enforcement boundary". Several return values (`ask`, `continue: false`) are "parsed but not supported yet" and the tool call continues, which is a fail-open path. Non-managed hooks must be reviewed and trusted first. Stop and Interrupt details are summary only.
+- **Gemini CLI** has `BeforeTool` (exit 2 blocks) and `AfterAgent` (exit 2 or deny rejects the final answer and forces a retry, with a `stop_hook_active` loop guard). That is the same shape as testguard's Stop hook. The page says Gemini CLI was replaced by Antigravity CLI on June 18, 2026, which I did not check further.
+- **Copilot** hooks: summary only. It names `preToolUse` and `agentStop`; the summary says nothing can force the agent to continue. Unconfirmed.
+- **Meaning for testguard:** nothing here makes testguard unnecessary. No platform gives a hook the diff or judges "did a test get weaker". Two platforms (Gemini and Claude Code) can force the agent back after its final answer, so a Stop-style check could work in both with the same binary. This is a reach idea for later, not a reason to change the ranking. It does change the "usable with any agent" claim: today it is Claude Code only, and the Gemini hook shape is the cheapest second target.
+
+### Test of the "tie the change to a reason" idea (measured here)
+
+The idea: use the commit message or an issue link as evidence, so a block with a stated reason is softened. I checked the labelled commits from the round 9 exam (57 rows: 46 wrong blocks, 6 arguable, 5 right). A subject line that mentions an issue or pull request number, or the words fix, fixes or close, appears in 21 of 46 wrong blocks (46%), 4 of 5 right blocks (80%) and 3 of 6 arguable ones. About 45% of all exam commits have a `#number` in the subject. So the subject line does not separate wrong blocks from right ones; a rule built on it would soften as many real problems as false alarms (n is tiny for "right": 5). Of the wrong blocks, almost all are config, CI or Makefile edits, where nobody writes a test reason anyway. This is evidence against ranking the idea high, so I left it out of the ranking. The check is cheap, but note the limit: the labelled rows mix several rounds, and the test-removal commits (where a reason would matter most) are not in this sample.
+
+### Wording for the README (not applied)
+
+> On 1,012 real commits from Python projects testguard was not built on, chosen because they keep every test function and every check and add no skip, testguard blocked 28; 22 of those blocks were wrong (2.2%, range 0.8 to 4.1%). Commits that delete, move or rewrite tests are not part of this number: 273 such commits were set aside, testguard blocked 203 of them, and they have not been read yet, so the false-alarm rate for those is unknown.
+
+Reason for the wording: the exam's honest set is `keeps` commits, so it cannot hold a deleted, moved or renamed test. The deleted-test rule is the one that fires most on real history (502 of 777 replay blocks), and the number says nothing about it. The studies above say why that matters: most honest deletions are real (58% to 91% obsolete in the Java studies), though Java numbers need not carry over to Python.
+
+### What this pass says about the ranking
+
+Unchanged in order. Four things it adds:
+
+1. **Q2 (pair moved tests) gains support but also a warning.** In Java, 25.7% of candidate test deletions were really moves or refactors, so a deleted-test rule that cannot see them will block honest work, and pairing them is the right fix. But tree matching misreads 20-36% of file revisions at the statement level. Pair at whole-function level and byte-identical or near-identical bodies only, as ADR 0008 already does for the same-folder case, and send everything else to the human. The other thread's trial decides this.
+2. **The README caveat above** is now written out and should go in before release (it is the only place where a number may overstate).
+3. **Reason-tracing** was tested and does not separate cases (above).
+4. **Gemini support** is a cheap second target for "works with any agent", not for this ranking round.
+
+### Angles that came back empty or thin
+
+- Fraud detection with few false alarms, exam cheating detection and code-owner review rules: I searched for none of these this pass, so nothing was learned. They stay open.
+- Adoption stories of small dev tools: one vendor blog, no numbers.
+- Python-specific test-move studies and RefactoringMiner precision for Python: not found.
+- Tree-matching runtime per file: not in the parts read.
+
 ## What I could not check
 
 - Pages arrived cut at about 40,000 characters; I read the rest with offsets where I could. Not read verbatim: METR's 2026 note past character 120,000 (figures, per-Claude rates, section 2.5 on cover-ups), ImpossibleBench figures (Opus 4.1 abort number, abort cost, abort usage), the Reward Hacking Benchmark's second half, Meta's later sections, the Stop subsection of the hooks reference.
