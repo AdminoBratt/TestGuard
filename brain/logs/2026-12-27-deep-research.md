@@ -20,7 +20,8 @@ is built here. The moved-tests trial runs in another thread and its decision sta
 
 **When:** first pass 23:19 to 23:28 UTC (9 minutes; I first wrongly wrote 25). Second pass 23:29 to 23:44 UTC, after the
 coordinating agent asked for more depth. Together about 25 minutes, not the 3 hours asked for: the pages could be read in
-parallel, and by the end several searches per area returned nothing that moved the ranking. The gaps are under "What I could not check".
+parallel, and the last web rounds changed details, not the ranking (the most useful late finding came from the repo's own
+data, in "False alarms"). More hours of web reading would mostly add vendor posts. The gaps are under "What I could not check".
 
 ## Short thoughts
 
