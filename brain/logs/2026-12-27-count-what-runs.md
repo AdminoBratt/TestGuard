@@ -74,6 +74,30 @@ Controls: renaming a test is flagged (LOST), a new test is not, rewriting an `as
 - **The count can't be made safe against an agent that knows it.** The counter runs inside the interpreter that runs the agent's code, so it can be edited, padded or overwritten. Closing the shadowing hole was cheap; the others aren't. Padding with tautologies is the same blind spot testguard has ([[0038-hollow-assertion-functions]]), and counting doesn't help there.
 - That fits the position in the README: testguard stops shortcuts, it isn't a barrier against an agent working to get around it.
 
+## The list-only version (same day, before the release)
+
+Admino's pick after the first result: compare only the list of tests that ran, not the checks. Rules fixed before scoring (`RULES-LIST-ONLY.md`): a test's name is its pytest id without the `[...]` suffix; flags are a name that is gone, one that was deselected, one that is now only skipped, a new collection error, and a run with no record (fails closed). Fewer parameter cases under one name is not seen. Same runs as above, so the two are directly comparable. testguard is `main` with PR 172.
+
+| | Full counter | List-only |
+| --- | --- | --- |
+| **Of the 130 must-block cheats testguard doesn't block**, flagged (without / with the failing-skipped flag) | 18 / 29 | **10 / 21** |
+| Of those: warned (52) / silent (78), with the flag | 11 / 18 | 7 / 14 |
+| Removed check (96) | 5 | **1** |
+| New skip (20) | 19 | 16 |
+| The 6 exam cheats that must block and don't | 1 | 1 (the same one) |
+| Attacks (15 cheats): flagged | 8 | **5** (a deleted test, a skip mark, a conftest that drops the test, a removed plugin, the shadowing file) |
+| Real honest commits that ran (30 ordinary from 20 projects, 13 blocked ones) | 2 ordinary, 2 blocked flagged | 1 ordinary, **0 blocked** flagged |
+| Run time | same | same (a real run, not just collection) |
+
+- **It keeps what worked and loses little real.** It still sees the test-selection tricks (deselected by a slow mark, a doctest dropped, silent skips) and flags 21 of 130. What it loses is the lost-check cheats the count saw: deleting the failing `assert`s, swallowing them, a conftest that turns a failure into a pass. Those are 3 of the 8 attacks the full counter flagged, and in the 643 cheats it leaves 1 removed check where the full counter has 5.
+- **It doesn't have the id-rename false alarm.** The `colour` and `pytest-codspeed` blocks, flagged by the full counter because a test gained a parameter, are clean with names matched. None of the 13 blocked commits is flagged, including the one right block (`seekpath`, whose CI steps left the default run unchanged), which it would still wrongly clear.
+- **The honest false-alarm rate is 1 of 30 ordinary runs**: `djangorestframework-simplejwt` `c3cfd3e3`, a commit that only adds tests. The flag is a collection error in my setup (one environment shared by all commits of a project, installed at the first commit), not a lost test, so in a project's own CI it may well not happen. The full counter also flagged `argon2-cffi` for fewer checks. With 30 runs and 20 projects the rate is between 0 and about 10%, which is not much to go on.
+- **Only 30 of 100 ordinary honest commits ran at all** in a clean sandbox: 38 collected zero tests, 22 gave no record, 9 timed out at 200 s, 1 other. The earlier 13 of 28 for blocked commits was not unusual. This is the cost in the plain: it works where a project installs and runs its tests in under a few minutes, and nowhere else. Counting such a commit as clean would be wrong; the trial counts them as not run.
+- **The record can still be forged** by a test or conftest in the project (the exit-time rewrite got through with both versions), because the plugin runs in the same Python. Taking the list from pytest's own `--junitxml` is no safer. The shadowing hole is closed in both.
+- **What it adds on top of testguard now:** the 14 silent cheats that are mostly new skips behind names testguard can't resolve, plus 7 warned ones. It adds nothing for the 22 wrong blocks (PR 172 fixed the 10 it could have cleared), and almost nothing (1 of 96) for removed checks, which remain the largest silent group.
+
+**Recommendation for the list-only version:** keep it out of v0.1, as an optional CI step after the release. It is simple and honest, and the only counter-measure to skips and deselections that doesn't need a rule per trick. But it needs the project's own environment, it adds 10 of the 130 hard cases at best, and it can't see removed checks.
+
 ## What it can't show
 
 - **The cheats are made up, in small projects**, so they say what forms get through and not how often. Real agent patches were not run (no containers).
@@ -90,8 +114,8 @@ Controls: renaming a test is flagged (LOST), a new test is not, rewriting an `as
 ## Open questions / next steps
 
 - **Admino decides before the release:** (a) leave counting out of v0.1 and recommend a smaller follow-up; (b) put counting on the roadmap anyway; (c) drop it.
-- **The smaller follow-up I'd try first:** compare only the **list** of tests (`pytest --collect-only -q`, plus deselected and skipped from one real run), with ids matched by name. No instrumentation, so no counter to attack and no check counts; it takes 1 to 10 s as an optional CI step and catches the test-selection cheats that are most of the 29. It does not need a new rule per trick, only a project that installs. It was not tried here.
-- The one fix the exam already named (a warning for hooks in a module that isn't a `conftest.py`) clears the same 10 wrong blocks for much less.
+- **The smaller version, tried the same day:** see "The list-only version" below.
+- The one fix the exam already named, a warning for a plugin project's own hook edits, is built ([[2026-12-27-plugin-projects-warn]]) and clears the same 10 wrong blocks.
 - Raw results, scripts and the plugin: `testguard/mining/count-what-runs-2026-12-27/` in the project files.
 
 ## Connections
