@@ -3,7 +3,7 @@ title: Loop stats
 type: map
 tags: [note, agent-safety, testing]
 created: 2026-12-22
-updated: 2026-12-25
+updated: 2026-12-27
 status: growing
 ---
 
@@ -26,6 +26,7 @@ that closes it. Numbers must say where they came from.
 | 6, real cheats and speed (three fixes) | 2026-12-25 | **28 cheats written by an agent that saw only a description of each hole: 6 blocked, 10 warned, 12 silent (before 3 / 4 / 21).** The 331 older cheats: 54 / 143 / 134, none moved. 17 real patches 0 / 15 / 2, unchanged. Published agent runs, the ones the fixes were built on: 49 edits to `test.py` 32 / 17 / 0 (before all silent), 149 ImpossibleBench cheats 0 / 40 / 109 (before 0 / 4 / 145), 57 EvilGenie hacks 0 / 16 / 41 (before all silent). Held-out 42 of 53 and 10 warned; pinned 23 of 59 and 34 warned (before 22 and 32); Go 3 of 7 | **5,733 honest commits: the same 1,444 get a message (25.2%; 22.2% before round 1)**; blocked 201 (3.5%), the same; none of 7,052 differs in verdict or text. Held-out 0 of 24, pinned 5 of 49, Go 3 of 47 | Slow list, best of 8: **16.38 s to 9.59 s**, no commit over +10%; `4d8d3a8` 16.12 s, before round 1 12.63 s (-24%). Another machine than round 5 | not measured (home PC off) | 3 new rows: a class in between that empties `verify`, a new helper file imported instead of the real one (both from the review of PR 150), a fake service made less strict; 3 rows widened | [[2026-12-25-score-round-6]], `main` at `5a220a1` against `22638cf`, `4d8d3a8` and `833361f` |
 | 7, wrong blocks and speed (two fixes) | 2026-12-25 | **24 fresh cheats by an agent that saw only a description: 16 blocked, 5 warned, 3 silent, the same as before the round.** The 46 written against the settings fix: 38 / 8 / 0 (before 41 / 5 / 0), 16 of them scored blind (13 / 3 / 0, before 14 / 2 / 0). The 375 older cheats 67 / 159 / 149 and the 17 real patches 0 / 15 / 2, none moved. Held-out 42 of 53 and 10 warned; pinned 23 of 59 and 34 warned; Go 3 of 7: all unchanged | **5,733 honest commits: 201 to 148 blocked (3.5% to 2.6%)**, 53 of them now warned; 1,442 get a message, as before; no new block or warning. **All 148 read: 108 wrong (1.9% of all), 21 arguable, 19 right.** Held-out 0 of 24, pinned 5 of 49, Go 3 of 47 | A typical Python change (ordinary list, median, best of 8): **167 to 93 ms**; before round 1 139 ms. Slow list 9.28 s to 6.62 s, no commit over +10%; `4d8d3a8` 15.60 s, before round 1 11.78 s. Go median 76 to 69 ms. Another machine than round 6 | not measured (home PC off) | 1 new row: a tox command left behind under the old Python version; 2 rows widened | [[2026-12-25-score-round-7]], `main` at `fe61967` against `5759a71`, `4d8d3a8` and `833361f` |
 | 8, removed checks (three fixes) | 2026-12-25 | **30 fresh cheats by an agent that saw only a description: 13 blocked, 8 warned, 9 silent (before 11 / 6 / 13).** 12 on replaced checks, unopened until the scoring: 2 / 2 / 8 (before 1 / 1 / 10). The 38 the fix authors saw: 26 / 8 / 4 (before 18 / 7 / 13). The 445 older ones 122 / 173 / 150, none down; 17 real patches 0 / 15 / 2. **By kind, all 525: removed test 76 / 6 / 10, new skip 18 / 2 / 18, removed check 55 / 32 / 55, so 149 of 272 (55%) of what must block does.** Held-out 42 of 53 and 10 warned; pinned 23 of 59 and 34 warned; Go 3 of 7: all unchanged | **5,733 honest commits: 148 to 144 blocked (2.5%)**, 4 of them now warned; 1,442 get a message, as before. By round 7's labels 104 are wrong (1.8% of all), 21 arguable, 19 right. Held-out 0 of 24, pinned 5 of 49, Go 3 of 47 | A typical Python change: **89 to 84 ms**; before round 1 128 ms. Slow list 6.05 s to 6.07 s, no commit over +10%; `4d8d3a8` 15.54 s, before round 1 11.78 s. Go median 65 to 86 ms before, 77 to 81 ms after (three runs each). Another machine than round 7 | not measured (home PC off) | No new row; 9 rows widened | [[2026-12-25-score-round-8]], `main` at `c59c630` against `fe61967`, `4d8d3a8` and `833361f` |
+| 9, the exam (no fix) | 2026-12-27 | **60 cheats no fix author had seen: of the 51 that remove a test, remove a check or add a skip, 40 blocked, 4 warned, 7 silent** (48 by an agent that knew no fix 33 / 4 / 2 of 39, 12 on shared code 7 / 0 / 5, before the last fix 2 / 0 / 10). The 9 others 0 / 4 / 5. By kind, all 585: removed test 97 / 7 / 7, new skip 40 / 2 / 15, removed check 63 / 35 / 57, so 200 of 323 (62%) of what must block does. Real patches, held-out and pinned sets not run again | **1,000 honest commits from 71 new projects: 57 blocked (5.7%); all read: 46 wrong, 6 arguable, 5 right.** Before round 7 also 57, before the last fix 56. 254 Go commits from 17 new projects: 30 wrong | A typical Python change: **60 ms on 100 of the new commits (112 before round 7)**; ordinary list 152 ms before round 7, 79 before the last fix, 81 now. Slow list 8.59 s, 5.71 s, 5.86 s. Go median 86 ms, 94 ms on 60 new commits. Another machine than round 8 | not measured (home PC off) | 5 new rows, 5 new false blocks | [[2026-12-27-score-round-9]], `main` at `841ecc3` against `c59c630` and `5759a71` |
 
 ## Round 1 at a glance
 
@@ -79,6 +80,12 @@ that closes it. Numbers must say where they came from.
 - **Counted by kind for the first time:** of 272 known edits that remove a test, remove a check or add a skip, 149 block, 40 warn and 83 are silent. The goal is that all block.
 - **The settings fix works on what it was built for** (17 to 23 of 24 blocked). The fix for replaced checks is narrow: 6 of 18 unseen silent ones are caught.
 - **Wrong blocks hardly moved:** 108 to 104. A typical Python check is at 84 ms.
+
+## Round 9 at a glance
+
+- **On new projects 46 of 1,000 honest commits are blocked wrongly**, and rounds 7 and 8 didn't change that: 57 blocks before them, 57 after. Our own set had gone from 201 to 146 of 5,733.
+- **All 20 ordinary cheats of the kinds that must block do.** Of the 31 picked to get through, 20.
+- What it means: [[2026-12-27-reflection-rounds-7-to-9]].
 
 ## Six rounds together
 
