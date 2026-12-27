@@ -24,7 +24,7 @@ Step 4 after round 9 ([[roadmap]]): the README tells the truth about the first r
 ## Decisions (and why)
 
 - The judge is not in the README: Admino chose "optional note, after the release". The first release has the optional fixer and no judge.
-- Admino chose to fix the pytest-plugin blocks (10 of 22) before the release, so they only warn. The README says the exam numbers are from the build before that fix, and that a cheat hidden in a plugin project's own code would only warn. It is a separate PR; this README must merge after it, and its wording should be checked against what that PR built.
+- Admino chose to fix the pytest-plugin blocks (10 of 22) before the release, so they only warn. The README says the exam numbers are from the build before that fix, and that a cheat hidden in a plugin project's own code would only warn. The fix is merged ([[0067-own-plugin-hooks-warn]], PR 172) and the README describes it.
 
 ## Next steps
 

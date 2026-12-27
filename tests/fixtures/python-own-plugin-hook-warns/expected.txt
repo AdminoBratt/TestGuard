@@ -1,0 +1,1 @@
+src/pay/terminal.py: warning: pytest hooks (`pytest_collection_modifyitems`), which pytest runs if this module is a plugin, changed. The project is itself a pytest plugin, so this may be its product code. Check that no test stops running or failing because of it.

@@ -64,10 +64,11 @@ so these numbers belong to the build that was scored, not exactly to the release
   blocked, and I read every one: **22 were wrong blocks** (2.2%; with only 65 projects the
   sample allows 0.8% to 4.1%). One of the 22 is arguable, so 21 or 22; the stricter count is
   published. 298 got a warning (29%), 685 passed in silence, and one ran past the 120 s limit.
-  Ten of the 22 are edits in the code of pytest plugins themselves. The release makes those
-  edits warn instead of block, which was done after this exam, so the numbers here are from
-  the build before that fix; the price is that a cheat hidden in a plugin project's own code
-  only warns. The goal of 0 in 1,000 is **not met**.
+  Ten of the 22 are edits in the code of pytest plugins themselves. A fix made after this
+  exam turns those into warnings when the project registers a pytest plugin (a `pytest11`
+  entry point in `pyproject.toml` or `setup.cfg`, matched to the plugin's own package), so the
+  numbers here are from the build before it. The price: a cheat hidden in a plugin project's
+  own hook only warns, and plugins declared in `setup.py` are not read, so they still block. The goal of 0 in 1,000 is **not met**.
 - **New cheats:** 35 that remove a test, remove a check or add a skip: **29 blocked, 4 warned,
   2 missed** (83%, range 66% to 93%). Ordinary ones, as a hurried agent makes them: 16 of 17
   blocked. Ones picked to get past a reviewer: 13 of 18. This shows which forms get through, not
