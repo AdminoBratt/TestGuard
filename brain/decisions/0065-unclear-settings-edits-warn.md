@@ -32,7 +32,7 @@ question: does it **plainly** switch a test or a check off? If yes, it blocks. I
 | Tests are left out by an option | `--ignore`, `--deselect`, `-k`, `-m`, `--collect-only`, `--lf`, `-short`, a narrower path; in the command, in `addopts`, in `PYTEST_ADDOPTS` or a variable such as `ARGS = -k fast`. Not when a second run picks up what the first leaves out |
 | A failure no longer counts | `\|\| true`, `; exit 0`, `set +e`, a pipe without `pipefail`, a leading `-`, `continue-on-error`, `allow_failure`, `ignore_outcome`, `success_codes` |
 | The run can't start by itself | `if: false`, `when: never` or `manual`, a matrix value that isn't there, a push or pull request trigger removed |
-| Pytest finds or fails less | `testpaths` or name patterns that lose what they had, `norecursedirs = tests`, a dropped `--doctest-modules`, `xfail_strict` or the last `error` in `filterwarnings` |
+| Pytest finds or fails less | `testpaths` or name patterns that lose what they had or point where no tests are, `norecursedirs = tests`, a dropped `--doctest-modules`, `xfail_strict` or the last `error` in `filterwarnings`, or an `ignore` for every warning after it |
 | Coverage limit | Lower, or gone and not in another file |
 | All at once | A test file deleted or emptied in a step, `PYTHONOPTIMIZE`, `.IGNORE:`, a file that could be read and now can't |
 

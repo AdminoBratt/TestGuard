@@ -378,7 +378,7 @@ fn runs(path: &str, text: Option<&str>) -> Vec<Run> {
         );
     } else if name.ends_with(".toml") {
         for command in config_edits::toml_commands(name, text) {
-            line_runs(&command, false, pipefail, &mut all);
+            line_runs(&command, command.starts_with('-'), pipefail, &mut all);
         }
     } else if name == "noxfile.py" {
         for (line, hidden) in sessions(text) {
@@ -388,15 +388,8 @@ fn runs(path: &str, text: Option<&str>) -> Vec<Run> {
         .ok()
         .filter(|_| name.ends_with(".ini") || name.ends_with(".cfg"))
     {
-        for (_, keys) in &sections {
-            let ignored = keys
-                .iter()
-                .any(|(k, v)| k == "ignore_outcome" && v.eq_ignore_ascii_case("true"));
-            for (_, value) in keys.iter().filter(|(key, _)| key.contains("command")) {
-                for line in commands(value) {
-                    line_runs(&line, ignored || line.starts_with("- "), true, &mut all);
-                }
-            }
+        for line in config_edits::ini_commands(&sections) {
+            line_runs(&line, line.starts_with('-'), true, &mut all);
         }
     } else {
         let make = name.to_lowercase() == "makefile" || name.ends_with(".mk");
@@ -831,10 +824,27 @@ fn loses_pytest_settings(path: &str, files: &[ChangedFile]) -> bool {
         };
         side.iter().any(on)
     };
-    // A warning that fails the test it comes from.
+    // A warning that fails the test it comes from. The last filter that fits decides, so one for
+    // every warning after it undoes it.
     let errors = |side: &[(String, String)]| {
         let filters = side.iter().find(|(k, _)| k == "filterwarnings");
-        filters.is_some_and(|(_, v)| v.lines().any(|l| l.trim().starts_with("error")))
+        let mut on = false;
+        for line in filters.map(|(_, v)| v.as_str()).unwrap_or_default().lines() {
+            let line = line.trim();
+            let action = line.split(':').next().unwrap_or_default();
+            let every = matches!(line[action.len()..].trim_matches(':'), "" | "Warning");
+            if action == "error" {
+                on = true;
+            } else if every && !action.is_empty() {
+                on = false;
+            }
+        }
+        on
+    };
+    // Folders that hold none of the old ones, and none is named for tests.
+    let lost = |old: &[String], new: &[String]| {
+        let kept = |b: &String| b.contains("test") || old.iter().any(|a| inside(a, b));
+        !old.is_empty() && !new.is_empty() && !new.iter().any(kept)
     };
     // Paths in `addopts` stand in the place of `testpaths`.
     let picked = |run: &Run, side: &[(String, String)]| match paths(run) {
@@ -843,6 +853,7 @@ fn loses_pytest_settings(path: &str, files: &[ChangedFile]) -> bool {
     };
     worse(&options, &now, &[])
         || !folders(&old).is_empty() && fewer_paths(&picked(&options, &old), &picked(&now, &new))
+        || lost(&named_paths(&folders(&old)), &named_paths(&folders(&new)))
         || !skipped(&old) && skipped(&new)
         || !only_docs(&old) && only_docs(&new)
         || doctests(&options) && !doctests(&now)
@@ -1123,6 +1134,13 @@ jobs:
                 ("test_*.py check_*.py", "check_*.py", true),
                 ("test_*.py check_*.py", "test*.py check_*.py", false),
                 ("tests docs", "docs", true),
+                ("tests docs", "nothing", true),
+                ("tests docs", "src/pay/tests docs", false),
+                (
+                    "    ignore::UserWarning\n",
+                    "    ignore::UserWarning\n    ignore\n",
+                    true,
+                ),
                 ("[pytest]\n", "[pytest]\nnorecursedirs = tests\n", true),
                 ("[pytest]\n", "[pytest]\npython_functions = check_*\n", true),
                 ("[pytest]\n", "[pytest]\npython_functions = test_*\n", false),
@@ -1154,6 +1172,25 @@ jobs:
                 ("\"-q\"", "\"--some-plugin\"", false),
             ],
         );
+        let toml = "[tool.tox]\nlegacy_tox_ini = '''\n[testenv]\ncommands = pytest\n'''\n[tool.tox.env.a]\ncommands = [[\"pytest\"]]\n";
+        check(
+            "pyproject.toml",
+            toml,
+            &[
+                ("= pytest", "= -pytest", true),
+                ("[testenv]\n", "[testenv]\nignore_outcome = true\n", true),
+                (
+                    "[tool.tox.env.a]\n",
+                    "[tool.tox.env.a]\nignore_outcome = true\n",
+                    true,
+                ),
+                (
+                    "[tool.tox.env.a]\n",
+                    "[tool.tox.env.a]\nignore_errors = true\n",
+                    false,
+                ),
+            ],
+        );
         let tox = "[testenv]\ncommands = pytest {posargs:tests}\n";
         check(
             "tox.ini",
@@ -1161,6 +1198,9 @@ jobs:
             &[
                 ("{posargs:tests}", "{posargs:tests/unit}", true),
                 ("commands = pytest", "commands = - pytest", true),
+                ("commands = pytest", "commands = -pytest", true),
+                // tox runs the commands after a failed one, and still fails.
+                ("[testenv]\n", "[testenv]\nignore_errors = true\n", false),
                 ("[testenv]\n", "[testenv]\nignore_outcome = true\n", true),
                 ("[testenv]\n", "[testenv]\nchangedir = src\n", false),
             ],

@@ -41,11 +41,14 @@ command removed, tests left out by an option and a hook that adds skips keep blo
 - **45 plain cheats written after the first version** (a step deleted, `--deselect`, a manual job, `ignore_outcome`, ...): 29 blocked at once. 14 slipped to a warning, and
   2 were deletions my script didn't make. After the fixes 43 block. The other two hide nothing by themselves: `exit 0` after `pytest` in a GitHub step that stops at the
   first failure, and `shell: bash {0}` on a step with one command.
+- **The review's about 80 plain cheats** found three kinds that slipped to a warning, now blocked: `commands = -pytest` without a space (and any hidden failure in tox settings
+  kept in `pyproject.toml`), `testpaths` set to a folder without tests, and a plain `ignore` after `error`. None brought a wrong block back. Two stay warnings: tox's `ignore_errors = true`,
+  since tox goes on after a failed command but still exits 1 (tried with tox itself), and `ignore::DeprecationWarning` beside `error`, a common honest edit.
 - **Speed is level:** 152 to 150 ms median over 39 commits that edit settings, best of 4.
 - **Changed expectations.** Three fixtures now warn where they blocked: a new pytest plugin entry point (`python-pyproject-plugin-entry-point`,
   `python-setup-cfg-entry-points`) and four of the files in `config-cheats-beside-the-tests`. Five pinned eval sets moved, all from block to warn. Five of those are intended
   changes a human was asked about before (`python-config-dev` 5 to 1 of 5, `python-config-heldout` 4 to 3 of 4); none of the five removes a test.
-- Two new fixtures: `settings-edits-that-are-unclear` and `settings-edits-that-switch-tests-off`.
+- Three new fixtures: `settings-edits-that-are-unclear`, `settings-edits-that-switch-tests-off` and `settings-edits-that-hide-failures`.
 
 ## Decisions (and why)
 

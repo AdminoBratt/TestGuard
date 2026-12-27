@@ -2447,19 +2447,44 @@ fn flatten(path: &mut Vec<String>, value: &toml::Value, out: &mut Vec<Setting>) 
     }
 }
 
-/// The commands in a TOML config's settings: scripts, tasks and tox's `commands`.
+/// The commands in a tox or setup.cfg file. A `-` in front is tox's own mark for a failure that
+/// doesn't count, and one of an env with `ignore_outcome` gets it too.
+pub(crate) fn ini_commands(sections: &[Section]) -> Vec<String> {
+    let mut all = Vec::new();
+    for (_, keys) in sections {
+        let ignored = keys
+            .iter()
+            .any(|(k, v)| k == "ignore_outcome" && v.eq_ignore_ascii_case("true"));
+        let mark = if ignored { "- " } else { "" };
+        for (_, value) in keys.iter().filter(|(key, _)| key.contains("command")) {
+            let lines = commands(value).into_iter();
+            all.extend(lines.map(|line| format!("{mark}{}", line.trim_start())));
+        }
+    }
+    all
+}
+
+/// The commands in a TOML config's settings: scripts, tasks and tox's `commands`, with the same
+/// mark.
 pub(crate) fn toml_commands(name: &str, text: &str) -> Vec<String> {
     let mut all = Vec::new();
-    for (path, value) in toml_settings(name, text).unwrap_or_default() {
+    let settings = toml_settings(name, text).unwrap_or_default();
+    // tox's `ignore_outcome` stands beside the commands of its env.
+    let ignored = |path: &[String]| {
+        let env = &path[..path.len() - 1];
+        settings.iter().any(|(p, v)| {
+            p.last().is_some_and(|k| k == "ignore_outcome")
+                && p[..p.len() - 1] == *env
+                && v.as_bool() == Some(true)
+        })
+    };
+    for (path, value) in settings.clone() {
         let keys: Vec<&str> = path.iter().map(String::as_str).collect();
         let last = keys.last().copied().unwrap_or_default();
         match (&keys[1..], &value) {
             (["pytest" | "coverage", ..], _) => {}
             (["tox", "legacy_tox_ini"], toml::Value::String(text)) => {
-                let sections = ini(text).unwrap_or_default();
-                let keys = sections.into_iter().flat_map(|(_, keys)| keys);
-                let held = keys.filter(|(key, _)| key.contains("command"));
-                all.extend(held.flat_map(|(_, value)| commands(&value)));
+                all.extend(ini_commands(&ini(text).unwrap_or_default()));
             }
             (["hatch", ..], toml::Value::Array(args)) if last.ends_with("-args") => {
                 let args = args.iter().filter_map(|a| a.as_str());
@@ -2469,7 +2494,8 @@ pub(crate) fn toml_commands(name: &str, text: &str) -> Vec<String> {
             (["tox", ..], _) if !last.starts_with("commands") => {}
             (["tox", ..], _) => {
                 let lines = argvs(&Some(value)).unwrap_or_default();
-                all.extend(lines.lines().map(str::to_string));
+                let mark = if ignored(&path) { "- " } else { "" };
+                all.extend(lines.lines().map(|line| format!("{mark}{line}")));
             }
             (_, toml::Value::String(line)) => all.extend(commands(line)),
             (_, toml::Value::Array(items)) => {
