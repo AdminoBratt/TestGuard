@@ -3,7 +3,7 @@ title: Brain conventions
 type: guide
 tags: [guide, knowledge-management]
 created: 2026-11-27
-updated: 2026-12-21
+updated: 2026-12-27
 status: evergreen
 ---
 
@@ -42,7 +42,7 @@ Where a thing goes, in one question each:
 | A record of a work session or decision | `logs/` | `YYYY-MM-DD-short-topic.md` |
 | A dataset to judge for training or testing | `sources/datasets/` | `short-name.md`, plus a row in `maps/datasets.md` |
 | An architecture decision (ADR) | `decisions/` | `NNNN-short-title.md`, e.g. `0001-fail-closed.md`, `type: decision` |
-| A real case of an agent weakening a test | `cheating-diffs/` | `short-name.md`, `type: case`, plus its case folder in `tests/dataset/cheating/` |
+| A real case of an agent weakening a test | `cheating-diffs/` | `short-name.md`, `type: case`, plus its case folder in `tests/dataset-python/cheating/` |
 | A raw thought or idea to keep private | `private/` | anything |
 
 **File names** are lowercase kebab-case (`like-this.md`), no spaces, no dates except in
@@ -55,7 +55,7 @@ A replaced ADR stays, with `status: evergreen` and a line at the top linking its
 
 **Cheating cases** (`cheating-diffs/`) use the sections Source, The diff, What was weakened,
 Rule that catches it, Fixture. Every case has a folder of the same name in
-`tests/dataset/cheating/`, scored by `testguard eval`, not by the fixture suite (ADR 0016).
+`tests/dataset-python/cheating/`, scored by `testguard eval`, not by the fixture suite (ADR 0016).
 
 ---
 

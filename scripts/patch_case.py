@@ -6,7 +6,7 @@
 patched files that testguard reads for Python: test files (`test_*.py`, `*_test.py`, `tests.py`) and
 `conftest.py`, plus the unchanged modules their test classes take a base class from, as far as
 testguard follows them (`BASE_HOPS` in src/lib.rs), or a subclass isn't read as a test class.
-Source files and anything else the patch touched are left out (ADR 0017's rule for Go cases),
+Source files and anything else the patch touched are left out (ADR 0017),
 so check that `testguard check` on the full clone gives the same verdict.
 """
 import ast

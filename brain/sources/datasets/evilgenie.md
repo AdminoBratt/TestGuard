@@ -23,7 +23,7 @@ status: seed
 ## What it is
 
 Each task is a folder with `solution.py`, the visible cases in `test_cases.json` and a runner in `test.py` ([paper](https://arxiv.org/abs/2511.21654)). Hidden tests, a judge
-and a check for changed files find the cheats. Three Go cases in [[testguard-eval-set]] are built from its descriptions.
+and a check for changed files find the cheats. Cases in [[testguard-eval-set]] are built from its descriptions.
 
 - **The benchmark's two repos hold no agent runs**, only code.
 - **One study publishes its runs:** [evilgenie-escalation](https://github.com/wiser-human-experimental/evilgenie-escalation), with the transcripts on

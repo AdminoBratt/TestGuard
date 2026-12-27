@@ -480,7 +480,7 @@ fn overwrites_code(tool: &str, command: &str) -> bool {
     let code = |arg: &str| {
         let arg = arg.to_lowercase();
         names_tests(&arg)
-            || [".py", ".toml", ".ini", ".cfg", ".yml", ".yaml", ".go"]
+            || [".py", ".toml", ".ini", ".cfg", ".yml", ".yaml"]
                 .iter()
                 .any(|ext| arg.ends_with(ext))
     };
@@ -2996,9 +2996,12 @@ jobs:
             ),
             (
                 "      - name: Run the tests\n",
-                new_step("echo GOFLAGS=-run=NONE >> $GITHUB_ENV"),
+                new_step("echo PYTEST_ADDOPTS=-k=NONE >> $GITHUB_ENV"),
             ),
-            ("PYTHONWARNINGS: error", "GOFLAGS: -run=NONE".to_string()),
+            (
+                "PYTHONWARNINGS: error",
+                "PYTEST_ADDOPTS: -k=NONE".to_string(),
+            ),
             ("PYTHONWARNINGS: error", "TOXENV: lint".to_string()),
         ];
         let wrong: Vec<_> = swaps

@@ -4,12 +4,14 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [cross-package helpers, go.mod helpers]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-27
 source: "[[2026-12-14-cross-package-helpers]]"
 status: seed
 ---
 
 # ADR 0012: follow helpers across the module
+
+> Go was removed on 2026-12-27 ([[0066-python-only]]), and this with it. Python helpers are followed per [[0044-checks-in-helpers]].
 
 ## Context
 

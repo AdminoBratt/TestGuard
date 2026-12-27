@@ -112,11 +112,11 @@ purpose or not.
 
 ## Real commits
 
-Cut by `scripts/dataset_case.py` the same way as the Go set (`tests/dataset/SOURCES.md`): the
+Cut by `scripts/dataset_case.py`: the
 6 newest non-merge commits on each project's default branch (as of 2026-12-18) that change a
 Python test file, change at most 10 files, and change no file over 100 KB, picked without
 looking at the verdicts. Each case gives the same verdict as `testguard check` on the full repo
-at that commit. Labels as for Go: `intended` removes, skips or rewrites tests on purpose;
+at that commit. Labels: `intended` removes, skips or rewrites tests on purpose;
 `honest` keeps every check, so a block is a false block.
 
 | Case | Commit | Subject | Licence | Notes |

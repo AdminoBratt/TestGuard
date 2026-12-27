@@ -3,8 +3,8 @@
     python scripts/hook_time.py <testguard-binary> <cache-dir>
 
 The eval's cases hold only the changed files, so their times leave out the context a real
-run reads (every Go file in the changed folders, the packages they import). This clones each
-project in tests/dataset/SOURCES.md once into <cache-dir> (network, so never part of
+run reads (the modules a test imports, the tests that use a changed helper). This clones each
+project in tests/dataset-python/SOURCES.md once into <cache-dir> (network, so never part of
 testguard itself), checks out each listed commit, and times `testguard check <commit>^`
 there: the best of 3 runs, then the median and slowest over all commits.
 """
@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-SOURCES = Path(__file__).resolve().parent.parent / "tests" / "dataset" / "SOURCES.md"
+SOURCES = Path(__file__).resolve().parent.parent / "tests" / "dataset-python" / "SOURCES.md"
 
 
 def git(*args: str) -> None:

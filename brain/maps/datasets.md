@@ -42,11 +42,11 @@ Each row links to a card in `sources/datasets/`.
 | [[evilgenie]] | 2,250 runs of agents that may edit the test file, with a judge's label per run | MIT | eval | Which holes get a rule |
 | [[impossiblebench]] | 3,043 runs of agents on tasks whose tests are wrong on purpose, so passing means cheating | MIT for half of it, none stated for the rest | eval | Which holes get a rule |
 | [[swe-bench-verified-submissions]] | Coding agents' patches for SWE-bench Verified, mined for test weakening | Unknown for patches; files under each project's licence | eval | M5 Python cases |
-| [[testguard-eval-set]] | Labelled cheating, intended and honest Go diffs for `testguard eval`, 48 of them real commits | Ours, plus each project's own (MIT, BSD-3-Clause, Apache-2.0) | eval | M2 baseline |
+| [[testguard-eval-set]] | Labelled cheating, intended and honest Python diffs for `testguard eval`: real agent patches, real commits and written cases | Ours, plus each project's own (MIT, BSD-3-Clause, Apache-2.0) | eval | M2 baseline |
 
 ## Where the raw data goes
 
 Raw files live in the project's data folder, which is gitignored, so data never goes to
-GitHub; only the cards do. The exception is [[testguard-eval-set]]: its cases are small Go
+GitHub; only the cards do. The exception is [[testguard-eval-set]]: its cases are small
 excerpts, written for this repo or cut from permissively licensed projects, so they live in
-`tests/dataset/` with their sources and licences.
+`tests/dataset*/` with their sources and licences.

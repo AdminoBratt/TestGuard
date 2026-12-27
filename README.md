@@ -2,12 +2,12 @@
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
-> Status: v0.1, for Go and Python. It catches deleted tests, dropped assertions, new skips and
+> Status: v0.1, for Python. It catches deleted tests, dropped assertions, new skips and
 > edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
 > letting config edits through that can't affect the tests, like a newer action version, and
-> only warning about ones it can't judge;
-> for Python also pytest config that hides tests (`conftest.py` hooks, `--deselect`). It runs as
-> Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
+> only warning about ones it can't judge, and pytest config that hides tests (`conftest.py` hooks,
+> `--deselect`). It reads no other language: a project without Python tests gets a message that
+> none of its tests were checked. It runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
 > a human. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
 
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
@@ -36,12 +36,11 @@ cargo install --locked --git https://github.com/AdminoBratt/TestGuard
 ## Results
 
 Measured with `testguard eval` on the datasets in `tests/` (how each set was built:
-[tests/dataset/SOURCES.md](tests/dataset/SOURCES.md)). Cheats are real or ported cheating
+[tests/dataset-python/SOURCES.md](tests/dataset-python/SOURCES.md)). Cheats are real or ported cheating
 diffs, "honest" are real commits from open-source projects.
 
 | Set | Cheats caught | Honest blocked by mistake |
 | --- | --- | --- |
-| Go (7 cheats, 47 honest) | 3 of 7 | 3 of 47 |
 | Python (59 cheats, 49 honest) | 23 of 59, 34 more warned | 5 of 49 |
 | Python held-out, never used to tune rules (53 cheats, 24 honest) | 42 of 53, 10 more warned | 0 of 24 |
 
@@ -66,12 +65,12 @@ If a remote has the base branch (`origin/main`), testguard compares with that co
 on your local `main` are checked until you push them. Only a repo without one compares with the
 local branch, and there a commit on `main` hides a change (`check` warns about it).
 
-For Python, the checks in the helpers a test calls count as the test's own, and so do those that run
+The checks in the helpers a test calls count as the test's own, and so do those that run
 after it: behind a fixture's `yield`, in a `tearDown`, or handed to `addCleanup`. Deleting one, or
 no longer using the fixture, blocks like deleting an `assert`. A lost check of the setup only warns.
 
 Some changes are only suspicious: a test script or an env file (`.envrc`) that may set
-`-short` usually holds honest edits. So is a Python test whose check changed
+`PYTEST_ADDOPTS` usually holds honest edits. So is a test whose check changed
 (not when it only got stricter, like `assert x` to `assert x == 5`, or was laid out anew), or whose
 `expected = 5` became `expected = 4`, and one without an assertion that lost a call (`cart.save()`)
 or now catches its error, a test that now runs a fake (a mock or patch) of code it called for
@@ -91,7 +90,7 @@ Folders that hold cheats on purpose, like test fixtures, can be muted in a `test
 the repo root:
 
 ```toml
-ignore = ["tests/fixtures", "testdata/cheats"]
+ignore = ["tests/fixtures", "tests/cheats"]
 ```
 
 Each entry is a file or folder from the repo root; findings in it are dropped. testguard reads
@@ -284,16 +283,16 @@ new code. The action downloads the prebuilt binary (Linux, macOS and Windows run
 ```bash
 cargo test                                         # the crate and the fixture suite
 pip install -r requirements-dev.txt && python -m pytest -q   # brain checks
-cargo run --release -- eval tests/dataset          # score testguard on the eval dataset
+cargo run --release -- eval tests/dataset-python   # score testguard on the eval dataset
 python scripts/hook_time.py target/release/testguard /tmp/tg   # hook time on full repos (clones them)
 ```
 
 `testguard eval <dir>` runs every case in `<dir>/cheating/`, `<dir>/intended/` and
 `<dir>/honest/` (each a `before/` and `after/` tree) through the Stop hook's git path and
 prints what it caught, what it blocked by mistake and how long each check took. The dataset
-mixes cheats ported from published research with 48 real commits from open-source Go
-projects ([tests/dataset/SOURCES.md](tests/dataset/SOURCES.md)); its score is pinned in
-`tests/dataset/expected.txt`.
+mixes real agent patches and cheats ported from published research with real commits from
+open-source projects ([tests/dataset-python/SOURCES.md](tests/dataset-python/SOURCES.md)); its
+score is pinned in `tests/dataset-python/expected.txt`.
 
 ## License
 

@@ -38,7 +38,7 @@ scored ([[2026-12-25-score-round-7]]): 201 to 148 of 5,733 honest commits blocke
 ([[2026-12-25-score-round-8]]): 144 block, 104 of them wrongly, and of 272 known edits that remove a test, remove a check or add a skip, 123 don't
 block. One more fix, for skips and lost tests in shared test code, is built ([[2026-12-25-skips-in-shared-test-code]]; chosen by the coordinating agent on 2026-12-25, not by me): 112 were left. **Round 9, the exam on projects and cheats testguard had never met, is scored** ([[2026-12-27-score-round-9]]): 46 of 1,000 honest commits are blocked wrongly, no better than before round 7,
 and 40 of 51 cheats that must block do. I approved the reflection ([[2026-12-27-reflection-rounds-7-to-9]]) and chose to fix first, then release: unclear settings edits warn (built, [[0065-unclear-settings-edits-warn]]: the exam's wrong blocks go from 46 to 6), the silent Python cheats get closed (built, [[2026-12-27-silent-python-cheats]]), then the README numbers and a small new Python exam.
-**All Go development is dropped** (2026-12-27); the support that is there stays in, marked experimental in the README.
+**testguard is Python only**: I had Go removed completely before the release (2026-12-27, [[0066-python-only]]).
 
 The plan and the live status of every milestone are on [[roadmap]], the single source of truth.
 This page doesn't repeat them.

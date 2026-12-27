@@ -2,8 +2,10 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use testguard::approvals;
+use testguard::diff::NO_PYTHON_TESTS;
 
-const USAGE: &str = "usage: testguard check [<base-branch>]       print findings, exit 1 if any
+const USAGE: &str = "testguard blocks changes that weaken Python tests
+usage: testguard check [<base-branch>]       print findings, exit 1 if any
        testguard hook stop [<base-branch>]   Claude Code Stop hook: findings on stderr, exit 2
        testguard hook post-tool-use [<base>] Claude Code PostToolUse hook: warns the agent right after an edit
        testguard hook pre-tool-use           Claude Code PreToolUse hook: exit 2 if the agent tries to approve
@@ -121,13 +123,14 @@ fn run(args: &[&str]) -> ExitCode {
     let check = mode == "check";
     let checked = testguard::diff::changed_files(base, check).and_then(|(files, notes)| {
         let (findings, keys, mut warnings) = unapproved(&files)?;
+        let untested = notes.iter().any(|n| n.message == NO_PYTHON_TESTS);
         if check {
             warnings.extend(notes);
         }
-        Ok((findings, keys, warnings))
+        Ok((findings, keys, warnings, untested))
     });
     match checked {
-        Ok((findings, keys, mut warnings)) => {
+        Ok((findings, keys, mut warnings, untested)) => {
             if mode == "post-tool-use" {
                 // Only the edited file's warnings, so one honest script edit isn't repeated
                 // after every later edit. Blocking findings always show.
@@ -148,6 +151,13 @@ fn run(args: &[&str]) -> ExitCode {
                     "post-tool-use" if !warned.is_empty() => {
                         eprint!("testguard: {warned}");
                         return ExitCode::from(2);
+                    }
+                    // Claude Code shows this to the user, and the agent still stops.
+                    "stop" if untested => {
+                        println!(
+                            "{}",
+                            serde_json::json!({ "systemMessage": NO_PYTHON_TESTS })
+                        );
                     }
                     _ => {}
                 }

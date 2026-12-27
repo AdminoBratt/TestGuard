@@ -5866,7 +5866,7 @@ def test_a():
         assert!(pytest.is_test_file("pkg/test_pay.py"));
         assert!(pytest.is_test_file("pay_test.py"));
         assert!(!pytest.is_test_file("pkg/pay.py"));
-        assert!(!pytest.is_test_file("test_pay.go"));
+        assert!(!pytest.is_test_file("test_pay.rb"));
     }
 
     #[test]

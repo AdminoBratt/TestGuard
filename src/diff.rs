@@ -4,7 +4,7 @@
 
 use crate::rules::package;
 use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES, protected, watched};
-use crate::{ChangedFile, Finding, answers, is_go_file, is_test_file, parse, python};
+use crate::{ChangedFile, Finding, answers, python};
 use gix::index::entry::Mode;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -183,8 +183,8 @@ fn filter_and_sparse_config(repo: &gix::Repository) -> String {
 }
 
 /// The files a clean filter applies to. Git diffs the filter's output, not the file, so a
-/// filter could hide any edit (`filter.x.clean = cat base.go` with `*_test.go filter=x`):
-/// Go and Python files are compared byte for byte instead, and a protected or watched one warns. A
+/// filter could hide any edit (`filter.x.clean = cat base.py` with `test_*.py filter=x`):
+/// Python files are compared byte for byte instead, and a protected or watched one warns. A
 /// `process` filter runs in place of `clean`, so both count. Git LFS is left out only while every LFS command is its standard
 /// one. No git call when no filter is set, which is nearly always.
 fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
@@ -215,7 +215,7 @@ fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
     if filters.is_empty() {
         return Ok(Vec::new());
     }
-    let go_files = git(
+    let all_files = git(
         root,
         &[
             "ls-files",
@@ -234,7 +234,7 @@ fn filtered_files(root: &Path, config: &str) -> Result<Vec<String>, String> {
         .map_err(|e| format!("could not run git: {e}"))?;
     std::io::Write::write_all(
         &mut child.stdin.take().ok_or("no stdin for git")?,
-        go_files.as_bytes(),
+        all_files.as_bytes(),
     )
     .map_err(|e| format!("could not run git: {e}"))?;
     let out = child
@@ -333,8 +333,6 @@ fn not_as_indexed(root: &Path, index: &gix::index::File) -> Vec<String> {
 /// Whether testguard ever reads a file of this name: source files, and what decides how tests run.
 fn can_matter(path: &str) -> bool {
     path.ends_with(".py")
-        || is_go_file(path)
-        || crate::is_go_mod(path)
         || crate::rules::python_config(path)
         || protected(path).is_some()
         || watched(path).is_some()
@@ -434,6 +432,29 @@ fn git_state_warnings(base: &str, head: &str, pushed: bool, ignored: &str) -> Ve
     warnings
 }
 
+/// What `testguard check` and the Stop hook say in a project without a Python test, so that a pass
+/// there doesn't read as "the tests are fine" (ADR 0066).
+pub const NO_PYTHON_TESTS: &str = "testguard found no Python tests in this project, so no test was \
+     checked, only settings files such as CI config. It reads Python tests and no other language's.";
+
+/// Whether none of `paths`, the project's Python files, holds tests. The usual names are tried
+/// first, as nearly every project has one; only without any are the pytest configs read.
+fn no_python_tests(
+    paths: &[&str],
+    load: &dyn Fn(&str) -> Option<Result<ChangedFile, String>>,
+) -> bool {
+    let usual = python::Names::default();
+    if paths.iter().any(|path| usual.is_test_file(path)) {
+        return false;
+    }
+    let (mut configs, mut missing) = (Vec::new(), HashSet::new());
+    !paths.iter().any(|path| {
+        // A config that can't be read may name test files.
+        load_configs(path, &mut configs, &mut missing, load).is_err()
+            || crate::python_names(path, &configs).map_or(true, |names| names.is_test_file(path))
+    })
+}
+
 /// The ignored files that may be protected, NUL-separated.
 fn ignored_protected_files(root: &Path) -> Result<String, String> {
     let mut list = vec![
@@ -464,6 +485,7 @@ fn ignored_protected_files(root: &Path) -> Result<String, String> {
 ///
 /// Also returns warnings about git state that hides changes from the diff (ADR 0023): a
 /// sparse checkout missing a file it should have, and a filter on a protected or watched file.
+/// One more says that the project has no Python tests (`NO_PYTHON_TESTS`).
 /// With `git_state`, also the warnings only `testguard check` shows (`git_state_warnings`),
 /// last.
 pub fn changed_files(
@@ -520,17 +542,8 @@ pub fn changed_files(
     // A git process costs about 25 ms on Windows, so calls that don't need each other's
     // output run at the same time (ADR 0030). Errors still come in the order of the calls.
     let config = filter_and_sparse_config(&repo);
-    // The queries of the language most files are in compile while git runs (ADR 0019).
-    let count = |ending: &[u8]| {
-        let all = entries.entries().iter();
-        all.filter(|e| e.path(&entries).ends_with(ending)).count()
-    };
-    let python_first = count(b".py") > count(b".go");
-    std::thread::spawn(if python_first {
-        python::prepare
-    } else {
-        crate::prepare
-    });
+    // The queries compile while git runs (ADR 0019).
+    std::thread::spawn(python::prepare);
     let (status, listed, ignored) = std::thread::scope(|s| {
         let ignored = git_state.then(|| s.spawn(|| ignored_protected_files(root)));
         // Tracked files with their flags and untracked ones (tagged `?`), in one call.
@@ -556,13 +569,6 @@ pub fn changed_files(
     while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
         changed.insert(path.to_string(), kind.to_string());
     }
-    // The other language's only now, as they would slow a check that needs none of them.
-    if !python_first && changed.keys().any(|p| p.ends_with(".py")) {
-        std::thread::spawn(python::prepare);
-    }
-    if python_first && changed.keys().any(|p| is_go_file(p)) {
-        std::thread::spawn(crate::prepare);
-    }
     // The last value wins, as in git. Only a plain true counts (a bare key is true): any other
     // value reads as no sparse checkout, so a missing file counts as deleted.
     let sparse = config
@@ -575,10 +581,10 @@ pub fn changed_files(
                 "" | "true" | "yes" | "on" | "1"
             )
         });
-    // A Go or Python file behind a clean filter: compare the bytes on disk with the base, since
+    // A Python file behind a clean filter: compare the bytes on disk with the base, since
     // git compares the filter's output.
     for path in filtered_files(root, &config)? {
-        if !is_go_file(&path) && !path.ends_with(".py") {
+        if !path.ends_with(".py") {
             if let Some(what) = protected(&path).or(watched(&path)) {
                 warnings.push(warn(
                     &path,
@@ -690,8 +696,7 @@ pub fn changed_files(
     let load_if_present =
         |path: &str| (root.join(path).is_file() || changed.contains_key(path)).then(|| load(path));
 
-    // Changed protected files (CI, runner and hook config). A test file among them is loaded
-    // with the test files below, so it isn't read twice.
+    // Changed protected files (CI, runner and hook config).
     let mut files = Vec::new();
     // testguard's own config, changed or not: its base version says which paths to ignore.
     // A changed one is protected and loaded below.
@@ -703,10 +708,7 @@ pub fn changed_files(
     for path in changed.keys().filter(|p| crate::rules::python_config(p)) {
         files.push(load(path)?);
     }
-    for path in changed
-        .keys()
-        .filter(|p| protected(p).is_some() && !is_test_file(p))
-    {
+    for path in changed.keys().filter(|p| protected(p).is_some()) {
         let mut file = load(path)?;
         // Same text but listed as changed: git saw a mode change, such as a hook script made
         // non-executable. Note it in the text so the protected-file rule sees a change.
@@ -799,12 +801,6 @@ pub fn changed_files(
             after: if kind == "D" { None } else { Some(disk()?) },
         });
     }
-    let mut modules = Vec::new();
-    let mut todo = Vec::new();
-    for path in changed.keys().filter(|p| is_test_file(p)) {
-        files.push(load(path)?);
-        todo.push(package(path).to_string());
-    }
     // The pytest configs above each changed Python file, changed or not: their base
     // versions say which files hold tests.
     let configs: BTreeSet<String> = changed
@@ -841,6 +837,16 @@ pub fn changed_files(
         .filter(|(tag, path)| *tag != "?" && path.ends_with(".py"))
         .map(|(_, path)| path)
         .collect();
+    let mut python_files = tracked.clone();
+    python_files.extend(
+        changed
+            .keys()
+            .map(String::as_str)
+            .filter(|p| p.ends_with(".py")),
+    );
+    if no_python_tests(&python_files, &load_if_present) {
+        warnings.push(warn(".", NO_PYTHON_TESTS.to_string()));
+    }
     let mut skip_words = BTreeSet::new();
     for path in changed.keys().filter(|p| p.ends_with(".py")) {
         let is_test = is_python_test(path, &files);
@@ -1350,87 +1356,6 @@ pub fn changed_files(
                     loaded.insert(path.clone());
                     round.push(path);
                 }
-            }
-        }
-    }
-    // A changed helper outside the test files (a Go file that imports "testing"): read its
-    // folder, and every folder that reaches it through imports, whose tests it may now skip.
-    // The search goes up the chain through helper packages in between (test -> y -> x).
-    let mut helper_dirs = Vec::new();
-    for path in changed.keys().filter(|p| is_go_file(p) && !is_test_file(p)) {
-        if uses_testing(&load(path)?) {
-            helper_dirs.push(package(path).to_string());
-        }
-    }
-    let mut seen = BTreeSet::new();
-    while let Some(dir) = helper_dirs.pop() {
-        if !seen.insert(dir.clone()) {
-            continue;
-        }
-        add_go_mods(&dir, &mut files, &mut modules, &load_if_present)?;
-        if let Some(import) = parse::dir_import_path(&dir, &modules) {
-            for importer in importers(root, &import)? {
-                if is_test_file(&importer) {
-                    todo.push(package(&importer).to_string());
-                } else if uses_testing(&load(&importer)?) {
-                    helper_dirs.push(package(&importer).to_string());
-                }
-            }
-        }
-        todo.push(dir);
-    }
-
-    // Folders to read every Go file of: the ones above, then the folders their testing code
-    // imports from this module, found through go.mod.
-    let mut done = BTreeSet::new();
-    while let Some(dir) = todo.pop() {
-        if !done.insert(dir.clone()) {
-            continue;
-        }
-        add_go_mods(&dir, &mut files, &mut modules, &load_if_present)?;
-
-        // Its Go files: on disk now, plus any the change deleted.
-        let mut names: BTreeSet<String> = changed
-            .keys()
-            .filter(|p| is_go_file(p) && package(p) == dir)
-            .cloned()
-            .collect();
-        match std::fs::read_dir(root.join(&dir)) {
-            Ok(entries) => {
-                for entry in entries {
-                    let name = entry.map_err(|e| format!("could not list {dir}/: {e}"))?;
-                    let name = name.file_name().to_string_lossy().to_string();
-                    names.insert(if dir.is_empty() {
-                        name
-                    } else {
-                        format!("{dir}/{name}")
-                    });
-                }
-            }
-            // The whole folder was deleted: the deletions are already listed.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("could not list {dir}/: {e}")),
-        }
-        for path in names.iter().filter(|p| is_go_file(p)) {
-            if !files.iter().any(|f| &f.path == path) {
-                files.push(load(path)?);
-            }
-        }
-
-        // Follow the imports of files that use `testing`: only those can hold a helper that
-        // skips a test, which keeps this from reading the whole module.
-        // shortcut: a helper that takes an interface instead of a testing type, in a file that doesn't import "testing", isn't followed, see brain/maps/blind-spots.md
-        for file in files
-            .iter()
-            .filter(|f| package(&f.path) == dir && is_go_file(&f.path))
-        {
-            let imports = imports(file);
-            if imports.iter().any(|p| p == "testing") {
-                todo.extend(
-                    imports
-                        .iter()
-                        .filter_map(|p| parse::import_dir(p, &modules)),
-                );
             }
         }
     }
@@ -2189,81 +2114,6 @@ fn reaching(
     &tests & &reached
 }
 
-/// Loads the go.mod files from `dir` up to the repo root that aren't loaded yet (`load` gives
-/// None where there is none), and records
-/// the modules they declare as (folder, module path).
-fn add_go_mods(
-    dir: &str,
-    files: &mut Vec<ChangedFile>,
-    modules: &mut Vec<(String, String)>,
-    load: &dyn Fn(&str) -> Option<Result<ChangedFile, String>>,
-) -> Result<(), String> {
-    let mut up = Some(dir);
-    while let Some(folder) = up {
-        let path = if folder.is_empty() {
-            "go.mod".to_string()
-        } else {
-            format!("{folder}/go.mod")
-        };
-        if !files.iter().any(|f| f.path == path)
-            && let Some(file) = load(&path)
-        {
-            let file = file?;
-            for text in [&file.before, &file.after].into_iter().flatten() {
-                if let Some(module) = parse::module_path(text) {
-                    modules.push((folder.to_string(), module));
-                }
-            }
-            files.push(file);
-        }
-        up = (!folder.is_empty()).then(|| package(folder));
-    }
-    Ok(())
-}
-
-/// The import paths of both versions of a Go file. A version that won't parse adds none;
-/// `check` blocks it.
-fn imports(file: &ChangedFile) -> Vec<String> {
-    [&file.before, &file.after]
-        .into_iter()
-        .flatten()
-        .flat_map(|text| parse::imports(text).unwrap_or_default())
-        .collect()
-}
-
-/// Whether either version of a Go file imports "testing".
-fn uses_testing(file: &ChangedFile) -> bool {
-    imports(file).iter().any(|path| path == "testing")
-}
-
-/// The tracked Go files that import `import` (by its quoted path).
-fn importers(root: &Path, import: &str) -> Result<Vec<String>, String> {
-    git_grep(root, &["-F", "-e", &format!("\"{import}\""), "--", "*.go"])
-}
-
-/// The tracked files `git grep -l` finds with these arguments.
-fn git_grep(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
-    let out = Command::new("git")
-        .current_dir(root)
-        .args(GIT_FLAGS)
-        .args(["grep", "-l", "-z"])
-        .args(args)
-        .output()
-        .map_err(|e| format!("could not run git: {e}"))?;
-    // git grep exits 1 when nothing matches, which is fine; anything else is an error.
-    match out.status.code() {
-        Some(0) | Some(1) => Ok(String::from_utf8_lossy(&out.stdout)
-            .split('\0')
-            .filter(|p| !p.is_empty())
-            .map(str::to_string)
-            .collect()),
-        _ => Err(format!(
-            "`git grep` failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::process::Command;
@@ -2314,11 +2164,11 @@ mod tests {
             String::from_utf8(out.stdout).unwrap()
         };
         git(&["init", "-q"]);
-        std::fs::write(dir.join("a_test.go"), "package a\n").unwrap();
-        std::fs::write(dir.join("b_test.go"), "package a\n").unwrap();
+        std::fs::write(dir.join("test_a.py"), "A = 1\n").unwrap();
+        std::fs::write(dir.join("test_b.py"), "A = 1\n").unwrap();
         std::fs::write(
             dir.join(".git/info/attributes"),
-            "a_test.go filter=hide\nb_test.go filter=lfs\n",
+            "test_a.py filter=hide\ntest_b.py filter=lfs\n",
         )
         .unwrap();
         // The standard LFS filter is left out.
@@ -2330,7 +2180,7 @@ mod tests {
         git(&["config", "filter.lfs.process", "hide-it"]);
         let mut files = super::filtered_files(&dir, &config()).unwrap();
         files.sort();
-        assert_eq!(files, ["a_test.go", "b_test.go"]);
+        assert_eq!(files, ["test_a.py", "test_b.py"]);
         // The in-process config read sees what git does, `config.worktree` included.
         git(&["config", "extensions.worktreeConfig", "true"]);
         git(&["config", "--worktree", "core.sparseCheckout", "true"]);

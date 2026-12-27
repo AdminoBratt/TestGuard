@@ -4,12 +4,14 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [go first]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-27
 source: "[[2026-12-14-set-up-project]]"
 status: seed
 ---
 
 # ADR 0006: Go is the first language
+
+> Replaced on 2026-12-27 by [[0066-python-only]]: Go was removed, testguard reads Python only.
 
 ## Context
 

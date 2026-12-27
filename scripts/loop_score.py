@@ -249,7 +249,7 @@ def ordinary(builds, names, work):
 
 
 def evals(builds, names):
-    for d in ("dataset", "dataset-python", "dataset-python-heldout"):
+    for d in ("dataset-python", "dataset-python-heldout"):
         print(f"\n### testguard eval tests/{d}")
         for n, b in zip(names, builds):
             p = run([b, "eval", f"tests/{d}"], cwd=REPO)
