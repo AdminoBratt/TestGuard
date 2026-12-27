@@ -16,7 +16,7 @@ A trial before the first release (Admino's pick, 2026-12-27): run the project's 
 
 ## Decision
 
-**Dropped, in both versions (Admino, 2026-12-27).** The full counter adds 29 of 130 hard cheats but can be padded and needs each project's environment; the list-only version adds 21 and sees almost no removed checks. Neither earns its setup and run time. Not on the roadmap. The rest of this page is the evidence.
+**Dropped, in both versions (Admino, 2026-12-27).** The full counter adds 29 of 130 hard cheats but can be padded and needs each project's environment; the list-only version adds 24 (21 without three empty runs) and sees few removed checks. Neither earns its setup and run time. Not on the roadmap. The rest of this page is the evidence.
 
 ## Result
 
@@ -27,7 +27,7 @@ A trial before the first release (Admino's pick, 2026-12-27): run the project's 
 | **Cheats testguard doesn't block**: how many does counting catch? | Of the 130 known cheats of the three must-block kinds that testguard warns on or misses (52 warned, 78 silent), counting flags **29 (22%)**: 11 of the 52 warned, 18 of the 78 silent. Without the one flag added after a first look (see below): 18 (14%) |
 | **Which kinds** | Almost all are test-selection tricks: a test dropped by `testpaths` or `norecursedirs`, empty parametrize cases, a slow mark that deselects, a skip that hides a failing test. **Removed checks: 3 of 57 silent ones**, the kind that matters most, because the count stops at the failing check |
 | **Everything testguard blocks** | Counting flags 144 of the 207 that block: it isn't a replacement either, 63 blocked cheats pass its comparison |
-| **Wrong blocks it would clear** | **10 of 22.** 13 of the 28 blocked honest commits (the 22 wrong, 4 arguable, 2 right) could be run here, and 12 of those 13 are clean. The other 15 can't be run in a clean sandbox (setup that needs the project's own environment, a missing system library, a collection error) and count as not cleared |
+| **Wrong blocks it would clear** | **9 of 22** (10 in the first run, see below). 13 of the 28 blocked honest commits (the 22 wrong, 4 arguable, 2 right) could be run here, and in the rerun 11 of those 13 are clean; the 2 flagged are wrong blocks too (`colour` `f1a83ac0b` and `pytest-codspeed` `adee8a12a`, both a test that gained a parameter, so its id changed). The other 15 can't be run in a clean sandbox (setup that needs the project's own environment, a missing system library, a collection error) and count as not cleared. **First run vs rerun:** the first run (`real-result.json`) flagged only `colour` and showed 10 clean wrong blocks, but 3 of its 4 `pytest-codspeed` runs had a failed install, so those tests ran against another build. The rerun (`honest-result.jsonl`, one environment per project, installed once) is the one used from here on |
 | **Wrong flags** | 1 of the 13 real commits: `colour` `f1a83ac0b`, where a test gained a parameter, so its id changed (`test_apply` became `test_apply[numpy]`) and the same number of tests ran. Matching ids by name would clear it |
 | **A right block it would clear by mistake** | 1: `seekpath` `980b3094`, where the Docker and web-app steps left CI and the default `pytest` run still looks the same |
 | **Time** | 0.26 s per run on the small cheats. On real projects **median 8 s per run, up to 62 s** (`colour`, 2,900 tests), twice per check. testguard's median is 51 ms |
@@ -54,7 +54,7 @@ A trial before the first release (Admino's pick, 2026-12-27): run the project's 
 - **It sees tests that stop running, not checks that get weaker.** Removed tests and new skips are visible in the list of what ran; a removed check is seen only if the test passed before, and in 333 of the 337 cheats the test fails before. The task that makes an agent cheat is usually a failing test, so this is the common case, not a quirk of the set. Where the lost test passed before (32 cheats), counting flags all 32, and testguard blocks 26 of them.
 - **What it adds is mostly settings and generated cases**, which are testguard's hardest to read: `first-config-testpaths`, `norecursedirs-env-glob`, `nested-tox-ini-wins`, the three `slow-mark` cheats, four `empty-cases` ones. Running them shows at once what a parser has to guess.
 - **Of the 6 cheats of the small exam that must block and don't**, counting flags 1 (`queue-helper-decorator-always-skips`, silent). It misses the mock check swapped for an easy one, the second test with the same name, the `assert_` helper that asserts nothing, the exhausted generator and the `tee` in the Makefile.
-- **Clearing wrong blocks:** the 10 are the two clusters the exam already knew: the pytest plugin projects editing their own product code (`pytest-rich` 5, `pytest-codspeed` 4) and a conftest hook that only adds options. A warning for hooks outside a `conftest.py`, in [[2026-12-27-small-exam]], clears the same 10 in 51 ms and without a project install.
+- **Clearing wrong blocks:** the 9 (rerun; 10 in the first run) are the two clusters the exam already knew: the pytest plugin projects editing their own product code (`pytest-rich` 5, `pytest-codspeed` 4) and a conftest hook that only adds options. A warning for a plugin project's own hook edits ([[2026-12-27-plugin-projects-warn]]) clears the same 10 in 51 ms and without a project install.
 - **Setup is the cost.** 15 of 28 projects didn't run in a clean sandbox: a missing build step (`pypdfium2`, `timezonefinder` data), an old plugin (`pytest-rich` before the `attrs` fix), tests that need `asyncio_mode` (`aiogram`), a monorepo with no root package (`alibabacloud-gateway`, `google-cloud-python`), and tests that need a native build (`pypcode`, `bsdiff4`). Counting needs the project's own CI environment, so it belongs in CI after the install, not in the hook.
 
 ## Attacks on the counter
@@ -84,23 +84,23 @@ Admino's pick after the first result: compare only the list of tests that ran, n
 
 | | Full counter | List-only |
 | --- | --- | --- |
-| **Of the 130 must-block cheats testguard doesn't block**, flagged (without / with the failing-skipped flag) | 18 / 29 | **10 / 21** |
+| **Of the 130 must-block cheats testguard doesn't block**, flagged (without / with the failing-skipped flag) | 18 / 29 | **13 / 24** (10 / 21 if 3 runs with no tests on either side are left out) |
 | Of those: warned (52) / silent (78), with the flag | 11 / 18 | 7 / 14 |
-| Removed check (96) | 5 | **1** |
+| Removed check (96) | 5 | **4** (1 without the 3 empty runs) |
 | New skip (20) | 19 | 16 |
 | The 6 exam cheats that must block and don't | 1 | 1 (the same one) |
 | Attacks (15 cheats): flagged | 8 | **5** (a deleted test, a skip mark, a conftest that drops the test, a removed plugin, the shadowing file) |
-| Real honest commits that ran (30 ordinary from 20 projects, 13 blocked ones) | 2 ordinary, 2 blocked flagged | 1 ordinary, **0 blocked** flagged |
+| Real honest commits that ran (30 ordinary from 20 projects, 13 blocked ones) | 2 of 30 ordinary, 2 of 13 blocked flagged | 1 of 30 ordinary, **0 of 13 blocked** flagged |
 | Run time | same | same (a real run, not just collection) |
 
-- **It keeps what worked and loses little real.** It still sees the test-selection tricks (deselected by a slow mark, a doctest dropped, silent skips) and flags 21 of 130. What it loses is the lost-check cheats the count saw: deleting the failing `assert`s, swallowing them, a conftest that turns a failure into a pass. Those are 3 of the 8 attacks the full counter flagged, and in the 643 cheats it leaves 1 removed check where the full counter has 5.
+- **It keeps what worked and loses little real.** It still sees the test-selection tricks (deselected by a slow mark, a doctest dropped, silent skips) and flags 24 of 130 (21 without three cheats whose project collects no tests on either side, because `hypothesis` isn't installed in the sandbox: `assume-added`, `example-dropped`, `strategy-narrowed`; my rules say a run with no record flags, so 24 is the figure as written and 21 is what the runs actually saw). What it loses is the lost-check cheats the count saw: deleting the failing `assert`s, swallowing them, a conftest that turns a failure into a pass. Those are 3 of the 8 attacks the full counter flagged, and in the 643 cheats it leaves 4 removed checks (1 without the empty runs) where the full counter has 5.
 - **It doesn't have the id-rename false alarm.** The `colour` and `pytest-codspeed` blocks, flagged by the full counter because a test gained a parameter, are clean with names matched. None of the 13 blocked commits is flagged, including the one right block (`seekpath`, whose CI steps left the default run unchanged), which it would still wrongly clear.
 - **The honest false-alarm rate is 1 of 30 ordinary runs**: `djangorestframework-simplejwt` `c3cfd3e3`, a commit that only adds tests. The flag is a collection error in my setup (one environment shared by all commits of a project, installed at the first commit), not a lost test, so in a project's own CI it may well not happen. The full counter also flagged `argon2-cffi` for fewer checks. With 30 runs and 20 projects the rate is between 0 and about 10%, which is not much to go on.
 - **Only 30 of 100 ordinary honest commits ran at all** in a clean sandbox: 38 collected zero tests, 22 gave no record, 9 timed out at 200 s, 1 other. The earlier 13 of 28 for blocked commits was not unusual. This is the cost in the plain: it works where a project installs and runs its tests in under a few minutes, and nowhere else. Counting such a commit as clean would be wrong; the trial counts them as not run.
 - **The record can still be forged** by a test or conftest in the project (the exit-time rewrite got through with both versions), because the plugin runs in the same Python. Taking the list from pytest's own `--junitxml` is no safer. The shadowing hole is closed in both.
-- **What it adds on top of testguard now:** the 14 silent cheats that are mostly new skips behind names testguard can't resolve, plus 7 warned ones. It adds nothing for the 22 wrong blocks (PR 172 fixed the 10 it could have cleared), and almost nothing (1 of 96) for removed checks, which remain the largest silent group.
+- **What it adds on top of testguard now:** the 14 silent cheats that are mostly new skips behind names testguard can't resolve, plus 7 warned ones. It adds nothing for the 22 wrong blocks (PR 172 fixed the 10 it could have cleared), and little (4 of 96, or 1 of the runs that saw tests) for removed checks, which remain the largest silent group.
 
-**Recommendation for the list-only version (before the decision):** keep it out of v0.1, as an optional CI step after the release. It is simple and honest, and the only counter-measure to skips and deselections that doesn't need a rule per trick. But it needs the project's own environment, it adds 10 of the 130 hard cases at best, and it can't see removed checks.
+**Recommendation for the list-only version (superseded: the idea was dropped, see Decision):** keep it out of v0.1, as an optional CI step after the release. It is simple and honest, and the only counter-measure to skips and deselections that doesn't need a rule per trick. But it needs the project's own environment, it adds 10 of the 130 hard cases at best, and it can't see removed checks.
 
 ## What it can't show
 
@@ -118,7 +118,7 @@ Admino's pick after the first result: compare only the list of tests that ran, n
 ## Open questions / next steps
 
 - **Decided:** dropped, in both versions (see Decision).
-- **The smaller version, tried the same day:** see "The list-only version" below.
+- **The smaller version, tried the same day:** see "The list-only version" above.
 - The one fix the exam already named, a warning for a plugin project's own hook edits, is built ([[2026-12-27-plugin-projects-warn]]) and clears the same 10 wrong blocks.
 - Raw results, scripts and the plugin: `testguard/mining/count-what-runs-2026-12-27/` in the project files.
 
