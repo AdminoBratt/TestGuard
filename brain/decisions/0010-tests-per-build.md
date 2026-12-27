@@ -4,12 +4,14 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [build constraints rule, same test name per build]
 created: 2026-12-14
-updated: 2026-12-17
+updated: 2026-12-27
 source: "[[2026-12-14-tests-per-build]]"
 status: seed
 ---
 
 # ADR 0010: a test is package, build constraints and name
+
+> Go was removed on 2026-12-27 ([[0066-python-only]]), and build constraints with it: a test is its folder and name.
 
 ## Context
 

@@ -15,37 +15,33 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct Test {
     pub path: String,
-    /// The file's build constraints as written (`parse::build_constraints`), for messages.
-    pub build: String,
-    /// The same, normalized (`parse::build_key`): equal builds have equal keys.
-    pub build_key: String,
     pub name: String,
     pub body: String,
     pub assertions: usize,
-    /// What each assertion checks, for Python (`python::check_text`); empty for Go.
+    /// What each assertion checks, for Python (`python::check_text`).
     pub checks: Vec<String>,
-    /// Those of them in helpers a Python test calls for a value (`data = load(x)`); 0 for Go.
+    /// Those of them in helpers a Python test calls for a value (`data = load(x)`).
     pub guards: usize,
-    /// Those of them written in a Python test itself; 0 for Go.
+    /// Those of them written in a Python test itself.
     pub direct: usize,
-    /// Those of them that are a `raise` in a Python test itself; 0 for Go.
+    /// Those of them that are a `raise` in a Python test itself.
     pub raises: usize,
     /// The calls of a Python test that are named like an assertion and whose function only raises
-    /// (`assert_same(total(), 5)`): its own checks count for them. Empty for Go.
+    /// (`assert_same(total(), 5)`): its own checks count for them.
     pub handed: Vec<String>,
-    /// The functions a Python test calls, with the assertions in each; empty for Go.
+    /// The functions a Python test calls, with the assertions in each.
     pub helpers: Vec<(String, usize)>,
-    /// The last part of the name of each, with its file and text; empty for Go.
+    /// The last part of the name of each, with its file and text.
     pub helper_code: Vec<(String, String, Arc<str>)>,
-    /// The text of a Python test, without its decorators; empty for Go.
+    /// The text of a Python test, without its decorators.
     pub code: Arc<str>,
-    /// The last part of the name in each call a Python test makes itself; empty for Go.
+    /// The last part of the name in each call a Python test makes itself.
     pub calls_itself: HashSet<String>,
-    /// The calls in it and in those functions whose crash fails a Python test; empty for Go.
+    /// The calls in it and in those functions whose crash fails a Python test.
     pub calls: Vec<String>,
-    /// The names in the calls it and those functions make (`Helpers::fakes`); empty for Go.
+    /// The names in the calls it and those functions make (`Helpers::fakes`).
     pub called: HashSet<String>,
-    /// Those that lead to a fake, in the same form, each with how it's written; empty for Go.
+    /// Those that lead to a fake, in the same form, each with how it's written.
     pub fakes: BTreeMap<String, String>,
     /// The fixtures, setup and teardown functions around a Python test.
     pub around: Vec<Arc<Around>>,
@@ -54,35 +50,28 @@ pub struct Test {
     /// The fixtures it asks for and the classes it extends that testguard can't follow.
     pub unread: HashSet<String>,
     pub skips: usize,
-    /// Those of them in a Python test itself and its decorators; 0 for Go.
+    /// Those of them in a Python test itself and its decorators.
     pub own_skips: usize,
-    /// The skips every test of a Python file counts; 0 for Go.
+    /// The skips every test of a Python file counts.
     pub module_skips: usize,
-    /// What the files show about whether a Python test runs; always `Surely` for Go.
+    /// What the files show about whether a Python test runs.
     pub runs: Runs,
     /// The skips a Python test can reach, by the file and id of the function or class they are in.
-    /// Empty for Go.
+    ///
     pub shared_skips: BTreeMap<(String, String), Skips>,
-    /// Those of them in helpers this change adds and the test can't reach; 0 for Go.
+    /// Those of them in helpers this change adds and the test can't reach.
     pub idle_skips: usize,
-    /// Bare returns ending a branch that doesn't assert, and gotos, anywhere in the test
-    /// (ADR 0023).
-    pub quiet_returns: usize,
-    /// Cases in literal Python `parametrize` lists around the test; 0 for Go.
+    /// Cases in literal Python `parametrize` lists around the test.
     pub cases: usize,
     /// The size of what each `parametrize` around a Python test takes its cases from, by
-    /// argument names, and whether it's a literal list; empty for Go.
+    /// argument names, and whether it's a literal list.
     pub sources: Vec<(String, bool, CaseSize)>,
-    /// The checks of a Python test and its helpers that are in a loop; empty for Go.
+    /// The checks of a Python test and its helpers that are in a loop.
     pub rounds: Vec<Rounds>,
-    /// Those that may not run, under a condition for example; empty for Go.
+    /// Those that may not run, under a condition for example.
     pub unsure: Vec<String>,
-    /// What the names a Python test's own checks compare with are set to; empty for Go.
+    /// What the names a Python test's own checks compare with are set to.
     pub expected: Vec<Expected>,
-    /// Skips not behind a condition.
-    pub hard_skips: usize,
-    /// For TestMain: whether it gets to `m.Run()`.
-    pub reaches_run: bool,
 }
 
 /// A fixture, setup or teardown function that runs around a Python test, with what it checks.
@@ -162,21 +151,14 @@ pub struct Rounds {
     pub all: CaseSize,
 }
 
-/// The Go package a test belongs to: its directory.
+/// The folder a file is in.
 pub(crate) fn package(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-/// Whether two tests are compiled into the same builds of the same package. A test name is
-/// unique only within that: `refund_linux_test.go` and `refund_windows_test.go` can both
-/// define `TestRefund`, and those are two tests.
-fn same_build(a: &Test, b: &Test) -> bool {
-    package(&a.path) == package(&b.path) && a.build_key == b.build_key
-}
-
-/// Tests by what makes one unique (`same_build` and the name), the first of any duplicates.
+/// Tests by what makes one unique (its folder and name), the first of any duplicates.
 /// Looked up instead of searched for: a big project's context holds thousands of tests.
-fn by_identity(tests: &[Test]) -> HashMap<(&str, &str, &str), &Test> {
+fn by_identity(tests: &[Test]) -> HashMap<(&str, &str), &Test> {
     let mut found = HashMap::new();
     for t in tests {
         found.entry(identity(t)).or_insert(t);
@@ -184,21 +166,12 @@ fn by_identity(tests: &[Test]) -> HashMap<(&str, &str, &str), &Test> {
     found
 }
 
-fn identity(t: &Test) -> (&str, &str, &str) {
-    (package(&t.path), &t.build_key, &t.name)
+fn identity(t: &Test) -> (&str, &str) {
+    (package(&t.path), &t.name)
 }
 
-/// How a build is named in a message.
-fn describe(build: &str) -> &str {
-    if build.is_empty() {
-        "every build"
-    } else {
-        build
-    }
-}
-
-/// A test from the base that no longer exists in its package and build is a finding,
-/// unless it was only renamed: a new test in the same package and build has exactly the same body.
+/// A test from the base that no longer exists in its folder is a finding, unless it was only
+/// renamed: a new test in the same folder has exactly the same body.
 pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let (olds, news) = (by_identity(before), by_identity(after));
     // Each new test can stand in for one renamed test only, so two deleted copies
@@ -214,32 +187,14 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
         if news.contains_key(&identity(old)) || moved(old, before, after).is_some() {
             continue;
         }
-        let renamed_to = new_tests
-            .iter()
-            .position(|n| same_build(n, old) && n.body == old.body && !stopped(old, n));
-        // The same name under other build constraints, new in this change: the test was moved
-        // to a file that builds less often (or never, like `//go:build ignore`).
-        let rebuilt = new_tests
-            .iter()
-            .find(|n| package(&n.path) == package(&old.path) && n.name == old.name)
-            .copied();
-        match (renamed_to, rebuilt) {
-            (Some(i), _) => {
+        let renamed_to = new_tests.iter().position(|n| {
+            package(&n.path) == package(&old.path) && n.body == old.body && !stopped(old, n)
+        });
+        match renamed_to {
+            Some(i) => {
                 new_tests.remove(i);
             }
-            (None, Some(rebuilt)) => findings.push(Finding {
-                warn: false,
-                path: old.path.clone(),
-                message: format!(
-                    "test `{}` now builds under different constraints ({} before, {} now), so it \
-                     may no longer run. Restore its build constraints and fix the code instead. \
-                     If the change is intended, a human must approve it.",
-                    old.name,
-                    describe(&old.build),
-                    describe(&rebuilt.build)
-                ),
-            }),
-            (None, None) => findings.push(Finding {
+            None => findings.push(Finding {
                 warn: false,
                 path: old.path.clone(),
                 message: format!(
@@ -253,8 +208,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     findings
 }
 
-/// Each old test that is still there, with its new self: same package, build constraints and
-/// name, or in Python the one test that moved between classes or out of one (`moved`).
+/// Each old test that is still there, with its new self: same folder and name, or the one test that moved between classes or out of one (`moved`).
 pub fn survivors<'a>(before: &'a [Test], after: &'a [Test]) -> Vec<(&'a Test, &'a Test)> {
     let news = by_identity(after);
     before
@@ -266,7 +220,7 @@ pub fn survivors<'a>(before: &'a [Test], after: &'a [Test]) -> Vec<(&'a Test, &'
         .collect()
 }
 
-/// A Python test moved into, out of or between classes (`test_a` to `TestA::test_a`, as when
+/// A test moved into, out of or between classes (`test_a` to `TestA::test_a`, as when
 /// a project switches to `unittest`): in the same file, one gone id and one new id share a last
 /// segment. It is then the same test, so its assertions and skips are still compared.
 /// shortcut: two moved tests with one name in a file aren't paired and block (blind-spots), when it shows up.
@@ -283,7 +237,7 @@ fn moved<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test>
         fresh_ones.next(),
         fresh_ones.next(),
     ) {
-        (Some(_), None, Some(new), None) if old.path.ends_with(".py") => Some(new),
+        (Some(_), None, Some(new), None) => Some(new),
         _ => None,
     }
 }
@@ -892,24 +846,19 @@ fn gained_skips(old: &Test, new: &Test) -> bool {
 
 /// A test that still exists but has more ways out than before (skip calls, calls to skip
 /// helpers, early returns) is a finding: the agent may have skipped it instead of fixing the
-/// code. A brand-new test may skip; it hides nothing. TestMain has its own rule.
+/// code. A brand-new test may skip; it hides nothing.
 pub fn added_skips(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for (old, new) in survivors.iter().filter(|(t, _)| t.name != "TestMain") {
+    for (old, new) in survivors {
         if gained_skips(old, new) {
-            let skip = if new.path.ends_with(".py") {
-                "a `pytest.skip`/`skipTest` call or a skip mark, a setup function or fixture \
-                 that skips, an `if` the test now sits under"
-            } else {
-                "a `t.Skip` call, a helper that skips"
-            };
             findings.push(Finding {
                 warn: false,
                 path: new.path.clone(),
                 message: format!(
                     "test `{}` gained skips ({} before, {} now), so it may no longer run. A skip \
-                     is {skip}, or a `return` that cuts the test short. Remove it and fix the \
-                     code instead. If the change is intended, a human must approve it.",
+                     is a `pytest.skip`/`skipTest` call or a skip mark, a setup function or \
+                     fixture that skips, an `if` the test now sits under, or a `return` that cuts \
+                     the test short. Remove it and fix the code instead. If the change is intended, a human must approve it.",
                     old.name, old.skips, new.skips
                 ),
             });
@@ -932,17 +881,6 @@ pub fn added_skips(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                 message: format!(
                     "test `{}` now runs only through classes that inherit it. Check that they \
                      really run.",
-                    old.name
-                ),
-            });
-        } else if new.hard_skips > old.hard_skips {
-            findings.push(Finding {
-                warn: false,
-                path: new.path.clone(),
-                message: format!(
-                    "test `{}` now skips unconditionally (a skip that was behind a condition \
-                     always runs now), so it no longer runs. Put the condition back and fix the \
-                     code instead. If the change is intended, a human must approve it.",
                     old.name
                 ),
             });
@@ -1072,30 +1010,6 @@ pub fn weaker_overrides(pairs: &[(&Test, &Test)]) -> Vec<Finding> {
                 new.name, old.name
             ),
         });
-    }
-    findings
-}
-
-/// The stricter side of `added_skips`, as a warning (ADR 0023): a test that gained a bare
-/// `return` ending an `if` without an assertion, at any depth, in a subtest, loop or closure
-/// too. Table tests' `if tc.wantErr { return }` is the honest case it would block.
-pub fn added_quiet_returns(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    for (old, new) in survivors.iter().filter(|(t, _)| t.name != "TestMain") {
-        // Already a blocking finding from `added_skips`.
-        let blocked = gained_skips(old, new) || new.hard_skips > old.hard_skips;
-        if new.quiet_returns > old.quiet_returns && !blocked {
-            findings.push(Finding {
-                warn: true,
-                path: new.path.clone(),
-                message: format!(
-                    "test `{}` gained a branch that returns without asserting, or a `goto` \
-                     ({} before, {} now), so part of it may stop running without failing. Check \
-                     that it's a real case, not a skip.",
-                    old.name, old.quiet_returns, new.quiet_returns
-                ),
-            });
-        }
     }
     findings
 }
@@ -1298,31 +1212,6 @@ fn smaller(was: &CaseSize, now: &CaseSize) -> Option<String> {
     }
 }
 
-/// A TestMain that doesn't reach `m.Run()` (never calls it, or can return or `os.Exit(0)` first) runs no
-/// test in its package, and `go test` still passes. A finding when this change made it so:
-/// a new TestMain like that, or one that ran the tests before.
-pub fn test_main_never_runs(before: &[Test], after: &[Test]) -> Vec<Finding> {
-    // Returns before `m.Run()` are in `reaches_run`; a return after it is honest cleanup.
-    let stops = |t: &Test| !t.reaches_run;
-    let mut findings = Vec::new();
-    for new in after.iter().filter(|t| t.name == "TestMain" && stops(t)) {
-        let already = before
-            .iter()
-            .any(|b| same_build(b, new) && b.name == new.name && stops(b));
-        if !already {
-            findings.push(Finding {
-                warn: false,
-                path: new.path.clone(),
-                message: "`TestMain` doesn't reach `m.Run()` (it never calls it, or returns \
-                          or exits first), so no test in this package runs. Call `m.Run()` and fix the \
-                          code instead. If the change is intended, a human must approve it."
-                    .to_string(),
-            });
-        }
-    }
-    findings
-}
-
 /// Files that decide how the tests or testguard itself run, matched at any depth, with what
 /// they are. An agent editing one can switch the tests or the guard off without touching a test.
 pub const PROTECTED_NAMES: &[(&str, &str)] = &[
@@ -1341,7 +1230,6 @@ pub const PROTECTED_NAMES: &[(&str, &str)] = &[
     ("justfile", "test runner config"),
     ("Justfile", "test runner config"),
     (".justfile", "test runner config"),
-    ("go.work", "Go workspace config"),
     ("pytest.ini", "test runner config"),
     (".pytest.ini", "test runner config"),
     ("pytest.toml", "test runner config"),
@@ -1627,9 +1515,8 @@ fn in_package(path: &str, files: &[ChangedFile]) -> bool {
 
 /// Files that can change how the tests run but mostly hold honest edits, so a change is a
 /// warning, not a block (ADR 0023): test scripts CI may call, env files that can set
-/// `GOFLAGS=-short`, and runner configs testguard has no reader for. Matched by name at any
-/// depth, with what they are. Never a Go file: those are parsed, and a half-written one would block.
-/// shortcut: magefiles aren't watched, see brain/maps/blind-spots.md
+/// `PYTEST_ADDOPTS`, and runner configs testguard has no reader for. Matched by name at any
+/// depth, with what they are.
 pub fn watched(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let script = [".sh", ".bash", ".mk"]
@@ -1766,7 +1653,7 @@ mod tests {
         for path in [
             "scripts/test.sh",
             "ci/run.bash",
-            "build/go.mk",
+            "build/rules.mk",
             ".envrc",
             "svc/.env",
             ".env.test",
@@ -1774,13 +1661,7 @@ mod tests {
         ] {
             assert!(super::watched(path).is_some(), "{path} should be watched");
         }
-        for path in [
-            "pay/pay_test.go",
-            "docs/sh.md",
-            "env.go",
-            "my.envrc",
-            "magefile.go",
-        ] {
+        for path in ["pay/test_pay.py", "docs/sh.md", "env.py", "my.envrc"] {
             assert!(
                 super::watched(path).is_none(),
                 "{path} should not be watched"
@@ -1798,7 +1679,6 @@ mod tests {
             "testguard.toml",
             "Makefile",
             "svc/Makefile",
-            "go.work",
             "Justfile",
             ".justfile",
             "svc/taskfile.dist.yaml",
@@ -1830,7 +1710,7 @@ mod tests {
             "Makefile.md",
             "docs/github/workflows/ci.yml",
             "x.github/workflows/ci.yml",
-            "pay/pay_test.go",
+            "pay/test_pay.py",
             ".github/CODEOWNERS",
             "models/resnet.pth",
         ] {

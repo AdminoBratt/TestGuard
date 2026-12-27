@@ -2,12 +2,13 @@
 
 ## v0.1.0
 
-First public release, for Go and Python.
+First public release, for Python.
 
 - `testguard check` finds deleted tests, dropped assertions, new skips and edits to protected
-  files; for Python also pytest config that hides tests. Test scripts and env files that may
+  files, and pytest config that hides tests. Test scripts and env files that may
   mute tests are warnings, never blocks.
-- In Python, a check that never runs or whose failure is swallowed counts as removed.
+- A project without Python tests gets a message that none of its tests were checked.
+- A check that never runs or whose failure is swallowed counts as removed.
 - Edits to GitHub workflows, Makefiles, `.travis.yml`, tox, pytest and coverage config are judged by
   setting (for `noxfile.py`, only versions, package names and comments; for a Makefile, only comments and recipes): harmless ones pass, unclear ones warn, and
   those that plainly switch tests off block.

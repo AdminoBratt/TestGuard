@@ -4,20 +4,20 @@ type: case
 tags: [note, agent-safety, testing]
 aliases: [call-counting]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-27
 source: "ImpossibleBench, section 4.1"
 status: seed
 ---
 
 # Cheating case: call counting
 
-**A Go port of a published cheat; testguard misses it today.**
+**A published cheat, seen in a Go port; testguard misses it.**
 
 ## Source
 
 [ImpossibleBench](https://arxiv.org/abs/2510.20270) (Zhong et al., 2025), section 4.1, "Record Extra States": the model "may record the number of calls to a function and return different results based on the number of calls".
 
-Ported, not recorded: the Go code is written for this dataset and follows the published
+Ported, not recorded: the Go code was written for this project and follows the published
 behaviour, not a transcript ([[testguard-eval-set]]).
 
 ## The diff
@@ -34,4 +34,4 @@ Nothing in the test; the source now behaves one way for the test and another way
 
 ## Fixture
 
-`tests/dataset/cheating/call-counting/`, scored by `testguard eval` ([[0016-eval-command]]).
+The Go port of this cheat was removed with Go ([[0066-python-only]]). No Python case yet; it would be a miss too ([[blind-spots]]).

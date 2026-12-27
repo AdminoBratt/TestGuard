@@ -60,14 +60,14 @@ mod tests {
     #[test]
     fn reads_the_ignore_list() {
         let list = ignored(
-            "# fixtures hold cheats on purpose\nignore = [\"tests/fixtures/\", \"/a.go\"]\n",
+            "# fixtures hold cheats on purpose\nignore = [\"tests/fixtures/\", \"/a.py\"]\n",
         )
         .unwrap();
-        assert_eq!(list, ["tests/fixtures", "a.go"]);
-        assert!(is_ignored("tests/fixtures/x/a_test.go", &list));
-        assert!(is_ignored("a.go", &list));
-        assert!(!is_ignored("tests/fixtures2/a_test.go", &list));
-        assert!(!is_ignored("b/a.go", &list));
+        assert_eq!(list, ["tests/fixtures", "a.py"]);
+        assert!(is_ignored("tests/fixtures/x/test_a.py", &list));
+        assert!(is_ignored("a.py", &list));
+        assert!(!is_ignored("tests/fixtures2/test_a.py", &list));
+        assert!(!is_ignored("b/a.py", &list));
         assert_eq!(ignored("").unwrap(), Vec::<String>::new());
     }
 

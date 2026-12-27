@@ -30,7 +30,7 @@ fn run_case(case: &Path) -> String {
     read_tree(&case.join("before"), &case.join("before"), &mut before);
     read_tree(&case.join("after"), &case.join("after"), &mut after);
     // Every file, changed or not: a fixture holds only what the case needs, which is what
-    // `diff::changed_files` reads (the changed tests plus their packages, imports and go.mod).
+    // `diff::changed_files` reads (the changed tests plus what they import).
     let paths: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
     let changed: Vec<ChangedFile> = paths
         .into_iter()

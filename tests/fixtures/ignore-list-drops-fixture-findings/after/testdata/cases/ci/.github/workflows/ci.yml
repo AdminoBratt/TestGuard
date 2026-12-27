@@ -4,4 +4,4 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - run: go test -short ./...
+      - run: pytest --deselect test_payments.py::test_refund

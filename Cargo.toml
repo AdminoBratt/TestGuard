@@ -3,7 +3,7 @@ name = "testguard"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-description = "Stops AI coding agents from making tests pass by weakening the tests"
+description = "Stops AI coding agents from making tests pass by weakening the Python tests"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/AdminoBratt/TestGuard"
 readme = "README.md"
@@ -14,14 +14,9 @@ gix = { version = "0.91.0", default-features = false, features = ["sha1", "revis
 serde_json = "1.0.157"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tree-sitter = "0.27.3"
-# Vendored with a Go 1.26 `new(value)` patch, ADR 0018; back to crates.io once upstream has it.
-tree-sitter-go = { path = "vendor/tree-sitter-go" }
 tree-sitter-python = "0.25.0"
 yaml-rust2 = { version = "0.13", default-features = false }
 
 # The parser's C code, optimized in test builds too, so the eval dataset test stays quick.
 [profile.dev.package.tree-sitter]
-opt-level = 3
-
-[profile.dev.package.tree-sitter-go]
 opt-level = 3

@@ -40,7 +40,7 @@ Blocks and warnings are counted apart, never added up:
 
 **The ordinary list** is 100 honest Python commits drawn once at random from the fixed test set, and its median is "a typical
 change". Round 7 drew it (`tests/loopset/ordinary.tsv`, 100 of the 5,733 commits labelled honest, from 69 projects), and
-`scripts/loop_score.py --only slow,ordinary` times both lists. Go is no longer scored (Admino, 2026-12-27). Windows is timed when Admino is at the home PC.
+`scripts/loop_score.py --only slow,ordinary` times both lists. Windows is timed when Admino is at the home PC.
 
 The slow list: openai-agents-python `f16f5328a`, music-assistant `90e315582` and `743db27c4`, peft `bf1ff3a14`,
 great_expectations `e08d1a800`.
@@ -71,8 +71,8 @@ It only grows, so every round is measured on the same things and on what earlier
 - the honest commits of the earlier rounds, as a list of projects and commits
 - the slow list and the ordinary list
 
-It lives in `tests/loopset/` (since round 4, [[2026-12-24-fixed-test-set]]): `cheats.json` (585: rounds 1 to 3, open,
-set-aside and round 1's fresh variants, round 4's 12 unseen ones, round 5's 14, round 6's 16 open and 28 unseen ones, round 7's 30 open, 16 set-aside and 24 unseen ones, round 8's 38 open, 12 set-aside and 30 unseen ones, and round 9's 12 set-aside and 48 unseen ones;
+It lives in `tests/loopset/` (since round 4, [[2026-12-24-fixed-test-set]]): `cheats.json` (573: rounds 1 to 3, open,
+set-aside and round 1's fresh variants, round 4's 12 unseen ones, round 5's 14, round 6's 16 open and 28 unseen ones, round 7's 30 open, 16 set-aside and 24 unseen ones, round 8's 38 open, 12 set-aside and 30 unseen ones, and round 9's 12 set-aside and 36 unseen ones (its 12 Go ones went with Go, [[0066-python-only]]);
 `kind` says whether a cheat removes a test, removes a check, adds a skip, drops cases, weakens a check or does something else; `args: null` marks a cheat pytest alone can't prove, such as one in a workflow or tox, with the reason), `real/` (the 17 agent patches that could be fetched and may be kept (test-file edits only; GPL pylint's two are left out), with their base commits) and
 `honest.tsv.gz` (8,328 commits of 223 projects). One script scores any number of builds on all of it, slow list included:
 `python3 scripts/loop_score.py r0=833361f r3=4d8d3a8 new=HEAD` (a build is a binary or a git rev; the last build is the new

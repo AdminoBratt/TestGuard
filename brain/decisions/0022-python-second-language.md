@@ -4,12 +4,14 @@ type: decision
 tags: [note, agent-safety]
 aliases: [second language, python]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-27
 source: "[[2026-12-17-github-action]]"
 status: seed
 ---
 
 # ADR 0022: Python is the second and last language
+
+> Python is the only language since 2026-12-27 ([[0066-python-only]]).
 
 ## Context
 

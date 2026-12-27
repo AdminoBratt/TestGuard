@@ -1373,7 +1373,6 @@ dependencies = [
  "serde_json",
  "toml",
  "tree-sitter",
- "tree-sitter-go",
  "tree-sitter-python",
  "yaml-rust2",
 ]
@@ -1452,14 +1451,6 @@ dependencies = [
  "cc",
  "regex",
  "streaming-iterator",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-go"
-version = "0.25.0"
-dependencies = [
- "cc",
  "tree-sitter-language",
 ]
 

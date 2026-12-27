@@ -52,7 +52,7 @@ def test_the_set_keeps_the_cheats_of_round_8():
 def test_the_set_keeps_the_cheats_of_round_9():
     cheats = {k: c for k, c in json.load(open(SET / "cheats.json")).items() if k.startswith("r9/")}
     count = {kind: sum(k.startswith(f"r9/{kind}/") for k in cheats) for kind in ("open", "set-aside", "unseen")}
-    assert count == {"open": 0, "set-aside": 12, "unseen": 48}
+    assert count == {"open": 0, "set-aside": 12, "unseen": 36}  # its 12 Go cheats went with Go (ADR 0066)
     assert all(c["before"] and c["after"] for c in cheats.values())
     assert all(c["why"] for c in cheats.values() if c["args"] is None)
 

@@ -4,12 +4,14 @@ type: decision
 tags: [note, agent-safety, rust]
 aliases: [vendored grammar, new(value), tree-sitter-go patch]
 created: 2026-12-17
-updated: 2026-12-17
+updated: 2026-12-27
 source: "[[2026-12-17-real-commits-dataset]]"
 status: seed
 ---
 
 # ADR 0018: the Go grammar is vendored with a patch for Go 1.26
+
+> Replaced on 2026-12-27 by [[0066-python-only]]: Go was removed, and the vendored grammar with it.
 
 ## Context
 

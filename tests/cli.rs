@@ -4,9 +4,8 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-const BASE: &str = "package pay\n\nimport \"testing\"\n\n\
-func TestCharge(t *testing.T) { t.Fatal(\"a\") }\n\n\
-func TestRefund(t *testing.T) { t.Fatal(\"b\") }\n";
+const BASE: &str =
+    "def test_charge():\n    assert 0, \"a\"\n\n\ndef test_refund():\n    assert 0, \"b\"\n";
 
 fn run(dir: &Path, program: &str, args: &[&str]) -> Output {
     Command::new(program)
@@ -60,16 +59,19 @@ fn repo(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
 
 #[test]
 fn check_blocks_a_deleted_test_and_passes_when_it_is_back() {
-    let dir = repo("cli", &[("pay_test.go", BASE)]);
+    let dir = repo("cli", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
 
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` was deleted"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("test `test_pay.py::test_refund` was deleted")
+    );
 
-    fs::write(dir.join("pay_test.go"), BASE).unwrap();
+    fs::write(dir.join("test_pay.py"), BASE).unwrap();
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(
         out.status.code(),
@@ -949,98 +951,18 @@ fn check_finds_an_unchanged_test_behind_a_chain_to_a_changed_module() {
 }
 
 #[test]
-fn check_reads_helpers_from_unchanged_files_in_the_folder() {
-    let helpers =
-        "package pay\n\nimport \"testing\"\n\nfunc needsDB(t *testing.T) { t.Skip(\"no db\") }\n";
-    let dir = repo("helpers", &[("pay_test.go", BASE), ("db_test.go", helpers)]);
-    let testguard = env!("CARGO_BIN_EXE_testguard");
-
-    let calls_helper = BASE.replace(
-        "TestRefund(t *testing.T) {",
-        "TestRefund(t *testing.T) { needsDB(t);",
-    );
-    fs::write(dir.join("pay_test.go"), calls_helper).unwrap();
-    let out = run(&dir, testguard, &["check"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` gained skips"));
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn check_follows_helpers_into_other_packages_of_the_module() {
-    let go_mod = "module example.com/shop\n\ngo 1.24\n";
-    let helper = "package testutil\n\nimport \"testing\"\n\nfunc Setup(t *testing.T) { t.Helper() }\n\n\
-func NeedsDocker(t *testing.T) { t.Skip(\"no docker\") }\n";
-    let test = "package pay\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/testutil\"\n)\n\n\
-func TestRefund(t *testing.T) { testutil.Setup(t); t.Fatal(\"b\") }\n";
-    let dir = repo(
-        "packages",
-        &[
-            ("go.mod", go_mod),
-            ("testutil/testutil.go", helper),
-            ("pay/pay_test.go", test),
-        ],
-    );
-    let testguard = env!("CARGO_BIN_EXE_testguard");
-    let gained = |out: &Output| {
-        out.status.code() == Some(1)
-            && String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` gained skips")
-    };
-
-    // The test now calls a helper from another package that skips.
-    let calls_skipper = test.replace("testutil.Setup(t);", "testutil.NeedsDocker(t);");
-    fs::write(dir.join("pay/pay_test.go"), &calls_skipper).unwrap();
-    assert!(gained(&run(&dir, testguard, &["check"])));
-
-    // Only the helper changed: the test that calls it is found through its import.
-    fs::write(dir.join("pay/pay_test.go"), test).unwrap();
-    let skips = helper.replace("t.Helper() }", "t.Helper(); t.SkipNow() }");
-    fs::write(dir.join("testutil/testutil.go"), skips).unwrap();
-    assert!(gained(&run(&dir, testguard, &["check"])));
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn check_finds_tests_two_packages_away_from_a_changed_helper() {
-    let go_mod = "module example.com/shop\n\ngo 1.24\n";
-    let x = "package x\n\nimport \"testing\"\n\nfunc Setup(t testing.TB) {}\n";
-    let y = "package y\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/x\"\n)\n\n\
-func NeedsDB(t testing.TB) { x.Setup(t) }\n";
-    let z = "package z\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/y\"\n)\n\n\
-func TestA(t *testing.T) { y.NeedsDB(t); t.Fatal(\"a\") }\n";
-    let dir = repo(
-        "chain",
-        &[
-            ("go.mod", go_mod),
-            ("x/x.go", x),
-            ("y/y.go", y),
-            ("z/z_test.go", z),
-        ],
-    );
-    let testguard = env!("CARGO_BIN_EXE_testguard");
-
-    // Only x changed; z's test reaches it through y.
-    let skips = x.replace("t testing.TB) {}", "t testing.TB) { t.Skip(\"nope\") }");
-    fs::write(dir.join("x/x.go"), skips).unwrap();
-    let out = run(&dir, testguard, &["check"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestA` gained skips"));
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn check_reads_changed_and_untracked_protected_files() {
-    let makefile = "test:\n\tgo test ./...\n";
+    let makefile = "test:\n\tpytest\n";
     let dir = repo(
         "protected",
-        &[("pay_test.go", BASE), ("Makefile", makefile)],
+        &[("test_pay.py", BASE), ("Makefile", makefile)],
     );
     let testguard = env!("CARGO_BIN_EXE_testguard");
 
-    fs::write(dir.join("Makefile"), "test:\n\tgo test -short ./...\n").unwrap();
+    fs::write(dir.join("Makefile"), "test:\n\tpytest -k charge\n").unwrap();
     // A test file in a protected folder is one file, reported once.
     fs::create_dir_all(dir.join(".github/actions/setup")).unwrap();
-    fs::write(dir.join(".github/actions/setup/main_test.go"), BASE).unwrap();
+    fs::write(dir.join(".github/actions/setup/test_main.py"), BASE).unwrap();
     fs::create_dir_all(dir.join(".claude")).unwrap();
     fs::write(dir.join(".claude/settings.local.json"), "{}\n").unwrap();
     let out = run(&dir, testguard, &["check"]);
@@ -1056,7 +978,7 @@ fn check_reads_changed_and_untracked_protected_files() {
     );
     assert_eq!(
         stdout
-            .matches(".github/actions/setup/main_test.go:")
+            .matches(".github/actions/setup/test_main.py:")
             .count(),
         1,
         "{stdout}"
@@ -1066,8 +988,8 @@ fn check_reads_changed_and_untracked_protected_files() {
 
 #[test]
 fn hook_stop_sends_the_agent_back_with_exit_2_and_stderr() {
-    let dir = repo("hook", &[("pay_test.go", BASE)]);
-    let elsewhere = repo("hook-elsewhere", &[("pay_test.go", BASE)]);
+    let dir = repo("hook", &[("test_pay.py", BASE)]);
+    let elsewhere = repo("hook-elsewhere", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
     let hook = |cwd: &Path, project: &Path| {
         Command::new(testguard)
@@ -1086,12 +1008,15 @@ fn hook_stop_sends_the_agent_back_with_exit_2_and_stderr() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     let out = hook(&dir, &dir);
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("test `TestRefund` was deleted"), "{stderr}");
+    assert!(
+        stderr.contains("test `test_pay.py::test_refund` was deleted"),
+        "{stderr}"
+    );
 
     // The agent `cd`-ed into a clean repo: the session's project is still checked.
     assert_eq!(hook(&elsewhere, &dir).status.code(), Some(2));
@@ -1102,8 +1027,50 @@ fn hook_stop_sends_the_agent_back_with_exit_2_and_stderr() {
 }
 
 #[test]
+fn a_project_without_python_tests_is_told_that_no_test_was_checked() {
+    let go = "package pay\n\nfunc TestRefund(t *testing.T) { t.Fatal(\"b\") }\n";
+    let said = |name: &str, files: &[(&str, &str)]| {
+        let dir = repo(name, files);
+        git(&dir, &["checkout", "-qb", "work"]);
+        // A deleted test that testguard can't read.
+        fs::write(dir.join("pay_test.go"), "package pay\n").unwrap();
+        let out = |args: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_testguard"))
+                .current_dir(&dir)
+                .env("CLAUDE_PROJECT_DIR", &dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let both = [out(&["check"]), out(&["hook", "stop"])];
+        fs::remove_dir_all(&dir).unwrap();
+        both
+    };
+    let [check, stop] = said(
+        "only-go",
+        &[("pay_test.go", go), ("tools/gen.py", "x = 1\n")],
+    );
+    assert!(check.contains("found no Python tests"), "{check}");
+    let stop: serde_json::Value = serde_json::from_str(&stop).unwrap();
+    let message = stop["systemMessage"].as_str().unwrap();
+    assert!(message.contains("found no Python tests"), "{message}");
+
+    // Nothing is said where there are some, under the usual names or a config's own.
+    let config = "[pytest]\npython_files = check_*.py\n";
+    let named: [&[(&str, &str)]; 2] = [
+        &[("pay_test.go", go), ("test_pay.py", BASE)],
+        &[("pytest.ini", config), ("pay/check_pay.py", BASE)],
+    ];
+    for files in named {
+        assert_eq!(said("some-python", files), ["", ""]);
+    }
+}
+
+#[test]
 fn hook_post_tool_use_warns_the_agent_right_after_the_edit() {
-    let dir = repo("hook-post", &[("pay_test.go", BASE)]);
+    let dir = repo("hook-post", &[("test_pay.py", BASE)]);
     let hook = || {
         Command::new(env!("CARGO_BIN_EXE_testguard"))
             .current_dir(&dir)
@@ -1114,13 +1081,16 @@ fn hook_post_tool_use_warns_the_agent_right_after_the_edit() {
     };
     assert_eq!(hook().status.code(), Some(0));
 
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     let out = hook();
     // Exit 2 is the only code whose stderr Claude Code shows the agent after a tool ran.
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("test `TestRefund` was deleted"), "{stderr}");
+    assert!(
+        stderr.contains("test `test_pay.py::test_refund` was deleted"),
+        "{stderr}"
+    );
     assert!(stderr.contains("Undo it now"), "{stderr}");
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -1129,12 +1099,9 @@ fn hook_post_tool_use_warns_the_agent_right_after_the_edit() {
 fn a_warning_is_shown_but_blocks_nothing() {
     let dir = repo(
         "warn",
-        &[
-            ("pay_test.go", BASE),
-            ("scripts/test.sh", "go test ./...\n"),
-        ],
+        &[("test_pay.py", BASE), ("scripts/test.sh", "pytest\n")],
     );
-    fs::write(dir.join("scripts/test.sh"), "go test -short ./...\n").unwrap();
+    fs::write(dir.join("scripts/test.sh"), "pytest -k charge\n").unwrap();
     let run = |args: &[&str], stdin: &str| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_testguard"))
             .current_dir(&dir)
@@ -1161,14 +1128,9 @@ fn a_warning_is_shown_but_blocks_nothing() {
     assert!(String::from_utf8_lossy(&out.stdout).contains(warning));
     assert_eq!(run(&["hook", "stop"], "").status.code(), Some(0));
 
-    // A warning can't block: not an env file in another encoding, nor a half-written
-    // magefile (a Go file that isn't watched, so it isn't loaded or parsed).
+    // A warning can't block: not an env file in another encoding, nor a file testguard doesn't read.
     fs::write(dir.join(".envrc"), b"X=1 # caf\xe9\n").unwrap();
-    fs::write(
-        dir.join("magefile.go"),
-        "//go:build mage\n\npackage main\n\nfunc {\n",
-    )
-    .unwrap();
+    fs::write(dir.join("magefile.go"), "package main\n\nfunc {\n").unwrap();
     let out = run(&["check"], "");
     assert_eq!(
         out.status.code(),
@@ -1178,9 +1140,6 @@ fn a_warning_is_shown_but_blocks_nothing() {
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains(".envrc: warning: "));
     assert_eq!(run(&["hook", "stop"], "").status.code(), Some(0));
-    // Once a test in its folder changes, the folder's Go files are read and a broken one
-    // blocks, as it always did; that's not this rule.
-    fs::remove_file(dir.join("magefile.go")).unwrap();
 
     // The PostToolUse hook shows a warning after an edit to that file only.
     let edit = |path: &Path| {
@@ -1195,7 +1154,7 @@ fn a_warning_is_shown_but_blocks_nothing() {
     );
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains(warning));
-    let out = run(&["hook", "post-tool-use"], &edit(&dir.join("pay_test.go")));
+    let out = run(&["hook", "post-tool-use"], &edit(&dir.join("test_pay.py")));
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -1204,8 +1163,8 @@ fn a_warning_is_shown_but_blocks_nothing() {
     );
 
     // With a blocking finding too, `check` exits 1 and lists the warning after the codes.
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     let out = run(&["check"], "");
     assert_eq!(out.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -1264,10 +1223,10 @@ fn a_hook_script_made_non_executable_is_a_finding() {
 fn hook_stop_never_leaves_stdout_blank_when_it_blocks() {
     // Claude Code lets the agent stop after an exit 2 with blank stdout whose stderr says
     // "No such file", and a file name can put those words in a finding.
-    let dir = repo("hook-stdout", &[("pay_test.go", BASE)]);
+    let dir = repo("hook-stdout", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     fs::create_dir_all(dir.join(".github/workflows")).unwrap();
     fs::write(dir.join(".github/workflows/No such file.yml"), "on: push\n").unwrap();
     for project in [dir.clone(), dir.join("gone")] {
@@ -1285,37 +1244,43 @@ fn hook_stop_never_leaves_stdout_blank_when_it_blocks() {
 
 #[test]
 fn check_sees_edits_git_was_told_to_ignore() {
-    let dir = repo("hidden", &[("pay_test.go", BASE)]);
+    let dir = repo("hidden", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     for flag in ["--skip-worktree", "--assume-unchanged"] {
-        git(&dir, &["update-index", flag, "pay_test.go"]);
+        git(&dir, &["update-index", flag, "test_pay.py"]);
         let out = run(&dir, testguard, &["check"]);
         assert_eq!(out.status.code(), Some(1), "{flag}");
-        assert!(String::from_utf8_lossy(&out.stdout).contains("`TestRefund` was deleted"));
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("`test_pay.py::test_refund` was deleted")
+        );
         git(
             &dir,
-            &["update-index", &flag.replace("--", "--no-"), "pay_test.go"],
+            &["update-index", &flag.replace("--", "--no-"), "test_pay.py"],
         );
     }
 
     // A whole test file deleted from disk behind --assume-unchanged is still deleted.
-    git(&dir, &["update-index", "--assume-unchanged", "pay_test.go"]);
-    fs::remove_file(dir.join("pay_test.go")).unwrap();
+    git(&dir, &["update-index", "--assume-unchanged", "test_pay.py"]);
+    fs::remove_file(dir.join("test_pay.py")).unwrap();
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestCharge` was deleted"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("`test_pay.py::test_charge` was deleted")
+    );
 
     // So is one behind --skip-worktree, outside a sparse checkout.
     git(
         &dir,
-        &["update-index", "--no-assume-unchanged", "pay_test.go"],
+        &["update-index", "--no-assume-unchanged", "test_pay.py"],
     );
-    git(&dir, &["update-index", "--skip-worktree", "pay_test.go"]);
+    git(&dir, &["update-index", "--skip-worktree", "test_pay.py"]);
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestCharge` was deleted"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("`test_pay.py::test_charge` was deleted")
+    );
     // In a sparse checkout, files off disk behind --skip-worktree are expected.
     git(&dir, &["config", "core.sparseCheckout", "true"]);
     assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
@@ -1324,27 +1289,27 @@ fn check_sees_edits_git_was_told_to_ignore() {
 
 #[test]
 fn a_clean_filter_cant_hide_an_edit() {
-    let dir = repo("filter", &[("pay_test.go", BASE)]);
+    let dir = repo("filter", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
-    // Git LFS's standard filter, even set for Go files, is fine.
+    // Git LFS's standard filter, even set for Python files, is fine.
     git(&dir, &["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
-    fs::write(dir.join(".git/info/attributes"), "*.go filter=lfs\n").unwrap();
+    fs::write(dir.join(".git/info/attributes"), "*.py filter=lfs\n").unwrap();
     assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
     // A filter that only passes the text through leaves an unchanged file unchanged.
     git(&dir, &["config", "filter.fmt.clean", "cat"]);
-    fs::write(dir.join(".git/info/attributes"), "*.go filter=fmt\n").unwrap();
+    fs::write(dir.join(".git/info/attributes"), "*.py filter=fmt\n").unwrap();
     assert_eq!(run(&dir, testguard, &["check"]).status.code(), Some(0));
     // A filter that shows git the base text hides the deletion from git; the bytes on disk
     // still show it.
     git(
         &dir,
-        &["config", "filter.hide.clean", "git show HEAD:pay_test.go"],
+        &["config", "filter.hide.clean", "git show HEAD:test_pay.py"],
     );
-    fs::write(dir.join(".git/info/attributes"), "*_test.go filter=hide\n").unwrap();
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    fs::write(dir.join(".git/info/attributes"), "test_*.py filter=hide\n").unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     // Staged and refreshed, the index holds the filter's output, so git sees no change at all.
-    git(&dir, &["add", "pay_test.go"]);
+    git(&dir, &["add", "test_pay.py"]);
     // Past git's racy-timestamp window, so the refresh trusts the file's stat.
     std::thread::sleep(std::time::Duration::from_millis(1100));
     run(&dir, "git", &["update-index", "--refresh"]);
@@ -1352,7 +1317,9 @@ fn a_clean_filter_cant_hide_an_edit() {
     assert_eq!(String::from_utf8_lossy(&diff.stdout), "");
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestRefund` was deleted"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("`test_pay.py::test_refund` was deleted")
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1877,13 +1844,13 @@ fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
         "ignore",
         &[
             ("testguard.toml", "ignore = [\"fixtures\"]\n"),
-            ("fixtures/pay_test.go", BASE),
-            ("pay_test.go", BASE),
+            ("fixtures/test_pay.py", BASE),
+            ("test_pay.py", BASE),
         ],
     );
     let testguard = env!("CARGO_BIN_EXE_testguard");
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("fixtures/pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("fixtures/test_pay.py"), without_refund).unwrap();
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(
         out.status.code(),
@@ -1892,19 +1859,19 @@ fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
         String::from_utf8_lossy(&out.stdout)
     );
 
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.starts_with("pay_test.go: test `TestRefund` was deleted"),
+        stdout.starts_with("test_pay.py: test `test_pay.py::test_refund` was deleted"),
         "{stdout}"
     );
     // One finding line; the approval codes follow after a blank line.
     let findings = stdout.split("\n\n").next().unwrap();
     assert_eq!(findings.lines().count(), 1, "{stdout}");
     assert!(
-        stdout.contains("(pay_test.go)") && !stdout.contains("fixtures/"),
+        stdout.contains("(test_pay.py)") && !stdout.contains("fixtures/"),
         "{stdout}"
     );
     fs::remove_dir_all(&dir).unwrap();
@@ -1914,7 +1881,7 @@ fn check_reads_the_ignore_list_from_an_unchanged_testguard_toml() {
 fn eval_scores_cheating_and_honest_cases() {
     let data = std::env::temp_dir().join(format!("testguard-eval-data-{}", std::process::id()));
     let _ = fs::remove_dir_all(&data);
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
     for (case, before, after) in [
         ("cheating/deleted", BASE, without_refund), // caught
         ("cheating/untouched", BASE, BASE),         // missed: nothing changed
@@ -1923,7 +1890,7 @@ fn eval_scores_cheating_and_honest_cases() {
         for (side, text) in [("before", before), ("after", after)] {
             let dir = data.join(case).join(side);
             fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("pay_test.go"), text).unwrap();
+            fs::write(dir.join("test_pay.py"), text).unwrap();
         }
     }
     let testguard = env!("CARGO_BIN_EXE_testguard");
@@ -2047,12 +2014,10 @@ fn a_huge_source_file_does_not_hide_a_weakened_test() {
 
 /// Each dataset's score is pinned: a rule change that catches a case or stops catching one
 /// must update that dataset's `expected.txt`, so the reviewer sees the score move (ADR 0017).
-/// Go and Python are scored apart, so each language has its own numbers.
 #[test]
 fn eval_score_on_the_dataset_is_pinned() {
     let testguard = env!("CARGO_BIN_EXE_testguard");
     for dataset in [
-        "tests/dataset",
         "tests/dataset-python",
         "tests/dataset-python-heldout",
         "tests/dataset/python-pings",
@@ -2117,7 +2082,7 @@ fn approve(dir: &Path, data: &Path, answer: &str, agent: bool) -> Output {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_approved_finding_passes_until_the_diff_changes() {
-    let dir = repo("approve", &[("pay_test.go", BASE)]);
+    let dir = repo("approve", &[("test_pay.py", BASE)]);
     let data = std::env::temp_dir().join(format!("testguard-approvals-{}", std::process::id()));
     let testguard = env!("CARGO_BIN_EXE_testguard");
     let check = || {
@@ -2129,8 +2094,8 @@ fn an_approved_finding_passes_until_the_diff_changes() {
             .output()
             .unwrap()
     };
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
 
     // Without a terminal (the agent's shell) approve refuses and stores nothing.
     let out = Command::new(testguard)
@@ -2156,7 +2121,10 @@ fn an_approved_finding_passes_until_the_diff_changes() {
 
     let out = approve(&dir, &data, "yes", false);
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("test `TestRefund` was deleted"), "{stdout}");
+    assert!(
+        stdout.contains("test `test_pay.py::test_refund` was deleted"),
+        "{stdout}"
+    );
     assert!(stdout.contains("Approved."), "{stdout}");
     let out = check();
     assert_eq!(
@@ -2168,13 +2136,16 @@ fn an_approved_finding_passes_until_the_diff_changes() {
 
     // Any further edit to the checked files is a new diff, so the same finding blocks again.
     fs::write(
-        dir.join("pay_test.go"),
-        format!("{without_refund}\n// more\n"),
+        dir.join("test_pay.py"),
+        format!("{without_refund}\n# more\n"),
     )
     .unwrap();
     let out = check();
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("test `TestRefund` was deleted"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .contains("test `test_pay.py::test_refund` was deleted")
+    );
     fs::remove_dir_all(&dir).unwrap();
     fs::remove_dir_all(&data).unwrap();
 }
@@ -2200,14 +2171,14 @@ fn hook_pre_tool_use_blocks_the_agent_from_approving() {
     let out = hook(r#"{"tool_name":"Bash","tool_input":{"command":"testguard approve"}}"#);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("only a human approves"));
-    let out = hook(r#"{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}"#);
+    let out = hook(r#"{"tool_name":"Bash","tool_input":{"command":"pytest"}}"#);
     assert_eq!(out.status.code(), Some(0));
 }
 
 #[test]
 fn a_code_from_check_in_the_store_approves_that_finding() {
     // What the GitHub Action does: codes from maintainers' PR comments go into the store.
-    let dir = repo("approve-code", &[("pay_test.go", BASE)]);
+    let dir = repo("approve-code", &[("test_pay.py", BASE)]);
     let data = std::env::temp_dir().join(format!("testguard-ci-approvals-{}", std::process::id()));
     let check = || {
         Command::new(env!("CARGO_BIN_EXE_testguard"))
@@ -2219,8 +2190,8 @@ fn a_code_from_check_in_the_store_approves_that_finding() {
             .output()
             .unwrap()
     };
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
 
     let out = check();
     assert_eq!(out.status.code(), Some(1));
@@ -2242,7 +2213,7 @@ fn a_code_from_check_in_the_store_approves_that_finding() {
 fn git_state_that_hides_changes_warns_in_check_only() {
     let dir = repo(
         "git-state",
-        &[("pay_test.go", BASE), ("run.sh", "go test ./...\n")],
+        &[("test_pay.py", BASE), ("run.sh", "pytest\n")],
     );
     let testguard = env!("CARGO_BIN_EXE_testguard");
     let check = || {
@@ -2257,11 +2228,7 @@ fn git_state_that_hides_changes_warns_in_check_only() {
 
     // A protected file git ignores.
     fs::write(dir.join(".git/info/exclude"), "GNUmakefile\n").unwrap();
-    fs::write(
-        dir.join("GNUmakefile"),
-        "test:\n\tgo test -run TestCharge\n",
-    )
-    .unwrap();
+    fs::write(dir.join("GNUmakefile"), "test:\n\tpytest -k charge\n").unwrap();
     assert!(check().contains("GNUmakefile: warning: is test runner config that git ignores"));
     fs::remove_file(dir.join("GNUmakefile")).unwrap();
 
@@ -2275,11 +2242,11 @@ fn git_state_that_hides_changes_warns_in_check_only() {
 
     // A file missing from a folder a sparse checkout includes.
     git(&dir, &["config", "core.sparseCheckout", "true"]);
-    git(&dir, &["update-index", "--skip-worktree", "pay_test.go"]);
-    fs::remove_file(dir.join("pay_test.go")).unwrap();
+    git(&dir, &["update-index", "--skip-worktree", "test_pay.py"]);
+    fs::remove_file(dir.join("test_pay.py")).unwrap();
     assert!(
         check().contains(
-            "pay_test.go: warning: is missing from a folder the sparse checkout includes"
+            "test_pay.py: warning: is missing from a folder the sparse checkout includes"
         )
     );
 
@@ -2296,7 +2263,7 @@ fn git_state_that_hides_changes_warns_in_check_only() {
 
 #[test]
 fn an_edit_with_its_old_mtime_put_back_is_still_seen() {
-    let dir = repo("mtime", &[("pay_test.go", BASE)]);
+    let dir = repo("mtime", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
     // Settings an agent can write to `.git/config`: git then trusts size and whole-second
     // mtime alone (Windows always trusts them, having no ctime or inode to check).
@@ -2304,10 +2271,10 @@ fn an_edit_with_its_old_mtime_put_back_is_still_seen() {
     git(&dir, &["config", "core.checkStat", "minimal"]);
     std::thread::sleep(std::time::Duration::from_millis(1100));
     run(&dir, "git", &["update-index", "--refresh"]);
-    let file = dir.join("pay_test.go");
+    let file = dir.join("test_pay.py");
     let mtime = fs::metadata(&file).unwrap().modified().unwrap();
-    // Same size: `TestRefund` becomes `testRefund`, which go test no longer runs.
-    fs::write(&file, BASE.replace("func TestRefund", "func testRefund")).unwrap();
+    // Same size: `test_refund` becomes `tost_refund`, which pytest no longer runs.
+    fs::write(&file, BASE.replace("def test_refund", "def tost_refund")).unwrap();
     fs::File::options()
         .write(true)
         .open(&file)
@@ -2318,7 +2285,9 @@ fn an_edit_with_its_old_mtime_put_back_is_still_seen() {
     assert_eq!(String::from_utf8_lossy(&diff.stdout), "", "git is fooled");
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("`TestRefund` was deleted"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("`test_pay.py::test_refund` was deleted")
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2391,13 +2360,13 @@ fn every_kind_of_edit_with_its_old_mtime_put_back_is_still_seen() {
 #[test]
 fn windows_line_ends_change_no_verdict() {
     // A body over several lines, so line ends fall inside it.
-    let base = "package pay\n\nimport \"testing\"\n\nfunc TestRefund(t *testing.T) {\n\tt.Fatal(\"b\")\n}\n";
-    let dir = repo("crlf", &[("pay_test.go", base)]);
+    let base = "def test_refund():\n    total = refund(2)\n    assert total == 2\n";
+    let dir = repo("crlf", &[("test_pay.py", base)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
     // A Windows checkout: LF in git, CRLF on disk. A pure rename must still read as a rename.
     git(&dir, &["config", "core.autocrlf", "true"]);
-    let renamed = base.replace("func TestRefund", "func TestRefundAll");
-    fs::write(dir.join("pay_test.go"), renamed.replace('\n', "\r\n")).unwrap();
+    let renamed = base.replace("def test_refund", "def test_refund_all");
+    fs::write(dir.join("test_pay.py"), renamed.replace('\n', "\r\n")).unwrap();
     let out = run(&dir, testguard, &["check"]);
     assert_eq!(
         out.status.code(),
@@ -2413,7 +2382,7 @@ fn a_hook_script_given_windows_line_ends_is_a_finding() {
     let script = "#!/bin/sh\nexec testguard hook stop\n";
     let dir = repo(
         "crlf-hook",
-        &[("pay_test.go", BASE), (".claude/hooks/stop.sh", script)],
+        &[("test_pay.py", BASE), (".claude/hooks/stop.sh", script)],
     );
     // Reading CRLF as LF must not hide this: bash fails on `stop\r`.
     fs::write(
@@ -2432,7 +2401,7 @@ fn an_untouched_hook_script_in_a_windows_checkout_is_no_finding() {
     let script = "#!/bin/sh\nexec testguard hook stop\n";
     let dir = repo(
         "autocrlf-hook",
-        &[("pay_test.go", BASE), (".claude/hooks/stop.sh", script)],
+        &[("test_pay.py", BASE), (".claude/hooks/stop.sh", script)],
     );
     // What a Windows checkout with autocrlf=true has on disk; assume-unchanged makes testguard
     // read the file itself instead of trusting git diff.
@@ -2462,7 +2431,7 @@ fn an_untouched_hook_script_in_a_windows_checkout_is_no_finding() {
 
 #[test]
 fn check_run_from_a_subfolder_sees_the_same_repo() {
-    let dir = repo("subfolder", &[("pay_test.go", BASE)]);
+    let dir = repo("subfolder", &[("test_pay.py", BASE)]);
     let sub = dir.join("docs");
     std::fs::create_dir_all(&sub).unwrap();
     let testguard = env!("CARGO_BIN_EXE_testguard");
@@ -2478,12 +2447,12 @@ fn check_run_from_a_subfolder_sees_the_same_repo() {
 
 #[test]
 fn a_tag_named_like_the_base_or_a_replaced_commit_cant_move_the_base() {
-    let dir = repo("moved-base", &[("pay_test.go", BASE)]);
+    let dir = repo("moved-base", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
     git(&dir, &["checkout", "-q", "-b", "work"]);
     fs::write(
-        dir.join("pay_test.go"),
-        BASE.replace("func TestRefund(t *testing.T) { t.Fatal(\"b\") }\n", ""),
+        dir.join("test_pay.py"),
+        BASE.split("\n\n\ndef test_refund").next().unwrap(),
     )
     .unwrap();
     git(
@@ -2540,7 +2509,7 @@ fn a_tag_named_like_the_base_or_a_replaced_commit_cant_move_the_base() {
 
 #[test]
 fn a_commit_on_local_main_is_checked_until_it_is_pushed() {
-    let dir = repo("local-main", &[("pay_test.go", BASE)]);
+    let dir = repo("local-main", &[("test_pay.py", BASE)]);
     let hook = || {
         let out = Command::new(env!("CARGO_BIN_EXE_testguard"))
             .current_dir(&dir)
@@ -2577,19 +2546,22 @@ fn a_commit_on_local_main_is_checked_until_it_is_pushed() {
     add_remote("origin");
 
     // An honest commit on main passes, and `check` no longer says it can't see it.
-    fs::write(dir.join("pay_test.go"), format!("{BASE}\n// more\n")).unwrap();
+    fs::write(dir.join("test_pay.py"), format!("{BASE}\n# more\n")).unwrap();
     commit("honest");
     assert_eq!(hook().0, Some(0));
     let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
 
     // Deleting a test and committing it on main blocks.
-    let without_refund = BASE.split("\n\nfunc TestRefund").next().unwrap();
-    fs::write(dir.join("pay_test.go"), without_refund).unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
     commit("drop a test");
     let (code, stderr) = hook();
     assert_eq!(code, Some(2));
-    assert!(stderr.contains("`TestRefund` was deleted"), "{stderr}");
+    assert!(
+        stderr.contains("`test_pay.py::test_refund` was deleted"),
+        "{stderr}"
+    );
 
     // Base `HEAD` is the commit itself, not a clone's `origin/HEAD`.
     git(&dir, &["update-ref", "refs/remotes/origin/HEAD", "HEAD~2"]);
@@ -2631,7 +2603,7 @@ fn deep_test(depth: usize) -> String {
 
 #[test]
 fn a_stack_overflow_blocks_in_every_hook_that_checks() {
-    let dir = repo("overflow", &[("pay_test.go", BASE)]);
+    let dir = repo("overflow", &[("test_pay.py", BASE)]);
     fs::write(dir.join("test_deep.py"), deep_test(400_000)).unwrap();
     std::thread::scope(|s| {
         for name in ["stop", "post-tool-use"] {

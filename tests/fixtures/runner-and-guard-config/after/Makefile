@@ -1,2 +1,2 @@
 test:
-	go test -run 'TestCharge' ./...
+	pytest -k charge

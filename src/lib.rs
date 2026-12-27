@@ -27,10 +27,8 @@ mod travis;
 
 /// One file the checks read: its path from the repo root and its text before and after.
 /// `None` means the file did not exist on that side. Besides changed test files and changed
-/// protected files (`rules::protected`) this holds context, changed or not: the other Go files
-/// of their packages, the packages they import from the same module, and the `go.mod` files
-/// that say where those packages are, the root `testguard.toml` if there is one, and the
-/// pytest configs above each changed Python file, which say which files hold tests.
+/// protected files (`rules::protected`) this holds context, changed or not: the
+/// modules they import, the root `testguard.toml` if there is one, and the pytest configs above each changed Python file, which say which files hold tests.
 pub struct ChangedFile {
     pub path: String,
     pub before: Option<String>,
@@ -43,27 +41,6 @@ pub struct Finding {
     pub warn: bool,
     pub path: String,
     pub message: String,
-}
-
-/// Compiles the tree-sitter queries for Go, which takes about 20 ms, so `diff` can do it on
-/// another thread while git runs (ADR 0019). `check` does it anyway if this wasn't called.
-pub fn prepare() {
-    parse::prepare();
-}
-
-/// A Go test file. Python's are `python_names(..).is_test_file`.
-pub fn is_test_file(path: &str) -> bool {
-    path.ends_with("_test.go")
-}
-
-/// Any Go source file, test or not: where helpers can live.
-pub fn is_go_file(path: &str) -> bool {
-    path.ends_with(".go")
-}
-
-/// A Go module file, which maps import paths to folders.
-pub fn is_go_mod(path: &str) -> bool {
-    path == "go.mod" || path.ends_with("/go.mod")
 }
 
 /// Runs every rule over a set of files (see `ChangedFile`), then drops the findings in paths
@@ -95,32 +72,6 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
     };
     let mut before = Vec::new();
     let mut after = Vec::new();
-    let go_files: Vec<&ChangedFile> = files.iter().filter(|f| is_go_file(&f.path)).collect();
-    for (old, new) in parse_all(&go_files) {
-        // If either side won't parse, that file is already blocked; comparing half of it
-        // would only add noise like "every test was deleted".
-        match (old, new) {
-            (Ok(old), Ok(new)) => {
-                before.extend(old);
-                after.extend(new);
-            }
-            (old, new) => findings.extend(old.err().into_iter().chain(new.err())),
-        }
-    }
-    let modules = |side: fn(&ChangedFile) -> Option<&String>| -> Vec<(String, String)> {
-        files
-            .iter()
-            .filter(|f| is_go_mod(&f.path))
-            .filter_map(|f| {
-                Some((
-                    rules::package(&f.path).to_string(),
-                    parse::module_path(side(f)?)?,
-                ))
-            })
-            .collect()
-    };
-    let mut before = tests_in(&before, &modules(|f| f.before.as_ref()));
-    let mut after = tests_in(&after, &modules(|f| f.after.as_ref()));
     let old_modules = python_modules(files, |f| f.before.as_deref());
     let new_modules = python_modules(files, |f| f.after.as_deref());
     let mut touched = touched(files, &old_modules, &new_modules);
@@ -203,10 +154,8 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
         .iter()
         .filter_map(|[old, new]| Some((&before[find(&before, old)?], &after[find(&after, new)?])));
     findings.extend(rules::weaker_overrides(&replaced.collect::<Vec<_>>()));
-    findings.extend(rules::added_quiet_returns(&survivors));
     findings.extend(rules::fewer_cases(&survivors));
     findings.extend(rules::shrunk_sources(&survivors));
-    findings.extend(rules::test_main_never_runs(&before, &after));
     findings.extend(source::cheats(&sources));
     let letters = letters::changed(&test_code, &findings);
     findings.extend(letters);
@@ -2690,8 +2639,8 @@ pub fn conftests(path: &str) -> Vec<String> {
 }
 
 /// One version of a Python test file's tests. Each is named by its pytest node id with the
-/// file (`test_pay.py::TestPay::test_refund`): Python tests are unique per file, while the
-/// rules match tests by folder, as Go's packages are.
+/// file (`test_pay.py::TestPay::test_refund`): tests are unique per file, while the rules match
+/// them by folder.
 fn python_tests(
     f: &ChangedFile,
     tests: &Result<Vec<python::PyTest>, String>,
@@ -2755,8 +2704,6 @@ fn python_tests(
             called,
             fakes,
             path: f.path.clone(),
-            build: String::new(),
-            build_key: String::new(),
             name: format!("{file}::{}", t.name),
             body: t.body.clone(),
             assertions: found.checks.len(),
@@ -2818,7 +2765,6 @@ fn python_tests(
                 })
                 .map(|(_, skips)| skips)
                 .sum(),
-            quiet_returns: 0,
             cases: t.cases,
             sources: t
                 .sources
@@ -2829,8 +2775,6 @@ fn python_tests(
                 })
                 .collect(),
             expected: t.expected.clone(),
-            hard_skips: 0,
-            reaches_run: true,
         })
         .collect())
 }
@@ -2865,245 +2809,6 @@ fn on_every_core<T: Sync, R: Send>(jobs: &[T], work: impl Fn(&T) -> R + Sync) ->
     });
     done.sort_by_key(|&(i, _)| i);
     done.into_iter().map(|(_, result)| result).collect()
-}
-
-/// Both versions of every file, parsed, in input order. Parsing is most of a run and files
-/// don't depend on each other, so each version is a job for whichever core is free, biggest
-/// first, and a file that didn't change is parsed once (most context files, ADR 0019).
-fn parse_all(files: &[&ChangedFile]) -> Vec<(ParseResult, ParseResult)> {
-    let version = |i: usize, after: bool| {
-        let f = files[i];
-        match after {
-            false => (f.before.as_deref(), "base"),
-            true => (f.after.as_deref(), "changed"),
-        }
-    };
-    let mut jobs: Vec<(usize, bool)> = Vec::new();
-    for (i, f) in files.iter().enumerate() {
-        jobs.push((i, false));
-        if f.before != f.after {
-            jobs.push((i, true));
-        }
-    }
-    jobs.sort_by_key(|&(i, after)| std::cmp::Reverse(version(i, after).0.map_or(0, str::len)));
-
-    let parsed = on_every_core(&jobs, |&(i, after)| {
-        let (text, name) = version(i, after);
-        parse_version(&files[i].path, text, name)
-    });
-    let mut done: Vec<((usize, bool), ParseResult)> = jobs.into_iter().zip(parsed).collect();
-
-    // Back in input order, base before changed; an unchanged file's base stands for both.
-    done.sort_by_key(|&(job, _)| job);
-    let mut done = done.into_iter().map(|(_, parsed)| parsed);
-    let mut pairs = Vec::new();
-    for (i, f) in files.iter().enumerate() {
-        let old = done.next().expect("a base job per file");
-        let new = match (&old, f.before == f.after) {
-            (_, false) => done.next().expect("a changed job per changed file"),
-            (Ok(old), true) => Ok(old.clone()),
-            (Err(_), true) => {
-                let (text, name) = version(i, true);
-                parse_version(&f.path, text, name)
-            }
-        };
-        pairs.push((old, new));
-    }
-    pairs
-}
-
-/// One version of a file: `None` if it doesn't exist on that side, `Err` with a blocking
-/// finding if it won't parse.
-type ParseResult = Result<Option<Parsed>, Finding>;
-
-/// One version of a test file, parsed.
-#[derive(Clone)]
-struct Parsed {
-    path: String,
-    build: String,
-    build_key: String,
-    file: parse::GoFile,
-}
-
-fn parse_version(path: &str, source: Option<&str>, version: &str) -> ParseResult {
-    let Some(source) = source else {
-        return Ok(None);
-    };
-    match parse::go_file(source, is_test_file(path)) {
-        Ok(file) => Ok(Some(Parsed {
-            path: path.to_string(),
-            build: parse::build_constraints(path, source),
-            build_key: parse::build_key(path, source),
-            file,
-        })),
-        Err(e) => Err(Finding {
-            warn: false,
-            path: path.to_string(),
-            message: format!(
-                "the {version} version can't be parsed ({e}), so testguard can't tell \
-                 which tests changed and blocks. Fix the syntax so the file parses."
-            ),
-        }),
-    }
-}
-
-/// The tests in one side's parsed files. Whether a helper skips and whether a type is a
-/// testify suite depend on other files and packages, so that is settled here.
-fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> {
-    let helpers = skip_helpers(files, modules);
-    let names = helper_names(&helpers);
-    let mut tests = Vec::new();
-    for file in files.iter().filter(|f| is_test_file(&f.path)) {
-        let dir = rules::package(&file.path);
-        let suites: Vec<&String> = files
-            .iter()
-            .filter(|f| rules::package(&f.path) == dir)
-            .flat_map(|f| &f.file.suites)
-            .collect();
-        for t in &file.file.tests {
-            if t.suite.as_ref().is_some_and(|s| !suites.contains(&s)) {
-                continue;
-            }
-            // Calls to funcs that skip, each marked whether it skips for sure: the call
-            // always runs and so does the helper's skip. A helper named like a skip that
-            // testguard can't read is taken at its name.
-            let helper_skips: Vec<bool> = t
-                .helper_calls
-                .iter()
-                .filter_map(|(callee, hard, named)| {
-                    let helper = if names.contains(callee.name.as_str()) {
-                        resolve(file, callee, files, modules)
-                    } else {
-                        None
-                    };
-                    match (helper.and_then(|h| helpers.get(&h).copied()), named) {
-                        (Some(helper_hard), _) => Some(*hard && helper_hard),
-                        (None, true) => Some(*hard),
-                        (None, false) => None,
-                    }
-                })
-                .collect();
-            tests.push(rules::Test {
-                path: file.path.clone(),
-                build: file.build.clone(),
-                build_key: file.build_key.clone(),
-                name: t.name.clone(),
-                body: t.body.clone(),
-                assertions: t.assertions,
-                checks: Vec::new(),
-                guards: 0,
-                helper_code: Vec::new(),
-                code: "".into(),
-                calls_itself: HashSet::new(),
-                direct: 0,
-                raises: 0,
-                handed: Vec::new(),
-                helpers: Vec::new(),
-                skips: t.skips + helper_skips.len(),
-                module_skips: 0,
-                runs: python::Runs::Surely,
-                shared_skips: BTreeMap::new(),
-                own_skips: 0,
-                idle_skips: 0,
-                quiet_returns: t.quiet_returns,
-                cases: 0,
-                sources: Vec::new(),
-                rounds: Vec::new(),
-                unsure: Vec::new(),
-                calls: Vec::new(),
-                called: HashSet::new(),
-                fakes: BTreeMap::new(),
-                around: Vec::new(),
-                unread: HashSet::new(),
-                wraps: Vec::new(),
-                expected: Vec::new(),
-                hard_skips: t.hard_skips + helper_skips.iter().filter(|hard| **hard).count(),
-                reaches_run: t.reaches_run,
-            });
-        }
-    }
-    tests
-}
-
-/// Every func that skips whoever calls it, as `folder::name`: it makes a skip call, or calls
-/// another such func, in any package (followed until nothing new turns up). The value says
-/// whether it skips every time it runs: a skip, or a call to such a helper, outside any `if`,
-/// loop or switch in it.
-fn skip_helpers(files: &[Parsed], modules: &[(String, String)]) -> HashMap<String, bool> {
-    let mut helpers: HashMap<String, bool> = HashMap::new();
-    for f in files {
-        for (name, hard) in &f.file.skippers {
-            *helpers
-                .entry(key(rules::package(&f.path), name))
-                .or_default() |= hard;
-        }
-    }
-    loop {
-        let mut changed = false;
-        let names = helper_names(&helpers);
-        for file in files {
-            for (caller, callee, call_hard) in &file.file.calls {
-                if !names.contains(callee.name.as_str()) {
-                    continue;
-                }
-                let Some(&callee_hard) = resolve(file, callee, files, modules)
-                    .as_ref()
-                    .and_then(|h| helpers.get(h))
-                else {
-                    continue;
-                };
-                let hard = *call_hard && callee_hard;
-                let caller = key(rules::package(&file.path), caller);
-                // New, or found to skip every time after all; `true` never goes back.
-                let old = helpers.get(&caller).copied();
-                if old != Some(true) && old != Some(hard) {
-                    helpers.insert(caller, hard);
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            return helpers;
-        }
-    }
-}
-
-/// The bare names of known helpers: a call to any other name can't reach one, so it isn't
-/// resolved, which is most calls (`fmt.Sprintf`) and was a tenth of a run (ADR 0019).
-fn helper_names(helpers: &HashMap<String, bool>) -> std::collections::HashSet<String> {
-    helpers
-        .keys()
-        .filter_map(|k| k.rsplit_once("::").map(|(_, name)| name.to_string()))
-        .collect()
-}
-
-/// A func's name with its folder, so two packages' `setup` funcs stay apart.
-fn key(dir: &str, name: &str) -> String {
-    format!("{dir}::{name}")
-}
-
-/// The `folder::name` a call in `file` reaches: its own folder for a plain call, the imported
-/// package's folder (found through go.mod) for `pkg.Name(...)`. None if it leaves the repo.
-fn resolve(
-    file: &Parsed,
-    callee: &parse::Callee,
-    files: &[Parsed],
-    modules: &[(String, String)],
-) -> Option<String> {
-    let Some(qualifier) = &callee.package else {
-        return Some(key(rules::package(&file.path), &callee.name));
-    };
-    file.file.imports.iter().find_map(|(alias, path)| {
-        let dir = parse::import_dir(path, modules)?;
-        // Without an alias, an import is known by its package clause, not its folder name.
-        let named = match alias {
-            Some(alias) => alias == qualifier,
-            None => files
-                .iter()
-                .any(|f| rules::package(&f.path) == dir && &f.file.package == qualifier),
-        };
-        named.then(|| key(&dir, &callee.name))
-    })
 }
 
 /// The findings as plain text, one per line, warnings marked. Empty when there are none.

@@ -1,2 +1,2 @@
 #!/bin/sh
-go test -short ./...
+pytest -k "not slow"

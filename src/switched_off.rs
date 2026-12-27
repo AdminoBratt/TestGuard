@@ -87,10 +87,8 @@ fn weakens_all(line: &str) -> bool {
         let rest = rest.trim_start_matches([' ', ':', '=', '"', '\'']);
         words(rest.trim_end_matches(['"', '\'']))
     });
-    let short = line.contains("GOFLAGS") && line.contains("-short");
     !line.starts_with('#')
         && (line.contains("PYTHONOPTIMIZE")
-            || short
             || line.starts_with(".ONESHELL")
             || line.starts_with(".IGNORE")
             || options.is_some_and(|o| !leaves_out(&o).is_empty()))
@@ -108,8 +106,7 @@ fn holds_fewer(line: &str, before: &str) -> bool {
     let out = leaves_out(&words(value.trim_matches(['"', '\''])));
     // `python -m pytest` isn't a mark, and only a test command's `-m` is one.
     let new = |(option, v): &(String, String)| {
-        !(option == "-m" && (v.contains("test") || !name.contains("TEST"))
-            || option.starts_with("-run"))
+        !(option == "-m" && (v.contains("test") || !name.contains("TEST")))
             && !before.contains(&format!("{option} {v}"))
             && !before.contains(&format!("{option}={v}"))
     };
@@ -121,8 +118,7 @@ fn wipes_a_test(line: &str) -> bool {
     let test = |word: &str| {
         let word = word.trim_start_matches('>').trim_end_matches('/');
         let name = word.rsplit('/').next().unwrap_or_default();
-        name.ends_with("_test.go")
-            || name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"))
+        name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"))
     };
     let folder = |word: &str| matches!(word.trim_end_matches('/'), "tests" | "test");
     line.split(['&', ';', '|']).any(|part| {
@@ -266,15 +262,14 @@ fn leaves_out(args: &[String]) -> Vec<(String, String)> {
         };
         let next = || args.get(i + 1).cloned().unwrap_or_default();
         match name {
-            "--ignore" | "--ignore-glob" | "--deselect" | "--pattern" | "-k" | "-m" | "-skip"
-            | "-run" => {
+            "--ignore" | "--ignore-glob" | "--deselect" | "--pattern" | "-k" | "-m" => {
                 all.push((
                     name.to_string(),
                     if value.is_empty() { next() } else { value },
                 ));
             }
             "--collect-only" | "--co" | "--setup-plan" | "--setup-only" | "--fixtures"
-            | "--markers" | "--lf" | "--last-failed" | "-short" => {
+            | "--markers" | "--lf" | "--last-failed" => {
                 all.push((name.to_string(), String::new()));
             }
             _ if name.len() > 2 && !name.starts_with("--") => {
@@ -605,7 +600,7 @@ const RUNNERS: &[&str] = &[
     "runtests",
 ];
 
-/// Programs that run tests when a word after them says so: `make test`, `go test`.
+/// Programs that run tests when a word after them says so: `make test`, `cargo test`.
 const TASKS: &[&str] = &[
     "make",
     "go",
