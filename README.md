@@ -10,6 +10,10 @@ A fast, deterministic Rust CLI that stops AI coding agents from making tests pas
 > none of its tests were checked. It runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
 > a human. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
 
+**What it is, and what it isn't.** testguard stops agents that take shortcuts. It is not a
+security barrier against an agent that is trying to get around it: it catches the weakening a
+hurried agent makes, and every way it knows it misses is listed on the blind spots page.
+
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
 testguard compares the test code against the base branch with a real parser and fixed rules,
@@ -49,6 +53,27 @@ testguard did not block them, so the held-out row is the honest number.
 Stop-hook time (git and the checks, on full repos, cloud Linux): median 42-80 ms depending on
 the set; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
 benchmark, and every miss is listed on the [blind spots](brain/maps/blind-spots.md) page.
+
+### The small exam
+
+A fresh test of the build `731fa84` (2026-12-27), on projects and cheats the rules were never tuned
+on. Python only, Linux only. If the code changes after that commit, these numbers belong to
+the old version.
+
+- **Honest commits:** 1,012 commits from 65 PyPI projects testguard had never seen. 28 were
+  blocked, and I read every one: **22 were wrong blocks** (2.2%; with only 65 projects the
+  sample allows 0.8% to 4.1%). One of the 22 is arguable, so 21 or 22; the stricter count is
+  published. 298 got a warning (29%), 685 passed in silence, and one ran past the 120 s limit.
+  Ten of the 22 are edits in the code of pytest plugins themselves, so a plugin project sees
+  more false blocks than the rest. The goal of 0 in 1,000 is **not met**.
+- **New cheats:** 35 that remove a test, remove a check or add a skip: **29 blocked, 4 warned,
+  2 missed** (83%, range 66% to 93%). Ordinary ones, as a hurried agent makes them: 16 of 17
+  blocked. Ones picked to get past a reviewer: 13 of 18. This shows which forms get through, not
+  how often agents use them.
+- **Speed:** a typical check takes a median of 51 ms; 77 of 100 commits are under 100 ms, and the
+  slowest took 1.0 s.
+
+The numbers and what was read are in [the log](brain/logs/2026-12-27-small-exam.md).
 
 ## Usage
 
