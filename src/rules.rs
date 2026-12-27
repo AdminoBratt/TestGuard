@@ -1454,6 +1454,17 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                         "which tests run and when they pass",
                     )
                 };
+                if module && own_plugin(&file.path, files) {
+                    findings.push(finding(
+                        true,
+                        format!(
+                            "{what} changed. The project is itself a pytest plugin, so this may be \
+                             its product code. Check that no test stops running or failing because \
+                             of it."
+                        ),
+                    ));
+                    continue;
+                }
                 findings.push(finding(
                     false,
                     format!(
@@ -1501,6 +1512,74 @@ pub fn package_of_pytest(path: &str) -> Option<String> {
         .iter()
         .position(|p| matches!(*p, "pytest" | "_pytest" | "pytest.py"))?;
     (at > 0).then(|| format!("{}/__init__.py", parts[..at].join("/")))
+}
+
+/// The top-level names the `pytest11` entry points of a pyproject.toml or setup.cfg load
+/// (`pytest_rich.plugin` gives `pytest_rich`).
+fn plugin_names(path: &str, text: &str) -> Vec<String> {
+    let top = |target: &str| {
+        target
+            .trim()
+            .split([':', '.', ' '])
+            .next()
+            .unwrap_or("")
+            .to_string()
+    };
+    if path.ends_with("setup.cfg") {
+        let mut names = Vec::new();
+        let mut inside = false;
+        for line in text.lines() {
+            if !line.starts_with([' ', '\t']) && !line.trim().is_empty() {
+                inside = line.split(['=', ':']).next().map(str::trim) == Some("pytest11");
+            } else if inside && let Some((_, target)) = line.split_once('=') {
+                names.push(top(target));
+            }
+        }
+        return names;
+    }
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    let get = |keys: &[&str]| {
+        let mut value = Some(&toml::Value::Table(table.clone())).cloned();
+        for key in keys {
+            value = value.and_then(|v| v.get(key).cloned());
+        }
+        value
+    };
+    [
+        get(&["project", "entry-points", "pytest11"]),
+        get(&["tool", "poetry", "plugins", "pytest11"]),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|v| v.as_table().cloned())
+    .flat_map(|t| t.values().cloned().collect::<Vec<_>>())
+    .filter_map(|v| v.as_str().map(top))
+    .collect()
+}
+
+/// Whether `path` is inside a package that the project's own packaging file, as it was before
+/// the change, registers as a pytest plugin (`pytest11`). Only that kind of project gets the
+/// softer rule: an agent can't make its project one, since adding the entry point is a
+/// protected edit. shortcut: a `setup.py` entry point isn't read, when one shows up.
+fn own_plugin(path: &str, files: &[ChangedFile]) -> bool {
+    // The package root: the first folder (after `src/`, if there is one), or the module itself.
+    let parts: Vec<&str> = path
+        .split('/')
+        .map(|p| p.strip_suffix(".py").unwrap_or(p))
+        .collect();
+    let root = match parts.iter().position(|p| *p == "src") {
+        Some(i) => parts.get(i + 1),
+        None => parts.first(),
+    };
+    crate::python_config_paths(path)
+        .iter()
+        .filter(|c| c.ends_with("pyproject.toml") || c.ends_with("setup.cfg"))
+        .filter_map(|c| files.iter().find(|f| &f.path == c))
+        .filter_map(|f| f.before.as_deref().map(|text| plugin_names(&f.path, text)))
+        .flatten()
+        .any(|name| !name.is_empty() && root == Some(&name.as_str()))
 }
 
 /// Whether a module named like pytest is a part of a package (`tox/pytest.py`, imported as

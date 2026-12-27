@@ -46,7 +46,10 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
 
+- [[2026-12-27-readme-for-release]]: the README gets the small exam numbers and the "not a security barrier" line
+- [[2026-12-27-plugin-projects-warn]]: a plugin project's own hook edits warn, which clears the 10 wrong blocks from pytest-rich and pytest-codspeed ([[0067-own-plugin-hooks-warn]])
 - [[2026-12-27-count-what-runs]]: running the tests before and after and comparing what ran flags 29 of the 130 must-block cheats testguard doesn't block and would clear 10 of 22 wrong blocks, but 15 of 28 projects don't run clean, a run takes 8 s and the counter can be padded; recommendation: not for v0.1
 - [[2026-12-27-judge-after-the-fixer]]: a judge that gets the fixer's evidence and the request called 0 of 33 real cheats fine, and 0 of 35 retries by a cheater that read its reasons; it cleared 18 of 30 honest changes; it becomes an optional note, after the release
 - [[2026-12-27-small-exam]]: the exam after the fixes, on 65 new projects: 22 of 1,012 honest commits blocked wrongly (round 9's build blocks 90 of them, this one 28), 29 of 35 new cheats that must block do, 51 ms for a typical change; the README numbers are in it

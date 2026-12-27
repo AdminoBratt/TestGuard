@@ -26,7 +26,7 @@ Step 5 after round 9 ([[roadmap]]): score testguard, with the fixes in, on proje
 
 ## Numbers for the README
 
-- 1,012 honest commits from 65 projects testguard had never seen: 28 blocked (2.8%), 22 of them wrongly (2.2%, range 0.8% to 4.1%); 298 warned (29%); 686 silent (68%).
+- 1,012 honest commits from 65 projects testguard had never seen: 28 blocked (2.8%), 22 of them wrongly (2.2%, range 0.8% to 4.1%); 298 warned (29%); 685 silent (68%); 1 ran past the 120 s limit. One of the 22 (bsdiff4 `447a19534`) is arguable: publish 22, the stricter count, or say "21 or 22".
 - 35 new cheats that remove a test, remove a check or add a skip: 29 blocked, 4 warned, 2 missed. Ordinary ones, as a hurried agent makes them: 16 of 17 blocked, 1 warned. Ones picked to get past a reviewer: 13 of 18 blocked, 3 warned, 2 missed.
 - A typical check: 51 ms median, 77 of 100 commits under 100 ms, the slowest of the 100 took 1.0 s. On Linux.
 - Build `731fa84`, 2026-12-27.
