@@ -47,10 +47,12 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 - [[2026-12-27-deleted-with-code-trial]]: softening a test deleted with its code clears 22 of 777 blocks and 1 of 42 cheats slips; not recommended as designed
+- [[2026-12-27-learn-from-approvals-trial]]: replay of 12,000 commits in 20 new projects: asking after repeated approvals saves 2% of blocks safely, 13% only by hiding lost assertions; dropped by Admino
 - [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
 
 - [[2026-12-27-readme-for-release]]: the README gets the small exam numbers and the "not a security barrier" line
 - [[2026-12-27-plugin-projects-warn]]: a plugin project's own hook edits warn, which clears the 10 wrong blocks from pytest-rich and pytest-codspeed ([[0067-own-plugin-hooks-warn]])
+- [[2026-12-27-count-what-runs]]: counting which tests really run, before and after, flags 29 of the 130 must-block cheats testguard doesn't block, but needs each project's environment and a run takes seconds; the list-only version flags 24 (21 without three empty runs); **dropped by Admino in both versions**
 - [[2026-12-27-judge-after-the-fixer]]: a judge that gets the fixer's evidence and the request called 0 of 33 real cheats fine, and 0 of 35 retries by a cheater that read its reasons; it cleared 18 of 30 honest changes; it becomes an optional note, after the release
 - [[2026-12-27-small-exam]]: the exam after the fixes, on 65 new projects: 22 of 1,012 honest commits blocked wrongly (round 9's build blocks 90 of them, this one 28), 29 of 35 new cheats that must block do, 51 ms for a typical change; the README numbers are in it
 - [[2026-12-27-remove-go]]: Go is out completely, so the first release is Python only; Python verdicts are the same before and after; a project without Python tests is told that no test was checked

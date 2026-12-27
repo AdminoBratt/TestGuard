@@ -75,7 +75,8 @@ test, so the rule was trialled before anything went into main. Nothing in `src/`
 
 ## Open questions / next steps
 
-- Admino decides: leave this one out, or ask for the moved-test trial.
+- **Decided by Admino, 2026-12-27: dropped.** The reason: 22 of 777 blocks is too little for a rule and a second `git grep` on deleted-test commits.
+- Next: a trial of the lead above, tests whose name still exists elsewhere (moved or renamed), in its own thread. It reuses `rule.py` and `moved.py`.
 - Files: `testguard/mining/deleted-with-code-2026-12-27/` in the project files.
 
 ## Connections
