@@ -47,7 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
-- [[2026-12-27-reflection-rounds-7-to-9]]: the reflection on rounds 7 to 9, waiting for Admino: what the exam means, what I would do before the release, and three decisions
+- [[2026-12-27-reflection-rounds-7-to-9]]: the reflection on rounds 7 to 9, approved by Admino: what the exam means, and his decisions: unclear settings edits warn, fix first then release, all Go development dropped
 - [[2026-12-27-score-round-9]]: round 9, the exam: 46 of 1,000 honest commits from 71 new projects are blocked wrongly, no better than before round 7; 40 of 51 new cheats that must block do, all 20 ordinary ones among them; nothing was fixed
 - [[2026-12-25-skips-in-shared-test-code]]: the one fix before round 9: a skip added in shared test code and a class that stops running its inherited tests now block; all 8 known cheats of the kind and 10 of 12 fresh ones; 4 of 7,052 honest commits newly block, all rightly; next is round 9
 - [[2026-12-25-score-round-8]]: round 8 is scored: 144 of 5,733 honest commits block, 104 wrongly; of 272 known edits that remove a test, remove a check or add a skip, 149 block; 13 of 30 fresh cheats block (11 before); a typical Python check is under 100 ms on Linux; one more fix goes in before the exam

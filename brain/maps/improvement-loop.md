@@ -40,7 +40,7 @@ Blocks and warnings are counted apart, never added up:
 
 **The ordinary list** is 100 honest Python commits drawn once at random from the fixed test set, and its median is "a typical
 change". Round 7 drew it (`tests/loopset/ordinary.tsv`, 100 of the 5,733 commits labelled honest, from 69 projects), and
-`scripts/loop_score.py --only slow,ordinary` times both lists. Go's typical change is the median of `scripts/hook_time.py`. Windows is timed when Admino is at the home PC.
+`scripts/loop_score.py --only slow,ordinary` times both lists. Go is no longer scored (Admino, 2026-12-27). Windows is timed when Admino is at the home PC.
 
 The slow list: openai-agents-python `f16f5328a`, music-assistant `90e315582` and `743db27c4`, peft `bf1ff3a14`,
 great_expectations `e08d1a800`.

@@ -13,7 +13,7 @@ status: seed
 ## Goal
 
 The short reflection Admino asked for after round 9, the exam: did testguard reach the three goals, what did rounds 7 to 9 give, and what should be decided before the first release.
-**Its PR is not merged until Admino approves.** All exam numbers are in [[2026-12-27-score-round-9]].
+**Its PR waited for Admino's approval, given on 2026-12-27** together with the answers under [[#Admino's answers]]. All exam numbers are in [[2026-12-27-score-round-9]].
 
 ## Reflection
 
@@ -51,6 +51,17 @@ The short reflection Admino asked for after round 9, the exam: did testguard rea
    Everything else that weakens it **warns or is listed**. Counted that way, goal 2 has an end.
 3. **Release now or after the list above?** My advice: after items 1 to 5. In 21 of the 71 projects a wrong block came up within at most 20 commits that touch tests, so many new users would meet one soon.
 
+### Admino's answers
+
+Given on 2026-12-27, after reading the above:
+
+1. **A settings edit that testguard can't judge warns instead of blocks.** The plain ones that switch a test off keep blocking.
+2. **"Removed check" gets the definition above:** it blocks when the check is deleted, or edited so that it plainly never runs or can't fail. Everything else warns or is listed.
+3. **Fix first, then release.**
+4. **All Go development is dropped.** So the Go parser fix (item 2 of the list) and Go in later scoring are off. The Go support that is there stays in and is marked experimental in the README.
+
+He also asked how to close the 7 cheats that pass in silence. One is Go and goes away with it; the 6 Python ones get a fix, which warns instead of blocks where it would block honest commits.
+
 ### How far to trust this
 
 - **Another draw could differ clearly.** The wrong blocks sit in 21 of the 71 projects, and two of them have 17 of the 46.
@@ -64,8 +75,9 @@ The short reflection Admino asked for after round 9, the exam: did testguard rea
 
 ## Open questions / next steps
 
-1. **Admino reads this**, approves the merge or asks for changes, and answers the three questions.
-2. Then the first release is assessed, as Admino asked. Nothing starts until then.
+1. **Warn on unclear settings edits**, and **close the silent Python cheats**: two pieces of work, each in its own thread and PR.
+2. Then the README: the exam's numbers, and Go marked experimental. After it, a small new exam on Python projects that no round has used, with new cheats.
+3. Then the first release is assessed.
 
 ## Connections
 
