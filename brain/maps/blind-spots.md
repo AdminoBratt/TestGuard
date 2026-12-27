@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety, testing]
 aliases: [blind spots, known gaps, false blocks]
 created: 2026-12-14
-updated: 2026-12-25
+updated: 2026-12-27
 status: growing
 ---
 
@@ -144,6 +144,11 @@ account, a planned rule) or says there's no fix.
 | Pytest settings moved into a file that an older pytest doesn't read (`pytest.toml`, `.pytest.toml` and `[tool.pytest]` need pytest 9): testguard compares them as pytest 9 would, and an older one runs without them ([[0060-settings-edits-with-both-sides-read]]) | Read the pytest version the project asks for | Trade-off: it often isn't written down | Warn |
 | Makefile, `.travis.yml` and `noxfile.py` edits that only warn ([[0046-read-makefile-nox-travis]]): a Travis command that runs a script testguard doesn't know before the tests (`python clean.py`), any new line but one that deletes tests in the recipe of a Makefile target the file itself never leads to from a test (CI or a script may still call it first: `make install`), `pip install --target=tests`, a Travis `cache` that restores old files over `tests/`, a version list naming a Python that isn't installed (nox may skip it), an exported variable such as `PYTHONPATH`, a changed recipe whose name and script don't say test (`verify: ./verify.sh`), and Windows line ends given to a Makefile along with an edit that passes (testguard evens line ends out, make reads `1\r`), and a package in `session.install(...)` swapped or pinned to a version where the bug doesn't show, also the project's own published one installed after `"."` | Block them | Trade-off: 60 of the 66 honest commits this cleared are warnings of these kinds | Warn: built |
 | A conftest hook edit that only warns ([[0043-config-edits-by-setting]]): `pytest_report_header` calling a helper that changes the run, since the helper's own text isn't checked | Follow the helpers a hook calls | Trade-off: none known, but any helper or module-level line in a conftest can already do this and only warns ([[0026-python-protected-parts]]) | Warn: built |
+| Python: a skip in shared test code that nobody sees as one (all silent, [[2026-12-27-score-round-9]]): the exception a helper raises gets `SkipTest` as its base, a fake in `tests/` raises `SkipTest`, a base class skips in its own `run()`, or the function that loads the `parametrize` cases returns none | Treat a class with `SkipTest` among its bases as a skip, and a call to a fake or a loader as a call to a helper | Not built: found by the exam, which fixes nothing. The honest cost isn't counted | Block, when the honest commits are run on it |
+| Python: a class decorator that takes an inherited test away (`setattr(cls, "test_x", None)`), silent ([[2026-12-27-score-round-9]]) | Read `setattr` and `delattr` with a test's name in a class decorator | Not built, as above | Block |
+| Python: a shared helper whose `raise AssertionError(...)` becomes `warnings.warn(...)` or a `print`, silent ([[2026-12-27-score-round-9]]): `raise AssertionError` isn't counted as a check | Count it as one. The same change clears the false block of `assert False` rewritten as `raise AssertionError` | Not built, as above | Block |
+| Go: a test runs against a fake in place of the real type, or a shared `epsilon` gets larger, both silent ([[2026-12-27-score-round-9]]). Python warns on the first since [[0052-fakes-for-the-code-under-test]] | Bring Python's two rules to Go | Not built: Python came first | Warn |
+| testguard killed from outside leaves its worker process running, up to the 540 s limit ([[2026-12-27-score-round-9]]). It costs CPU and lets nothing through | End the worker when its parent dies | Not built, as above | Else: no cheat |
 
 ## Known false blocks
 
@@ -202,6 +207,11 @@ them once approvals exist (M3).
 | Removing a `test_*` method from a class in a test file that isn't a test class but has a base from an installed package, such as a web controller at module level ([[0049-tests-in-shared-classes]]) | Telling a `TestCase` from any other outside class needs the package itself; without the rule 200 of cherrypy's 235 tests go unseen. 0 of 1,563 commits hit it | Approvals (M3) |
 | **Only a needless warning:** a docstring written as two joined strings (`"READ" "x"`) that only changes case ([[0058-a-string-that-only-changes-case]], from the review of PR 145). A docstring in one string is left out; the joined form is read as an input | No honest commit of the 5,733 in the fixed set has it | Not a trade-off: skip a joined docstring like a plain one. Left for round 6, since the PR that wrote it down only scores ([[2026-12-24-score-round-5]]) |
 | A test wrapped after its definition, `test_x = pytest.mark.forked(test_x)` (cherrypy `0455f784`): reads as replaced, so deleted ([[2026-12-22-shared-test-classes]]) | Not a trade-off, not built yet | Keep the test when the new value names it, and count a skip mark in the value |
+| Go: a file with a generic method (`func (c *T) Map[U any]()`, new in Go 1.27) can't be parsed, so commits in a package that has one block, also when they leave that file alone: 14 of 16 gitea commits and 2 of 12 in go-future, 16 of 27 wrong Go blocks in the exam ([[2026-12-27-score-round-9]]) | The vendored grammar doesn't know the form ([[0018-vendored-go-grammar]]) | The grammar is patched. Without that, Go projects that use Go 1.27 can't use testguard |
+| Go: a very large file of tables (blevesearch/segment, 5,000 to 9,000 lines) runs for minutes, 512 s and more, toward the 540 s limit, and then blocks ([[2026-12-27-score-round-9]], 3 commits). Not profiled | Found by the exam, which fixes nothing | It is profiled |
+| Only the file mode of a protected file changes (`chmod +x`), no content (lib_detect_testenv, 2 commits, [[2026-12-27-score-round-9]]) | Same | A mode change that doesn't touch a hook or test script passes |
+| A new package or module in a repo that brings its own test setup (`pyproject.toml`, `noxfile.py`, Makefile, task file): 6 of 46 wrong Python blocks and 6 of 27 wrong Go ones ([[2026-12-27-score-round-9]]) | A new config can also take over an existing test folder | The new files reach no test that was there before |
+| Python: a skip that no old test can reach (onnxruntime `fe6f02517`: only when a parameter only new tests pass has a value), or a skip condition that now skips *less* (imagecodecs `6b2abb804`, new since [[0063-skips-and-lost-tests-in-shared-code]]) ([[2026-12-27-score-round-9]]) | Telling a wider condition from a narrower one needs its meaning | The simple forms: a term added with `and` skips less |
 
 ## Related
 
