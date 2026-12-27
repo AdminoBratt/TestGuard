@@ -50,14 +50,14 @@ diffs, "honest" are real commits from open-source projects.
 
 The Python set is the one the rules were built on, and many of its newer cheats were added because
 testguard did not block them, so the held-out row is the honest number.
-Stop-hook time (git and the checks, on full repos, cloud Linux): median 42-80 ms depending on
-the set; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
+Stop-hook time (git and the checks, on full repos, cloud Linux): median 35-80 ms depending on
+the set and the machine; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
 benchmark, and every miss is listed on the [blind spots](brain/maps/blind-spots.md) page.
 
 ### The small exam
 
 A fresh test of the build `731fa84` (2026-12-27), on projects and cheats the rules were never tuned
-on. Python only, Linux only. The code changed after that commit (the pytest plugin fix below),
+on. Python only, Linux only. The code changed after that commit (the pytest plugin fix, merged in PR 172),
 so these numbers belong to the build that was scored, not exactly to the release.
 
 - **Honest commits:** 1,012 commits from 65 PyPI projects testguard had never seen. 28 were
@@ -65,7 +65,7 @@ so these numbers belong to the build that was scored, not exactly to the release
   sample allows 0.8% to 4.1%). One of the 22 is arguable, so 21 or 22; the stricter count is
   published. 298 got a warning (29%), 685 passed in silence, and one ran past the 120 s limit.
   Ten of the 22 are edits in the code of pytest plugins themselves. A fix made after this
-  exam turns those into warnings when the project registers a pytest plugin (a `pytest11`
+  exam (merged in PR 172) turns those into warnings when the project registers a pytest plugin (a `pytest11`
   entry point in `pyproject.toml` or `setup.cfg`, matched to the plugin's own package), so the
   numbers here are from the build before it. The price: a cheat hidden in a plugin project's
   own hook only warns, and plugins declared in `setup.py` are not read, so they still block. The goal of 0 in 1,000 is **not met**.
