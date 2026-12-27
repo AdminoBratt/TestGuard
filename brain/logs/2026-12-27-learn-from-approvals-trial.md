@@ -39,16 +39,17 @@ Find out whether the idea is worth building before the release: after a person h
 
 ## Decisions (and why)
 
+- **Dropped (Admino, 2026-12-27).** Learning from repeated approvals is not built, for the reasons below. It was not on the roadmap, so nothing was removed there. The replay data stays in the project files (`mining/learn-from-approvals-2026-12-27`) for the next trial, on deleted tests that were removed together with the code they tested.
 - **Recommendation: don't build it before the release, and probably not as proposed.** Whatever is safe to offer is rare (2% of blocks, 4 of 20 projects reach 5), and whatever saves much is the very kind that hides cheats. The wrong blocks that cost people time are being cut at the source instead (settings edits, plugin hooks, [[0065-unclear-settings-edits-warn]], [[0067-own-plugin-hooks-warn]]).
 - **What would change it:** real approval counts from the first users after release (does the approval store show repeated approvals of the same file?). Then a visible list of approvals is the cheap first step, and the offer can be tried on settings files only, where the narrow version saves 8 blocks per 12,000 commits at 5 approvals.
 
 ## Open questions / next steps
 
-- Admino decides. If yes to the idea in spite of the numbers: settings and CI files only, narrow kind, threshold 3, written as an ADR first.
+- Nothing: the idea is dropped. The replay also shows testguard blocked about 6 to 7 in 100 commits, three quarters of them deleted tests or new skips, so the next lever is telling a test deleted together with its code from a cheat.
 - Not tested: how people answer the question (clicking yes by habit is the real risk), and whether blocks on commits like these are wrong or right; all were counted as approved.
 
 ## Connections
 
-- [[project-hub]]: open question added
+- [[project-hub]]: where the current focus is kept
 - [[2026-12-27-score-round-9]]: the 585 cheats and the exam whose cheat verdicts were reused
 - [[blind-spots]]: unchanged, the trial found none
