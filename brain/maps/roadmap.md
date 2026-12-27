@@ -279,6 +279,12 @@ run it on Rattle's own examples. **Then decide:** if Rattle is gaining traction 
 all in and make it a full language (the v0.2 scope); if it has gone quiet, keep the spike as a
 demo and a blog post, with no upkeep. v0.1 is unchanged.
 
+**After v0.1 ships: a judge's note after the fixer (decided 2026-12-27).** Optional and advice only: on a block where
+the old check fails on the new code and a written request exists, a judge says whether the request needs that change.
+It lives in the fixer, never in testguard, and a human still approves. In the trial it called 0 of 33 real cheats fine and
+cleared 18 of 30 honest changes ([[2026-12-27-judge-after-the-fixer]]). First test it on short, vague requests and private
+code. **One real cheat called fine ends it.** v0.1 is unchanged.
+
 ### Closing the six evasions (added 2026-12-21)
 
 Admino asked to close the six cheapest ways past testguard (msg in the project chat,
