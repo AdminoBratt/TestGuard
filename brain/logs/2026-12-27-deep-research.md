@@ -192,9 +192,9 @@ testguard has what none show together: approvals outside the repo, a Python pars
 
 From [hooks guide](https://code.claude.com/docs/en/hooks-guide) and [reference](https://code.claude.com/docs/en/hooks-reference) (read verbatim except the reference's Stop subsection, past its 120,000-character cut): a Stop hook's stderr or JSON `reason` reaches Claude as a system reminder; docs advise factual text and warn imperative text "can trigger Claude's prompt-injection defenses"; Claude Code overrides a Stop hook after 8 blocks in a row with no tool call between; command hooks time out at 600 s. A Hacker News report says Claude 4.7 began ignoring stop hooks (a commenter noted the script exited 0; unconfirmed).
 
-## Third pass (23:46 to 00:05 UTC): angles not covered before
+## Third pass (23:46 to 23:49 UTC by the container clock): angles not covered before
 
-Real time: about 20 minutes. Read by web-fetch agents; "verbatim" means the first ~40,000 characters of the page came back as text, the rest only as a model summary.
+Real time: about 3 minutes by the container clock (six agents read pages in parallel). That is short; the angles below are not exhausted. Read by web-fetch agents; "verbatim" means the first ~40,000 characters of the page came back as text, the rest only as a model summary.
 
 ### What I found, by angle
 
