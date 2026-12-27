@@ -1519,10 +1519,10 @@ pub fn package_of_pytest(path: &str) -> Option<String> {
 fn plugin_names(path: &str, text: &str) -> Vec<String> {
     let top = |target: &str| {
         target
+            .trim()
             .split([':', '.', ' '])
             .next()
             .unwrap_or("")
-            .trim()
             .to_string()
     };
     if path.ends_with("setup.cfg") {
@@ -1564,17 +1564,22 @@ fn plugin_names(path: &str, text: &str) -> Vec<String> {
 /// softer rule: an agent can't make its project one, since adding the entry point is a
 /// protected edit. shortcut: a `setup.py` entry point isn't read, when one shows up.
 fn own_plugin(path: &str, files: &[ChangedFile]) -> bool {
+    // The package root: the first folder (after `src/`, if there is one), or the module itself.
     let parts: Vec<&str> = path
         .split('/')
         .map(|p| p.strip_suffix(".py").unwrap_or(p))
         .collect();
+    let root = match parts.iter().position(|p| *p == "src") {
+        Some(i) => parts.get(i + 1),
+        None => parts.first(),
+    };
     crate::python_config_paths(path)
         .iter()
         .filter(|c| c.ends_with("pyproject.toml") || c.ends_with("setup.cfg"))
         .filter_map(|c| files.iter().find(|f| &f.path == c))
         .filter_map(|f| f.before.as_deref().map(|text| plugin_names(&f.path, text)))
         .flatten()
-        .any(|name| !name.is_empty() && parts.contains(&name.as_str()))
+        .any(|name| !name.is_empty() && root == Some(&name.as_str()))
 }
 
 /// Whether a module named like pytest is a part of a package (`tox/pytest.py`, imported as
