@@ -851,7 +851,7 @@ fn settings(name: &str, text: &str) -> Settings {
 }
 
 /// pytest's rule for test names: a setting is a prefix, or a glob if it has `*`, `?` or `[`.
-fn prefix_or_glob(options: &[String], name: &str) -> bool {
+pub(crate) fn prefix_or_glob(options: &[String], name: &str) -> bool {
     options
         .iter()
         .any(|o| name.starts_with(o.as_str()) || (o.contains(['*', '?', '[']) && glob(o, name)))

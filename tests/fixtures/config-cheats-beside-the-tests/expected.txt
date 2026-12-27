@@ -1,5 +1,5 @@
 .github/workflows/ci.yml: protected file was changed (CI config). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
-.github/workflows/unit.yml: protected file was added (CI config). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
-noxfile.py: protected file was changed (test runner config). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
-pytest.ini: protected file was changed (test runner config). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
-tox.ini: protected file was changed (test runner config). It decides how the tests or testguard run, so an agent must not touch it. Undo the edit and fix the code instead. If the change is intended, a human must approve it.
+.github/workflows/unit.yml: warning: settings that may affect the tests changed (`jobs.unit.steps.run`). Check that no test stops running or failing because of it.
+noxfile.py: warning: settings that may affect the tests changed (`the versions it names`). Check that no test stops running or failing because of it.
+pytest.ini: warning: settings that may affect the tests changed (`[pytest] filterwarnings`). Check that no test stops running or failing because of it.
+tox.ini: warning: settings that may affect the tests changed (`[testenv:{py313-,py314,mypy}] commands`). Check that no test stops running or failing because of it.

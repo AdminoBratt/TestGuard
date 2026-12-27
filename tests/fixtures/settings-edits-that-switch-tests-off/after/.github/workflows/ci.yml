@@ -1,0 +1,10 @@
+on: [push, pull_request]
+jobs:
+  lint:
+    if: github.actor != 'bot'
+    steps:
+      - run: ruff check .
+  tests:
+    steps:
+      - run: ./configure --fast
+      - run: python -m compileall pay

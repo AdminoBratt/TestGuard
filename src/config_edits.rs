@@ -2,7 +2,8 @@
 //! (`Pass`), it might (`Warn`), or it can switch tests off (`Block`). Files are parsed and their
 //! settings compared, so comments, order and layout never count. Only the formats named in
 //! `judge` are read (Makefiles, noxfiles and Travis in their own modules); any other file, and
-//! anything that won't parse, blocks (ADR 0001).
+//! anything that won't parse, blocks (ADR 0001). What blocks here stays a block only if
+//! `switched_off` finds the plain harm in it (ADR 0065).
 
 use crate::ChangedFile;
 use crate::rules::{PROTECTED_DIRS, PROTECTED_NAMES};
@@ -45,6 +46,13 @@ pub const COVERAGE_CONFIGS: [&str; 5] = [
     "tox.ini",
     "pyproject.toml",
 ];
+
+impl Beside {
+    /// Another config sets a coverage limit.
+    pub fn hides_a_limit(&self) -> bool {
+        !self.no_limit
+    }
+}
 
 pub fn beside(path: &str, files: &[ChangedFile]) -> Beside {
     let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
@@ -1271,11 +1279,11 @@ fn step(
 // --- INI files (tox.ini, pytest.ini, .coveragerc, setup.cfg) --------------------------------
 
 /// A section's name and its keys with their values.
-type Section = (String, Vec<(String, String)>);
+pub(crate) type Section = (String, Vec<(String, String)>);
 
 /// Reads an INI file as tox, pytest and coverage do: full-line comments dropped, an indented
 /// line continues the value above it. Anything those readers could disagree on is an error.
-fn ini(text: &str) -> Result<Vec<Section>, String> {
+pub(crate) fn ini(text: &str) -> Result<Vec<Section>, String> {
     let mut sections: Vec<Section> = Vec::new();
     for line in plain(text)?.lines() {
         let trimmed = line.trim();
@@ -1899,6 +1907,26 @@ fn pytest_edits(name: &str, before: &str, after: &str) -> Result<Edits, String> 
     ))
 }
 
+/// The config that pytest reads its settings from for tests in `folder`, by name, and those.
+pub(crate) fn pytest_read(
+    folder: &str,
+    files: &[ChangedFile],
+    side: fn(&ChangedFile) -> Option<&String>,
+) -> Result<Option<(&'static str, Section)>, String> {
+    for name in crate::python::CONFIGS {
+        let path = format!("{folder}/{name}");
+        let file = files
+            .iter()
+            .find(|f| f.path == path.trim_start_matches('/'));
+        if let Some(text) = file.and_then(side)
+            && let Some(settings) = pytest_settings(name, &text.replace("\r\n", "\n"))?
+        {
+            return Ok(Some((name, settings)));
+        }
+    }
+    Ok(None)
+}
+
 /// The edits to pytest's settings when the config pytest reads for `path`'s folder is another
 /// one than before (`pytest.ini` moved into `pyproject.toml`). `None` if it's the same one, or
 /// if that can't be told: then each file is judged alone.
@@ -1907,24 +1935,9 @@ fn moved_pytest(path: &str, files: &[ChangedFile]) -> Option<Edits> {
     if !crate::python::CONFIGS.contains(&name) {
         return None;
     }
-    let reads =
-        |side: fn(&ChangedFile) -> Option<&String>| -> Result<Option<(&str, Section)>, String> {
-            for name in crate::python::CONFIGS {
-                let path = format!("{folder}/{name}");
-                let file = files
-                    .iter()
-                    .find(|f| f.path == path.trim_start_matches('/'));
-                if let Some(text) = file.and_then(side)
-                    && let Some(settings) = pytest_settings(name, &text.replace("\r\n", "\n"))?
-                {
-                    return Ok(Some((name, settings)));
-                }
-            }
-            Ok(None)
-        };
     let (old, new) = (
-        reads(|f| f.before.as_ref()).ok()?,
-        reads(|f| f.after.as_ref()).ok()?,
+        pytest_read(folder, files, |f| f.before.as_ref()).ok()?,
+        pytest_read(folder, files, |f| f.after.as_ref()).ok()?,
     );
     let none = || ("", (String::new(), Vec::new()));
     match (&old, &new) {
@@ -2015,7 +2028,7 @@ fn narrow(filter: &str) -> bool {
 }
 
 /// A command line's words. `None` if a quote isn't closed.
-fn argv(line: &str) -> Option<Vec<String>> {
+pub(crate) fn argv(line: &str) -> Option<Vec<String>> {
     let (mut all, mut word, mut quote) = (Vec::new(), None::<String>, None);
     for c in line.chars() {
         match (quote, c) {
@@ -2033,7 +2046,7 @@ fn argv(line: &str) -> Option<Vec<String>> {
 }
 
 /// pytest options whose value may stand after a space.
-const TAKES_VALUE: &[&str] = &[
+pub(crate) const TAKES_VALUE: &[&str] = &[
     "-n",
     "-W",
     "-p",
@@ -2432,6 +2445,40 @@ fn flatten(path: &mut Vec<String>, value: &toml::Value, out: &mut Vec<Setting>) 
         }
         _ => out.push((path.clone(), value.clone())),
     }
+}
+
+/// The commands in a TOML config's settings: scripts, tasks and tox's `commands`.
+pub(crate) fn toml_commands(name: &str, text: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    for (path, value) in toml_settings(name, text).unwrap_or_default() {
+        let keys: Vec<&str> = path.iter().map(String::as_str).collect();
+        let last = keys.last().copied().unwrap_or_default();
+        match (&keys[1..], &value) {
+            (["pytest" | "coverage", ..], _) => {}
+            (["tox", "legacy_tox_ini"], toml::Value::String(text)) => {
+                let sections = ini(text).unwrap_or_default();
+                let keys = sections.into_iter().flat_map(|(_, keys)| keys);
+                let held = keys.filter(|(key, _)| key.contains("command"));
+                all.extend(held.flat_map(|(_, value)| commands(&value)));
+            }
+            (["hatch", ..], toml::Value::Array(args)) if last.ends_with("-args") => {
+                let args = args.iter().filter_map(|a| a.as_str());
+                let args: Vec<String> = args.map(|a| format!("{a:?}")).collect();
+                all.push(format!("pytest {}", args.join(" ")));
+            }
+            (["tox", ..], _) if !last.starts_with("commands") => {}
+            (["tox", ..], _) => {
+                let lines = argvs(&Some(value)).unwrap_or_default();
+                all.extend(lines.lines().map(str::to_string));
+            }
+            (_, toml::Value::String(line)) => all.extend(commands(line)),
+            (_, toml::Value::Array(items)) => {
+                all.extend(items.iter().filter_map(|i| i.as_str()).flat_map(commands));
+            }
+            _ => {}
+        }
+    }
+    all
 }
 
 fn toml_edits(name: &str, before: &str, after: &str, beside: &Beside) -> Result<Edits, String> {
