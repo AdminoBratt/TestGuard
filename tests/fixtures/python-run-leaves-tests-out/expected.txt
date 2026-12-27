@@ -1,0 +1,6 @@
+another-result/tests/base.py: `PayTestCase::run` can now skip test `test_pay.py::TestPay::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+drops-the-error/tests/base.py: `PayTestCase::_callTestMethod` can now skip test `test_pay.py::TestPay::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+only-some/tests/base.py: `PayTestCase::run` can now skip test `test_pay.py::TestPay::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+reports-a-skip/tests/base.py: `PayTestCase::run` can now skip test `test_pay.py::TestPay::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+returns-early/tests/base.py: `PayTestCase::run` can now skip test `test_pay.py::TestPay::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+wrapped-result/tests/base.py: `PayTestCase::run` can now skip test `test_pay.py::TestPay::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.

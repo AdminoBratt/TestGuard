@@ -313,7 +313,13 @@ struct Modules<'a> {
     by_path: HashMap<&'a str, Arc<python::Module>>,
     /// Those that the other side doesn't have.
     only_here: HashSet<&'a str>,
+    /// `Helpers::skippers` of each file asked for so far.
+    skippers: Mutex<HashMap<String, Skippers>>,
 }
+
+/// The names in a file that can skip a test without being called by it, each with where its skips
+/// are.
+type Skippers = Arc<BTreeMap<String, Skips>>;
 
 impl<'a> std::ops::Deref for Modules<'a> {
     type Target = HashMap<&'a str, Arc<python::Module>>;
@@ -369,6 +375,7 @@ fn unread_modules(files: &[ChangedFile], side: fn(&ChangedFile) -> Option<&str>)
     let mut modules = Modules {
         by_path: HashMap::new(),
         only_here: HashSet::new(),
+        skippers: Mutex::default(),
     };
     for f in python {
         let Some(text) = side(f) else { continue };
@@ -736,6 +743,12 @@ impl Runners {
     ) -> Runners {
         let changed = files.iter().filter(|f| f.before != f.after);
         let changed: HashSet<&str> = changed.map(|f| f.path.as_str()).collect();
+        // A class decorator that takes tests away, in a file the class only imports it from.
+        let strips = changed.iter().filter(|p| python::test_code(p)).any(|p| {
+            let sides = [old.get(p), new.get(p)].into_iter().flatten();
+            let mut code = sides.filter(|m| m.may_skip()).filter_map(|m| m.code());
+            code.any(|c| c.functions.values().any(|f| f.strips > 0))
+        });
         let of = |classes: &TestClasses, modules: &Modules| {
             let mut out: BTreeMap<Found, BTreeMap<String, Found>> = BTreeMap::new();
             for (path, names) in classes {
@@ -822,7 +835,8 @@ impl Runners {
             let still: Vec<&String> = still.map(|(test, _)| test).collect();
             let files = [old, new].map(|m| line(&key.0, &key.1, m));
             let mut files = files.iter().flatten();
-            if still.is_empty() || !files.any(|(path, _)| changed.contains(path.as_str())) {
+            let touched = strips || files.any(|(path, _)| changed.contains(path.as_str()));
+            if still.is_empty() || !touched {
                 continue;
             }
             let skips: [BTreeMap<Found, rules::Skips>; 2] = [&sides[0], &sides[1]].map(|side| {
@@ -1171,7 +1185,21 @@ pub(crate) fn different(files: &Versions) -> Option<HashSet<String>> {
         let text = |c: &python::Code, id: &String| c.functions.get(id).map(|f| f.text.clone());
         let ids = a.functions.keys().chain(b.functions.keys());
         let ids = ids.filter(|id| text(a, id) != text(b, id));
-        names.extend(ids.map(|id| last(id)));
+        // A test can reach a method that skips, or calls what does, by the name of its class alone
+        // (`skippers`).
+        let ids: Vec<&String> = ids.collect();
+        let skips = |c: &python::Code, id| c.functions.get(id).map_or(0, |f| f.skips);
+        let skipping = ids.iter().filter(|id| skips(a, **id) != skips(b, **id));
+        let skipping: HashSet<String> = skipping.map(|id| last(id)).collect();
+        for id in ids {
+            names.insert(last(id));
+            let text = [a, b].map(|c| c.functions.get(id).map_or("", |f| &f.text));
+            if let Some((class, name)) = id.rsplit_once("::")
+                && (skipping.contains(name) || text.iter().any(|t| names_one(t, &skipping)))
+            {
+                names.insert(last(class));
+            }
+        }
         let ids = a.classes.keys().chain(b.classes.keys());
         let ids = ids.filter(|id| a.classes.get(*id) != b.classes.get(*id));
         names.extend(ids.map(|id| last(id)));
@@ -1277,6 +1305,10 @@ struct HelperChecks {
     guards: usize,
     /// How many are written in the test itself.
     direct: usize,
+    /// How many are a `raise`.
+    raises: usize,
+    /// The calls named like an assertion whose function only raises.
+    handed: Vec<String>,
     /// The functions it calls, as called, with how many each holds.
     helpers: Vec<(String, usize)>,
     /// The last part of the name of each, with its file and text.
@@ -1336,6 +1368,12 @@ impl<'a> Helpers<'a> {
             defines: |code, name| code.sources.contains_key(name),
             ..*self
         };
+        for (name, places) in self.skippers(path).iter() {
+            if python::names(&func.text, name) {
+                let places = places.iter().map(|(place, skips)| (place.clone(), *skips));
+                out.skips.extend(places);
+            }
+        }
         let (of, within) = std::mem::take(&mut out.within);
         let rounds = |check: String, source: Option<&python::Source>| {
             let own = source.map(|s| sources.size(path, s, class));
@@ -1404,6 +1442,7 @@ impl<'a> Helpers<'a> {
             }
             let checking = checking && call.checking;
             let around = rounds(String::new(), call.rounds.as_ref()).all;
+            let raised = out.raises;
             out.within = (found.1.clone(), around);
             let mut checks = self.expand(&found.0, helper, class, checking, seen, out);
             if call.inverted {
@@ -1420,12 +1459,16 @@ impl<'a> Helpers<'a> {
             let hollow = helper.noop || module.hollow().any(|h| *h == name);
             let checks_nothing = checks.is_empty() && hollow;
             if let Some(i) = call.check.filter(|_| checks_nothing || !checks.is_empty()) {
-                own[i] = None;
+                let call = own[i].take();
+                if !checks_nothing && out.raises - raised == checks.len() {
+                    out.handed.extend(call.cloned());
+                }
             }
             seen.insert(found, checks_nothing);
             more.extend(checks);
         }
         let own = own.into_iter().flatten().cloned();
+        out.raises += func.raises;
         // The test's own come last, after those of everything it calls.
         out.direct = own.clone().count();
         if !checking {
@@ -1744,8 +1787,183 @@ impl<'a> Helpers<'a> {
         out
     }
 
+    /// The names in `path` that can skip a test which only mentions them: a class with a method that
+    /// skips (a fake the code under test calls), an exception that is a `SkipTest`, a function that
+    /// is handed on (`side_effect=refuse`), and what is made of one of these. Not a class with
+    /// tests: what its tests call is followed (`expand`).
+    ///
+    /// Files can import each other in a circle, so each is read again until none of them changes.
+    /// Stopping a circle where it was entered would let the answer depend on which file came first.
+    fn skippers(&self, path: &str) -> Skippers {
+        let cache = || self.modules.skippers.lock().expect("a lookup panicked");
+        if let Some(found) = cache().get(path) {
+            return found.clone();
+        }
+        let mut order = Vec::new();
+        self.reach(path, &mut HashSet::new(), &mut order);
+        let mut now: HashMap<String, Skippers> = HashMap::new();
+        let mut stale: HashSet<&str> = order.iter().map(|(path, _)| path.as_str()).collect();
+        while !stale.is_empty() {
+            for (path, _) in &order {
+                if !stale.remove(path.as_str()) {
+                    continue;
+                }
+                let next = self.skippers_in(path, &now);
+                if now.get(path).map_or(!next.is_empty(), |was| *was != next) {
+                    let users = order.iter().filter(|(_, from)| from.contains(path));
+                    stale.extend(users.map(|(user, _)| user.as_str()));
+                }
+                now.insert(path.clone(), next);
+            }
+        }
+        let found = now.get(path).cloned().unwrap_or_default();
+        cache().extend(now);
+        found
+    }
+
+    /// The test code each import in `path` can come from.
+    fn imported_code(&self, path: &str) -> Vec<(&'a python::Import, Vec<String>)> {
+        let module: Option<&'a Arc<python::Module>> = self.modules.get(path);
+        let imports = module.into_iter().flat_map(|m| m.imports());
+        let from = imports.map(|import| {
+            let from = match import.name.is_empty() {
+                true => import.as_module(),
+                false => import.module.clone(),
+            };
+            let mut paths = self.modules.paths(path, &from);
+            paths.retain(|p| python::test_code(p));
+            (import, paths)
+        });
+        from.collect()
+    }
+
+    /// `path` and the test code it leads to that isn't in the cache, each after what it imports, with
+    /// the files it imports from.
+    fn reach(
+        &self,
+        path: &str,
+        seen: &mut HashSet<String>,
+        order: &mut Vec<(String, HashSet<String>)>,
+    ) {
+        let known = |path: &str| {
+            let cache = self.modules.skippers.lock().expect("a lookup panicked");
+            cache.contains_key(path)
+        };
+        if !self.modules.contains_key(path) || known(path) || !seen.insert(path.to_string()) {
+            return;
+        }
+        let from = self.imported_code(path).into_iter().flat_map(|(_, p)| p);
+        let from: HashSet<String> = from.collect();
+        for path in &from {
+            self.reach(path, seen, order);
+        }
+        order.push((path.to_string(), from));
+    }
+
+    /// `skippers` of `path` alone, with those of what it imports in `now` or in the cache.
+    fn skippers_in(&self, path: &str, now: &HashMap<String, Skippers>) -> Skippers {
+        let names = python::names;
+        let Some(module) = self.modules.get(path) else {
+            return Skippers::default();
+        };
+        let mut out: BTreeMap<String, Skips> = BTreeMap::new();
+        for (import, paths) in self.imported_code(path) {
+            if python::skip_exception(&import.name) && import.local != import.name {
+                let place = (path.to_string(), import.local.clone());
+                out.insert(import.local.clone(), Skips::from([(place, (1, 0))]));
+            }
+            for from in &paths {
+                let theirs = now.get(from).cloned().or_else(|| {
+                    let cache = self.modules.skippers.lock().expect("a lookup panicked");
+                    cache.get(from).cloned()
+                });
+                let theirs = theirs.unwrap_or_default();
+                for (name, skips) in theirs.iter() {
+                    let local = match import.name.as_str() {
+                        "*" | "" => name,
+                        theirs if theirs == name => &import.local,
+                        _ => continue,
+                    };
+                    out.entry(local.clone()).or_default().extend(skips.clone());
+                }
+            }
+        }
+        if (module.may_skip() || !out.is_empty())
+            && let Some((_, code)) = self.module(path)
+        {
+            let ids = code.functions.keys().filter_map(|id| id.rsplit_once("::"));
+            let with_tests: HashSet<&str> = ids
+                .filter(|(_, name)| name.trim_start_matches('_').starts_with("test"))
+                .map(|(class, _)| class)
+                .collect();
+            for (id, f) in code.functions.iter().filter(|(_, f)| f.skips > 0) {
+                let (class, name) = id.rsplit_once("::").unwrap_or(("", id));
+                if !name.starts_with("test") && !with_tests.contains(class) {
+                    let skips = out.entry(if class.is_empty() { name } else { class }.to_string());
+                    let place = (path.to_string(), id.clone());
+                    skips.or_default().insert(place, (f.skips, f.conditions));
+                }
+            }
+            // Until nothing is added: the maps come in another order each run.
+            let size = |out: &BTreeMap<String, Skips>| out.values().map(|s| s.len()).sum::<usize>();
+            loop {
+                let before = size(&out);
+                for (class, bases) in &code.classes {
+                    if bases.iter().any(|b| python::skip_exception(b)) {
+                        let place = (path.to_string(), class.clone());
+                        out.entry(class.clone()).or_default().insert(place, (1, 0));
+                    }
+                    let of_bases = bases.iter().filter_map(|b| out.get(python::last(b)));
+                    let of_bases: Skips =
+                        of_bases.flatten().map(|(p, s)| (p.clone(), *s)).collect();
+                    if !of_bases.is_empty() {
+                        out.entry(class.clone()).or_default().extend(of_bases);
+                    }
+                }
+                // One that calls or hands on another: `def __init__(self): need_rates()`.
+                for (id, f) in &code.functions {
+                    let (class, name) = id.rsplit_once("::").unwrap_or(("", id));
+                    let own = if class.is_empty() { name } else { class };
+                    if name.starts_with("test") || with_tests.contains(class) {
+                        continue;
+                    }
+                    let used = out.iter().filter(|(name, _)| names(&f.text, name));
+                    let used: Skips = used.flat_map(|(_, s)| s.clone()).collect();
+                    if !used.is_empty() {
+                        out.entry(own.to_string()).or_default().extend(used);
+                    }
+                }
+                // `gateway = FakeGateway()`, `MissingRow = SkipTest`, and for a class too.
+                let functions = &code.functions;
+                let given = code
+                    .sources
+                    .iter()
+                    .filter(|(id, _)| !functions.contains_key(*id));
+                for (id, source) in given {
+                    let id = id.split_once("::").map_or(id.as_str(), |(class, _)| class);
+                    let mut found = Skips::new();
+                    for used in source.names() {
+                        if python::skip_exception(used) {
+                            found.insert((path.to_string(), id.to_string()), (1, 0));
+                        }
+                        let skips = out.get(python::last(used)).into_iter().flatten();
+                        found.extend(skips.map(|(p, s)| (p.clone(), *s)));
+                    }
+                    if !found.is_empty() {
+                        out.entry(id.to_string()).or_default().extend(found);
+                    }
+                }
+                if size(&out) == before {
+                    break;
+                }
+            }
+        }
+        Arc::new(out)
+    }
+
     /// The skips a test gets from the classes its own extends, the nearest first in `classes`: their
-    /// marks, a `__test__` that isn't `True`, and an `__init_subclass__`.
+    /// marks, a `__test__` that isn't `True`, an `__init_subclass__`, and a `run` that leaves tests
+    /// out. And those of a decorator on any of them, its own class too.
     fn class_skips(&self, classes: &[Found]) -> Skips {
         let mut out = Skips::new();
         let mut collected = false;
@@ -1756,9 +1974,46 @@ impl<'a> Helpers<'a> {
             let (marks, collects) = code.class_skips.get(&found.1).copied().unwrap_or_default();
             let off = !collected && collects == Some(false);
             collected |= collects.is_some();
+            if let Some(above) = code.above.get(&found.1) {
+                let skippers = self.skippers(&found.0);
+                for (name, skips) in skippers.iter() {
+                    if python::names(above, name) {
+                        out.extend(skips.clone());
+                    }
+                }
+            }
+            // A metaclass that takes a test out of what it makes.
+            let bases = code.classes.get(&found.1).into_iter().flatten();
+            for meta in bases.filter_map(|b| b.strip_prefix("metaclass=")) {
+                for hook in ["__new__", "__init__", "__prepare__"] {
+                    let by = self.method(&found.0, meta, hook, &mut HashSet::new());
+                    let Some(by) = by else { continue };
+                    let of = self.module(&by.0);
+                    let f = of.and_then(|(_, code)| code.functions.get(&by.1));
+                    if let Some(f) = f.filter(|f| f.strips > 0) {
+                        out.insert(by, (f.strips, 0));
+                    }
+                }
+            }
+            for name in code.wraps.get(&found.1).into_iter().flatten() {
+                let Some(by) = self.resolve(&found.0, name, ("", "")) else {
+                    continue;
+                };
+                let of = self.module(&by.0);
+                let f = of.and_then(|(_, code)| code.functions.get(&by.1));
+                if let Some(f) = f.filter(|f| f.skips + f.strips > 0) {
+                    out.insert(by, (f.skips + f.strips, f.conditions));
+                }
+            }
             // The class's own are in the count of its tests.
             if i == 0 {
                 continue;
+            }
+            for name in python::RUNNERS {
+                let id = format!("{}::{name}", found.1);
+                if let Some(f) = code.functions.get(&id).filter(|f| f.skips > 0) {
+                    out.insert((found.0.clone(), id), (f.skips, f.conditions));
+                }
             }
             let id = format!("{}::__init_subclass__", found.1);
             let hook = code.functions.get(&id).map_or(0, |f| f.skips);
@@ -1999,21 +2254,31 @@ impl<'a> Helpers<'a> {
             here: source.written().1,
             ..Default::default()
         };
-        self.cases(path, source, class, &mut HashSet::new(), &mut out);
+        self.cases(
+            path,
+            source,
+            class,
+            false,
+            &mut Default::default(),
+            &mut out,
+        );
         out
     }
 
-    /// Adds that size to `out`.
+    /// Adds that size to `out`. What makes cases and what only picks them (`picking`) are each
+    /// followed once, apart, so the size doesn't depend on which of them comes first.
     fn cases(
         &self,
         path: &str,
         source: &python::Source,
         class: (&str, &str),
-        seen: &mut HashSet<(String, String)>,
+        picking: bool,
+        seen: &mut [HashSet<Found>; 2],
         out: &mut rules::CaseSize,
     ) {
         out.entries = out.entries.saturating_add(source.entries);
         out.gates = out.gates.saturating_add(source.gates);
+        out.other |= source.other;
         for name in &source.uses {
             let found = self.resolve(path, name, class);
             let Some(found) = found else {
@@ -2022,17 +2287,29 @@ impl<'a> Helpers<'a> {
                 }
                 continue;
             };
-            if seen.insert(found.clone())
+            if seen[usize::from(picking)].insert(found.clone())
                 && let Some((_, code)) = self.module(&found.0)
                 && let Some(source) = code.sources.get(&found.1)
             {
-                self.cases(&found.0, source, class, seen, out);
+                self.cases(&found.0, source, class, picking, seen, out);
             }
+        }
+        for name in &source.picks {
+            let mut size = rules::CaseSize::default();
+            if let Some(found) = self.resolve(path, name, class)
+                && seen[1].insert(found.clone())
+                && let Some((_, code)) = self.module(&found.0)
+                && let Some(source) = code.sources.get(&found.1)
+            {
+                self.cases(&found.0, source, class, true, seen, &mut size);
+            }
+            out.picked = out.picked.saturating_add(size.entries + size.picked);
+            out.gates = out.gates.saturating_add(size.gates);
         }
         for args in &source.zips {
             let sizes = args.iter().map(|arg| {
                 let mut size = rules::CaseSize::default();
-                self.cases(path, arg, class, seen, &mut size);
+                self.cases(path, arg, class, picking, seen, &mut size);
                 size
             });
             let sizes: Vec<_> = sizes.collect();
@@ -2047,6 +2324,8 @@ impl<'a> Helpers<'a> {
             let shortest = known.map(|(_, s)| s).min_by_key(|s| s.entries);
             if let Some(size) = shortest.or(sizes.first()) {
                 out.entries = out.entries.saturating_add(size.entries);
+                out.other |= size.other;
+                out.picked = out.picked.saturating_add(size.picked);
                 out.unknown.extend(size.unknown.iter().cloned());
             }
         }
@@ -2483,6 +2762,8 @@ fn python_tests(
             checks: found.checks,
             guards: found.guards,
             direct: found.direct,
+            raises: t.func.raises,
+            handed: found.handed,
             helpers: found.helpers,
             helper_code: found.helper_code,
             rounds: found.rounds,
@@ -2714,6 +2995,8 @@ fn tests_in(files: &[Parsed], modules: &[(String, String)]) -> Vec<rules::Test> 
                 code: "".into(),
                 calls_itself: HashSet::new(),
                 direct: 0,
+                raises: 0,
+                handed: Vec::new(),
                 helpers: Vec::new(),
                 skips: t.skips + helper_skips.len(),
                 module_skips: 0,

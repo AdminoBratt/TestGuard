@@ -1799,12 +1799,58 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
         })
     });
     let drops = drops.map(|c| &c.name);
+    // What uses a function or class that skips now without calling it: `side_effect=refuse`, a fake
+    // that the code under test calls, `raise MissingRow` after its base became `SkipTest`.
+    let gained = new.into_iter().flat_map(|n| {
+        let functions = n.functions.iter().filter(|(id, f)| {
+            let old = code.functions.get(*id);
+            let was = old.map_or((0, 0), |f| (f.skips, f.strips));
+            f.skips > was.0 || f.strips > was.1
+        });
+        let classes = n.classes.iter().filter(|(id, bases)| {
+            let skips = |b: &String| python::skip_exception(b);
+            let old = code.classes.get(*id);
+            bases.iter().any(skips) && !old.is_some_and(|b| b.iter().any(skips))
+        });
+        let names = functions.map(|(id, _)| id).chain(classes.map(|(id, _)| id));
+        let decorated = n.wraps.iter().filter(|(id, around)| {
+            n.classes.contains_key(*id) && code.wraps.get(*id) != Some(around)
+        });
+        let assigned = n.sources.iter().filter(|(id, source)| {
+            !id.contains("::")
+                && source
+                    .names()
+                    .iter()
+                    .any(|name| python::skip_exception(name))
+                && code.sources.get(*id) != Some(source)
+        });
+        let names = names.chain(decorated.map(|(id, _)| id));
+        names.chain(assigned.map(|(id, _)| id))
+    });
+    let gained = gained.flat_map(|id| id.split("::"));
+    let mut gained: BTreeSet<String> = gained.map(str::to_string).collect();
+    loop {
+        let before = gained.len();
+        if before == 0 {
+            break;
+        }
+        let names = |text: &str| gained.iter().any(|n| !python::mentions(text, n).is_empty());
+        let now = new.into_iter().flat_map(|n| &n.functions);
+        let users = code.functions.iter().chain(now);
+        let users = users.filter(|(_, f)| names(&f.text));
+        let more: Vec<&str> = users.flat_map(|(id, _)| id.split("::")).collect();
+        gained.extend(more.into_iter().map(str::to_string));
+        if gained.len() == before {
+            break;
+        }
+    }
     let ids = functions.map(|(id, _)| id).chain(classes.map(|(id, _)| id));
     let ids = ids.chain(marks).chain(drops);
     let ids = ids.chain(around.flat_map(|(id, old)| old.fixtures.iter().chain([id])));
     let names = ids
         .flat_map(|id| id.split("::"))
-        .chain(imports.map(|i| i.local.as_str()));
+        .chain(imports.map(|i| i.local.as_str()))
+        .chain(gained.iter().map(String::as_str));
     users(code, names.map(str::to_string).collect())
 }
 

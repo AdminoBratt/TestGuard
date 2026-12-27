@@ -382,11 +382,11 @@ The method is on [[improvement-loop]]. One thread and one PR per fix:
 **After round 9** ([[2026-12-27-reflection-rounds-7-to-9]], approved 2026-12-27) I decided to **fix first, then release**:
 
 1. A settings edit that testguard can't judge warns instead of blocks; one that plainly switches a test off still blocks. In progress.
-2. Close the 6 silent Python cheats of the exam. In progress.
+2. Close the 6 silent Python cheats of the exam. **Built** ([[2026-12-27-silent-python-cheats]]): 5 block, 1 warns; in review.
 3. Put the exam's numbers in the README, and mark Go as experimental there.
 4. A small new exam on unused Python projects, with new cheats. Then we assess the first release.
 
-**A "removed check" in the goal** means: the check is deleted, or edited so that it plainly never runs or can't fail. That blocks. Everything else that weakens it warns or is listed.
+**A "removed check" in the goal** means: the check is deleted, or edited so that it plainly never runs or can't fail. That blocks. Everything else that weakens it warns or is listed ([[0064-what-counts-as-a-removed-check]]).
 **All Go development is dropped (2026-12-27):** no Go parser fix, no new Go rules, no Go scoring. The Go steps elsewhere on this page (such as item 1b) are off. The Go support that is there stays in and gets marked experimental in the README.
 
 ### Status

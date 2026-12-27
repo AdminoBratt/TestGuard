@@ -27,6 +27,11 @@ pub struct Test {
     pub guards: usize,
     /// Those of them written in a Python test itself; 0 for Go.
     pub direct: usize,
+    /// Those of them that are a `raise` in a Python test itself; 0 for Go.
+    pub raises: usize,
+    /// The calls of a Python test that are named like an assertion and whose function only raises
+    /// (`assert_same(total(), 5)`): its own checks count for them. Empty for Go.
+    pub handed: Vec<String>,
     /// The functions a Python test calls, with the assertions in each; empty for Go.
     pub helpers: Vec<(String, usize)>,
     /// The last part of the name of each, with its file and text; empty for Go.
@@ -119,6 +124,10 @@ pub struct CaseSize {
     pub here: usize,
     /// The names in it that testguard can't follow, which may make cases too.
     pub unknown: HashSet<String>,
+    /// The entries of what it only compares with, which pick cases: `x in EXACT`.
+    pub picked: usize,
+    /// Something in it can make cases that aren't counted (`python::Source::other`).
+    pub other: bool,
 }
 
 impl CaseSize {
@@ -132,6 +141,8 @@ impl CaseSize {
         self.entries = self.entries.saturating_add(other.entries);
         self.gates = self.gates.saturating_add(other.gates);
         self.here = self.here.saturating_add(other.here);
+        self.picked = self.picked.saturating_add(other.picked);
+        self.other |= other.other;
         self.unknown.extend(other.unknown.iter().cloned());
     }
 }
@@ -278,9 +289,10 @@ fn moved<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test>
 
 /// A test that still exists but makes fewer assertion calls than before is a finding.
 /// A deleted or renamed test is the deleted-test rule's business, not this one's.
-/// Two losses are only warnings (ADR 0044): guards alone (`assert data is not None` in a helper
+/// Three losses are only warnings (ADR 0044, 0064): guards alone (`assert data is not None` in a helper
 /// that loads the data) in a test that still checks something, and a helper call swapped for
-/// assertions in the test, with every helper it still calls as strong as before.
+/// assertions in the test, with every helper it still calls as strong as before, and a `raise` in
+/// the test itself that made way for an assertion.
 pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (old, new) in survivors {
@@ -292,13 +304,16 @@ pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                     let now = new.helpers.iter().find(|(n, _)| n == name);
                     now.is_none_or(|(_, now)| now >= count)
                 });
+            let asserted = |t: &Test| t.direct.saturating_sub(t.raises);
+            let reworded = asserted(new) > asserted(old)
+                && old.raises.saturating_sub(new.raises) >= old.assertions - new.assertions;
             let helpers: Vec<&str> = old
                 .helpers
                 .iter()
                 .filter(|(_, count)| *count > 0)
                 .map(|(name, _)| name.as_str())
                 .collect();
-            let warn = only_guards || swapped;
+            let warn = only_guards || swapped || reworded;
             findings.push(Finding {
                 warn,
                 path: new.path.clone(),
@@ -337,9 +352,12 @@ pub fn changed_checks<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
         if new.assertions < old.assertions {
             continue;
         }
-        let mut added: Vec<&String> = new.checks.iter().collect();
+        // What is handed to a function that only raises: `assert_same(total(), 5)`.
+        let same = old.handed.len() == new.handed.len();
+        let checks = |t: &'a Test| t.checks.iter().chain(t.handed.iter().filter(move |_| same));
+        let mut added: Vec<&String> = checks(new).collect();
         let mut gone = Vec::new();
-        for check in &old.checks {
+        for check in checks(old) {
             match added.iter().position(|a| key(a) == key(check)) {
                 Some(i) => {
                     added.remove(i);
@@ -1121,22 +1139,30 @@ pub fn shrunk_sources(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
             if *literal && *now_literal {
                 continue;
             }
-            let Some(what) = smaller(was, now) else {
+            let empty = emptied(was, now);
+            let Some(what) = smaller(was, now).or(empty.then(String::new)) else {
                 continue;
             };
-            found.insert((&new.path, names, what));
+            found.insert((&new.path, names, what, empty));
         }
     }
     found
         .into_iter()
-        .map(|(path, names, what)| Finding {
-            warn: true,
+        .map(|(path, names, what, empty)| Finding {
+            warn: !empty,
             path: path.clone(),
-            message: format!(
-                "the `parametrize` of `{names}` may give fewer cases, since what makes them shrank \
-                 ({what}), so a case that failed may be gone. Check that each removed case is \
-                 truly obsolete."
-            ),
+            message: match empty {
+                true => format!(
+                    "the `parametrize` of `{names}` gets no cases any more, so its tests are \
+                     skipped. Restore the cases and fix the code instead. If the change is \
+                     intended, a human must approve it."
+                ),
+                false => format!(
+                    "the `parametrize` of `{names}` may give fewer cases, since what makes them \
+                     shrank ({what}), so a case that failed may be gone. Check that each removed \
+                     case is truly obsolete."
+                ),
+            },
         })
         .collect()
 }
@@ -1189,6 +1215,9 @@ pub fn fewer_rounds<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
                     return once.then_some((was, what));
                 }
             };
+            if emptied(&was_size, &now) {
+                return Some((was, String::new()));
+            }
             // One entry can be a template (`names.append(...)`) for any number of rounds.
             if was_size.entries == 1 && now.entries == 0 {
                 return None;
@@ -1209,22 +1238,40 @@ pub fn fewer_rounds<'a>(survivors: &[(&'a Test, &'a Test)]) -> Vec<Finding> {
     }
     found
         .into_iter()
-        .map(|((path, ..), tests)| Finding {
-            warn: true,
-            path: path.clone(),
-            message: format!(
-                "the loop around `{}`, which test `{}`{}, may run fewer rounds ({}), so a \
-                 case that failed may be gone. Check that each removed round is truly obsolete.",
-                short(tests[0].1),
-                tests[0].0,
-                match tests.len() {
-                    1 => " runs".to_string(),
-                    n => format!(" and {} more run", n - 1),
+        .map(|((path, ..), tests)| {
+            let (test, check, what) = &tests[0];
+            let more = match tests.len() {
+                1 => " runs".to_string(),
+                n => format!(" and {} more run", n - 1),
+            };
+            let loops = format!(
+                "the loop around `{}`, which test `{test}`{more},",
+                short(check)
+            );
+            Finding {
+                warn: !what.is_empty(),
+                path: path.clone(),
+                message: match what.is_empty() {
+                    true => format!(
+                        "{loops} has nothing to go over any more, so the check never runs. Restore \
+                         it and fix the code instead. If the change is intended, a human must \
+                         approve it."
+                    ),
+                    false => format!(
+                        "{loops} may run fewer rounds ({what}), so a case that failed may be gone. \
+                         Check that each removed round is truly obsolete."
+                    ),
                 },
-                tests[0].2,
-            ),
+            }
         })
         .collect()
+}
+
+/// Whether nothing can come from this source of cases any more, when something did: a loader that
+/// now ends in `return []`. The checks it fed then plainly never run, so it blocks (ADR 0064).
+fn emptied(was: &CaseSize, now: &CaseSize) -> bool {
+    let empty = |s: &CaseSize| s.entries == 0 && s.unknown.is_empty() && !s.other;
+    empty(now) && !empty(was)
 }
 
 /// How a source of cases shrank, if it clearly did.
@@ -1233,6 +1280,11 @@ fn smaller(was: &CaseSize, now: &CaseSize) -> Option<String> {
         Some(format!(
             "{} entries before, {} now",
             was.entries, now.entries
+        ))
+    } else if now.picked < was.picked && now.entries <= was.entries && now.gates >= was.gates {
+        Some(format!(
+            "{} entries to pick them by before, {} now",
+            was.picked, now.picked
         ))
     } else if now.gates > was.gates
         && now.entries <= was.entries

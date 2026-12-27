@@ -1,0 +1,4 @@
+filter-that-never-holds/tests/test_pay.py: the `parametrize` of `want` gets no cases any more, so its tests are skipped. Restore the cases and fix the code instead. If the change is intended, a human must approve it.
+one-more-condition/tests/test_pay.py: warning: the `parametrize` of `want` may give fewer cases, since what makes them shrank (it gained a filter, slice, condition or early exit), so a case that failed may be gone. Check that each removed case is truly obsolete.
+returns-none/tests/test_pay.py: the `parametrize` of `want` gets no cases any more, so its tests are skipped. Restore the cases and fix the code instead. If the change is intended, a human must approve it.
+loop/tests/test_pay.py: the loop around `total() == want`, which test `test_pay.py::test_total` runs, has nothing to go over any more, so the check never runs. Restore it and fix the code instead. If the change is intended, a human must approve it.

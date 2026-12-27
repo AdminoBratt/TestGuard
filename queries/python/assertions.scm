@@ -26,3 +26,7 @@
     attribute: (identifier) @name)
   (#eq? @module "pytest")
   (#match? @name "^(raises|warns|deprecated_call)$")) @assertion
+
+; `if missing: raise AssertionError(missing)`. python.rs keeps those that fail the test
+; (`fails_test`).
+(raise_statement) @raise

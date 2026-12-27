@@ -23,10 +23,11 @@
   (#match? @module "^(sys|os)$")
   (#match? @name "^_?exit$")) @skip
 
-; `self.skipTest()`, on any object.
+; `self.skipTest()`, on any object, and what a `run()` of its own reports to unittest:
+; `result.addSkip(self, "...")`.
 (call
   function: (attribute attribute: (identifier) @name)
-  (#eq? @name "skipTest")) @skip
+  (#match? @name "^(skipTest|addSkip|addExpectedFailure)$")) @skip
 
 ; `metafunc.parametrize("x", [])` in `pytest_generate_tests`, or any `parametrize` call with
 ; an empty literal list of values, comments aside: the tests get no cases, so pytest skips them.
