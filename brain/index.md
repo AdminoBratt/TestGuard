@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-27-learn-from-approvals-trial]]: replay of 12,000 commits in 20 new projects: asking after repeated approvals saves 2% of blocks safely, 13% only by hiding lost assertions; dropped by Admino
 - [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
 
 - [[2026-12-27-readme-for-release]]: the README gets the small exam numbers and the "not a security barrier" line
