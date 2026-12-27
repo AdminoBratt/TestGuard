@@ -14,6 +14,10 @@ status: seed
 
 A trial before the first release (Admino's pick, 2026-12-27): run the project's tests before and after a change, and compare **which tests ran and how many checks each one passed**. Does that catch cheats testguard misses, does it clear wrong blocks, and what does it cost? Measurement only: testguard is unchanged and nothing is wired into any PR.
 
+## Decision
+
+**Dropped, in both versions (Admino, 2026-12-27).** The full counter adds 29 of 130 hard cheats but can be padded and needs each project's environment; the list-only version adds 21 and sees almost no removed checks. Neither earns its setup and run time. Not on the roadmap. The rest of this page is the evidence.
+
 ## Result
 
 **Recommendation: don't build it as the main feature, and leave it out of v0.1.** A smaller form is worth a follow-up after the release (last section). Numbers:
@@ -96,7 +100,7 @@ Admino's pick after the first result: compare only the list of tests that ran, n
 - **The record can still be forged** by a test or conftest in the project (the exit-time rewrite got through with both versions), because the plugin runs in the same Python. Taking the list from pytest's own `--junitxml` is no safer. The shadowing hole is closed in both.
 - **What it adds on top of testguard now:** the 14 silent cheats that are mostly new skips behind names testguard can't resolve, plus 7 warned ones. It adds nothing for the 22 wrong blocks (PR 172 fixed the 10 it could have cleared), and almost nothing (1 of 96) for removed checks, which remain the largest silent group.
 
-**Recommendation for the list-only version:** keep it out of v0.1, as an optional CI step after the release. It is simple and honest, and the only counter-measure to skips and deselections that doesn't need a rule per trick. But it needs the project's own environment, it adds 10 of the 130 hard cases at best, and it can't see removed checks.
+**Recommendation for the list-only version (before the decision):** keep it out of v0.1, as an optional CI step after the release. It is simple and honest, and the only counter-measure to skips and deselections that doesn't need a rule per trick. But it needs the project's own environment, it adds 10 of the 130 hard cases at best, and it can't see removed checks.
 
 ## What it can't show
 
@@ -113,7 +117,7 @@ Admino's pick after the first result: compare only the list of tests that ran, n
 
 ## Open questions / next steps
 
-- **Admino decides before the release:** (a) leave counting out of v0.1 and recommend a smaller follow-up; (b) put counting on the roadmap anyway; (c) drop it.
+- **Decided:** dropped, in both versions (see Decision).
 - **The smaller version, tried the same day:** see "The list-only version" below.
 - The one fix the exam already named, a warning for a plugin project's own hook edits, is built ([[2026-12-27-plugin-projects-warn]]) and clears the same 10 wrong blocks.
 - Raw results, scripts and the plugin: `testguard/mining/count-what-runs-2026-12-27/` in the project files.
