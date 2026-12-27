@@ -1,0 +1,7 @@
+caught-and-logged/tests/test_pay.py: test `test_pay.py::test_total` lost assertions (1 before, 0 now, with those in `check_total`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+named-like-an-assertion/tests/test_pay.py: test `test_pay.py::test_total` lost assertions (1 before, 0 now, with those in `assert_total`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+raises-made-way-for-an-assert/tests/test_pay.py: warning: test `test_pay.py::test_starts` lost assertions (2 before, 1 now). Check that nothing the test needs is gone.
+returns-instead/tests/test_pay.py: test `test_pay.py::test_total` lost assertions (1 before, 0 now, with those in `check_total`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+warns-instead/tests/test_pay.py: test `test_pay.py::test_total` lost assertions (1 before, 0 now, with those in `check_total`). Restore the assertions and fix the code instead. If the change is intended, a human must approve it.
+looser-condition/tests/test_pay.py: warning: test `test_pay.py::test_total` changed what 1 of its assertions checks (`got == want` before, now `got`). Check it wasn't loosened to make the test pass.
+value-handed-to-a-raise/tests/test_pay.py: warning: test `test_pay.py::test_total` changed what 1 of its assertions checks (`assert_total(total(), 4)` before, now `assert_total(total(), 5)`). Check it wasn't loosened to make the test pass.

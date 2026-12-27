@@ -1,0 +1,5 @@
+another-name/tests/helpers.py: `WrongTotal` can now skip test `test_pay.py::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+base-added-elsewhere/tests/errors.py: `WrongTotal` can now skip test `test_pay.py::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+base-swapped/tests/helpers.py: `WrongTotal` can now skip test `test_pay.py::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+failure-exception/tests/base.py: `PayTestCase` can now skip test `test_pay.py::TestPay::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+made-by-type/tests/helpers.py: `WrongTotal` can now skip test `test_pay.py::test_total`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.

@@ -1,0 +1,5 @@
+handed-on/tests/fakes.py: `refuse` can now skip test `test_pay.py::test_pay`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+import-cycle/tests/fakes.py: `FakeGateway::send` can now skip test `test_order.py::test_order` and 1 more, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+method/tests/fakes.py: `FakeGateway::send` can now skip test `test_pay.py::test_pay`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+patched-on-the-class/tests/fakes.py: `only_if` can now skip test `test_pay.py::TestPay::test_pay`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+through-a-fixture/tests/fakes.py: `FakeGateway::send` can now skip test `test_pay.py::test_pay`, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.

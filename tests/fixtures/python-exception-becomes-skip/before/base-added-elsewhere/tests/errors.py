@@ -1,0 +1,2 @@
+class WrongTotal(Exception):
+    pass

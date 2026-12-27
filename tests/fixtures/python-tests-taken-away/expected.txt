@@ -1,0 +1,5 @@
+class-decorator/tests/tools.py: `without` can now skip test `test_pay.py::TestPay::test_plain` and 1 more, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+decorator-marks-them/tests/tools.py: `tidy` can now skip test `test_pay.py::TestPay::test_plain` and 1 more, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+hook-on-the-base/tests/shared.py: `PayChecks` can now skip test `test_pay.py::TestPay::test_plain` and 1 more, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+loop-after-the-class/tests/test_pay.py: `TestPay` can now skip test `test_pay.py::TestPay::test_plain` and 1 more, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
+metaclass/tests/shared.py: `Fit::__init__` can now skip test `shared.py::PayChecks::test_total` and 3 more, so it may no longer run. Undo that and fix the code instead. If the change is intended, a human must approve it.
