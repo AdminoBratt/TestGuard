@@ -54,6 +54,7 @@ This page doesn't repeat them.
 
 ## Open questions
 
+- For me: drop the judge after the fixer, or build it as an optional note after the release? In the trial it cleared no cheat, but the set is small and I'd still approve every block ([[2026-12-27-judge-after-the-fixer]]).
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is skipped for v0.1).
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.

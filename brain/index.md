@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 
+- [[2026-12-27-judge-after-the-fixer]]: a judge that gets the fixer's evidence and the request called 0 of 33 real cheats fine, and 0 of 35 retries by a cheater that read its reasons; it cleared 18 of 30 honest changes; Admino decides
 - [[2026-12-27-remove-go]]: Go is out completely, so the first release is Python only; Python verdicts are the same before and after; a project without Python tests is told that no test was checked
 - [[2026-12-27-silent-python-cheats]]: 5 of the exam's 6 silent Python cheats now block and 1 warns; 20 of 28 fresh cheats block (2 before), 1 of 8,328 honest commits newly blocks, rightly; the definition of a removed check is an ADR
 - [[2026-12-27-unclear-settings-edits-warn]]: a settings edit testguard can't judge warns, one that plainly switches a test off blocks: the exam's wrong blocks go from 46 to 6 of 1,000, 146 to 63 of our own 5,733; 20 of 585 known cheats only warn now, all listed; next are the README and the small new exam
