@@ -1,0 +1,5 @@
+[project]
+name = "pytest-pay"
+
+[project.entry-points.pytest11]
+pay = "pay.plugin"
