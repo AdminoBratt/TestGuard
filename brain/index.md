@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-27-deleted-with-code-trial]]: softening a test deleted with its code clears 22 of 777 blocks and 1 of 42 cheats slips; not recommended as designed
 - [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
 
 - [[2026-12-27-readme-for-release]]: the README gets the small exam numbers and the "not a security barrier" line
