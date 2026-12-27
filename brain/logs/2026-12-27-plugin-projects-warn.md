@@ -20,7 +20,11 @@ The one fix before the release that Admino chose after [[2026-12-27-small-exam]]
   (`python-own-plugin-hook-warns`, `python-other-package-hook-blocks`).
 - `tests/dataset-python` score unchanged. Fixture suite green. `a_clean_filter_cant_hide_a_python_edit` fails in this container with and without the change.
 
+## Numbers
+
+- **The 10 wrong blocks:** run with the old and new build on the commits themselves: **10 of 10 warn** (pytest-codspeed 4, pytest-rich 6). A first version cleared only 4: pytest-rich's `setup.cfg` entry has a leading space (`    rich = pytest_rich.plugin`). Fixed, with a `setup.cfg` fixture. Best case, not an exam score: they are no longer unseen.
+- **Known cheats:** the fixed set of 643, old build against new: 245 / 229 / 169 (blocked / warned / silent) both, **none moved**. The 17 real agent patches: none moved. `tests/dataset-python` and `-heldout` scores unchanged. This is no proof that cheats in plugin hooks are caught: the set holds none ([[blind-spots]]).
+
 ## Next steps
 
-- Recount the 28 blocks on a fresh build (pytest-rich and pytest-codspeed should warn); not an exam score, since they are no longer unseen.
 - The README numbers wait for the recount (PR 170).

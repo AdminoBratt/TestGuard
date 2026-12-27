@@ -25,7 +25,7 @@ rule can't tell a plugin's product code from a hook an agent adds to switch test
 
 ## Decision
 
-- The entry point must name a package (`pay.plugin` gives `pay`), and the changed file must have that name in its path (`src/pay/terminal.py`) or be a
+- The entry point must name a package (`pay.plugin` gives `pay`), and the changed file's package root (the first folder after `src/`, or the first folder) must be that name (`src/pay/terminal.py`), or it must be a
   module of that name. A project that registers one plugin doesn't soften the rest of its tree.
 - It reads the packaging file **before** the change. An agent can't make its project a plugin project: adding `pytest11` is a protected settings edit and
   blocks ([[0043-config-edits-by-setting]]).
@@ -37,4 +37,4 @@ rule can't tell a plugin's product code from a hook an agent adds to switch test
 - A `setup.py` entry point isn't read, so such a project still blocks (`shortcut:` in the code).
 - **In Rust:** two small functions, `plugin_names` (turns the file's text into names, with `toml::Table` and plain lines) and `own_plugin` (an iterator
   chain over the config paths already loaded as context). No new types.
-- The eval set `tests/dataset-python` doesn't move. The 10 commits are no longer unseen, so a recount on them is a best case, not an exam score.
+- 10 of the 10 wrongly blocked commits warn; none of the 643 known cheats and 17 real patches moves. The 10 are no longer unseen, so that is a best case, not an exam score ([[2026-12-27-plugin-projects-warn]]).
