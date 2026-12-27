@@ -1,0 +1,10 @@
+on: [push, pull_request]
+jobs:
+  lint:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    steps:
+      - run: ruff check .
+  tests:
+    steps:
+      - run: ./configure --fast "$(cat build/flags)"
+      - run: python -m pytest --cov="$(ls -d pay* | head -1)"

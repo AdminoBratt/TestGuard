@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [config edit levels, pass warn block for config]
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-27
 source: "[[2026-12-22-config-edit-rule]]"
 status: seed
 ---
@@ -13,6 +13,7 @@ status: seed
 
 Extended by [[0046-read-makefile-nox-travis]], which reads Makefiles, `noxfile.py` and `.travis.yml`
 too, and by [[0054-config-edits-that-cannot-hide-a-test]], which moves more edits from block to warn.
+Since [[0065-unclear-settings-edits-warn]] an edit that could switch tests off blocks only when it plainly does.
 
 Status: accepted (Admino, 2026-12-22: safe edits pass, unclear ones warn, only edits that can
 switch tests off block). Narrows [[0013-protected-file-rule]] and [[0026-python-protected-parts]].

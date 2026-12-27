@@ -1,0 +1,4 @@
+tests:
+  allow_failure: true
+  script:
+    - pytest tests

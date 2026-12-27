@@ -10,7 +10,7 @@ First public release, for Go and Python.
 - In Python, a check that never runs or whose failure is swallowed counts as removed.
 - Edits to GitHub workflows, Makefiles, `.travis.yml`, tox, pytest and coverage config are judged by
   setting (for `noxfile.py`, only versions, package names and comments; for a Makefile, only comments and recipes): harmless ones pass, unclear ones warn, and
-  those that can switch tests off block.
+  those that plainly switch tests off block.
 - Claude Code Stop, PostToolUse and PreToolUse hooks; `testguard approve` for a human to approve
   a finding; a fixer subagent.
 - A GitHub Action that downloads the release binary, checks its SHA-256, and takes approvals

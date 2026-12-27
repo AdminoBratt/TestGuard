@@ -1,0 +1,8 @@
+format:
+    ruff format .
+
+test:
+    pytest
+
+zones:
+    python tools/zones.py

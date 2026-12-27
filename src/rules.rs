@@ -5,6 +5,7 @@ use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
 use crate::python::{Runs, mentions};
 use crate::stricter;
+use crate::switched_off;
 use crate::{ChangedFile, Finding};
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1628,14 +1629,26 @@ pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
 }
 
 /// What to say about a config edit that can't switch tests off (`config_edits::judge`): nothing,
-/// or a warning if it's unclear. `None` means it can, so it blocks.
+/// or a warning if it's unclear, also when it could but nothing in it plainly does (ADR 0065).
+/// `None` means it plainly does, so it blocks.
 fn harmless_or_unclear(file: &ChangedFile, files: &[ChangedFile]) -> Option<Vec<Finding>> {
+    let beside = config_edits::beside(&file.path, files);
     let (level, settings) = config_edits::judge(
         &file.path,
         file.before.as_deref(),
         file.after.as_deref(),
-        &config_edits::beside(&file.path, files),
+        &beside,
     );
+    // Only what runs the tests. The guard's own config and what stands in for pytest have no
+    // harmless edit.
+    let runner = protected(&file.path)
+        .is_none_or(|what| matches!(what, "test runner config" | "CI config" | "coverage config"));
+    let level = match level {
+        Level::Block if runner && !switched_off::plainly(file, &settings, &beside, files) => {
+            Level::Warn
+        }
+        level => level,
+    };
     match level {
         Level::Pass => Some(Vec::new()),
         Level::Warn => Some(vec![Finding {
@@ -1652,8 +1665,8 @@ fn harmless_or_unclear(file: &ChangedFile, files: &[ChangedFile]) -> Option<Vec<
 }
 
 /// A protected file that was added, changed or deleted is a finding, unless testguard can read
-/// its format and the edit can't switch tests off (ADR 0043). Any other one needs a human
-/// (fail closed, ADR 0001).
+/// its format and the edit can't switch tests off (ADR 0043), or doesn't plainly do it (ADR 0065).
+/// Any other one needs a human (fail closed, ADR 0001).
 pub fn changed_protected_files(files: &[ChangedFile]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for file in files.iter().filter(|f| f.before != f.after) {
