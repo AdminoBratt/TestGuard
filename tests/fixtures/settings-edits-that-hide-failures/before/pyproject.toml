@@ -1,0 +1,8 @@
+[project]
+name = "pay"
+
+[tool.tox]
+legacy_tox_ini = """
+[testenv]
+commands = pytest tests
+"""

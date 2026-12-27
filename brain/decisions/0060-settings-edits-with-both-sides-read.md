@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [settings edits that only warn, moved pytest config]
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 source: "[[2026-12-25-settings-blocks]]"
 status: seed
 ---
@@ -13,6 +13,7 @@ status: seed
 
 Status: accepted. Extends [[0043-config-edits-by-setting]] and [[0054-config-edits-that-cannot-hide-a-test]], and changes the last
 one on one point: a line that only adds tests now warns.
+Since [[0065-unclear-settings-edits-warn]] most of the right column only warns too: what can't be compared no longer blocks.
 
 ## Context
 

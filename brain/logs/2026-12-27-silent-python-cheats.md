@@ -44,6 +44,8 @@ The six cheats:
   one service out of the generated cases, which now warns.
 - **The timings are higher than on earlier days for the old build too** (106 ms against 84 to 95): another machine, so only the comparison counts. 8 of the 100 ordinary commits are over 10% slower.
 
+- **"Before" is the build before the settings fix** ([[2026-12-27-unclear-settings-edits-warn]]), which was merged while this ran. After merging it in, all tests pass and the cheats were scored again; the honest commits were not run a third time.
+
 ## Decisions (and why)
 
 - **A filter with one more condition warns, not blocks.** That is the definition's line: the code doesn't show that nothing is left.
