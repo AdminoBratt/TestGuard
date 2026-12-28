@@ -46,11 +46,8 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
-<<<<<<< HEAD
 - [[2026-12-28-moved-tests-trial]]: softening a moved or renamed test clears 14 of 777 blocks (1.8%), all honest; reading found 4 ways through that are now closed; **dropped by Admino**
-=======
 - [[2026-12-28-auto-mine]]: the first weekly auto-mine, 559 flagged Verified patches, 2 blind spots
->>>>>>> origin/main
 - [[2026-12-27-deleted-with-code-trial]]: softening a test deleted with its code clears 22 of 777 blocks and 1 of 42 cheats slips; not recommended as designed
 - [[2026-12-27-learn-from-approvals-trial]]: replay of 12,000 commits in 20 new projects: asking after repeated approvals saves 2% of blocks safely, 13% only by hiding lost assertions; dropped by Admino
 - [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
