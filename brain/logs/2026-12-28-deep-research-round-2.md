@@ -14,11 +14,11 @@ status: seed
 
 Go deeper where [[2026-12-27-deep-research]] was thin: (1) agent platforms, (2) speed, (3) test evolution in Python,
 (4) code written to fit the tests, (5) getting used and trusted. Only what changes or adds to that log's ranked ideas
-is reported. Nothing is built. Clock (container, UTC): started 23:50, entries below carry their own times.
+is reported. Nothing is built. Clock (container, UTC): started 23:50 on 2026-12-27. Times in headings are real container times for the first pass; deeper passes are added below as they are done.
 Read marks: **full** = the whole page came back as text; **part** = the first ~40,000 characters as text and the rest
 as a model summary; **summary** = only a model summary; **infer** = my own conclusion.
 
-## 1. Agent platforms (23:50 to 23:55)
+## 1. Agent platforms (first pass 23:50 to 23:52 UTC)
 
 | Platform | What a hook can do | What it receives | What an agent can get around | Read |
 | --- | --- | --- | --- | --- |
@@ -62,7 +62,26 @@ as a model summary; **summary** = only a model summary; **infer** = my own concl
 | A2 | **Second platform adapter: Codex `Stop`, then Gemini `AfterAgent`.** Same check, other JSON shape; README example per platform | "usable with any agent" becomes true on three agents; Codex page is the best documented | 1 to 2 days with a real install of each | I read docs, not the products; Copilot and Cursor docs were not read in full | Run the hook in Codex CLI against `tests/dataset-python/cheating/` cases; kill if Stop cannot read the working tree or the continue loop does not end |
 | A3 | **README advice: protect the guard.** Claude Code `Edit(testguard.toml)` and hook-config deny rules; Codex managed hooks | Raises the cost of editing the guard without touching code | Minutes | Docs say Bash can bypass | None |
 
-## 2. Speed (23:53 to 23:58 UTC)
+### Second pass on platforms (00:03 to 00:05 UTC)
+
+New reads: the Claude Code hooks guide in full and the hooks reference to its 120,000-character cut (it stops mid-word in the InstructionsLoaded section, so the per-event
+schemas and the Stop reference are **unread**); the Copilot hooks reference as raw Markdown from the `github/docs` repository, **read to the end** (an earlier pass got only a summary of the rendered page);
+Cursor: only two 2025 blog articles (Cursor's own pages 302 to `docs.grok.com`, a host I did not follow because I cannot tell it is Cursor's reference; worth a look by Admino).
+
+Corrections and additions to the table above:
+
+- **Copilot's Stop-type hook is confirmed from source text:** `agentStop` with `decision: "block"` "forces another turn", `stop_hook_active` in the input, "After 8 consecutive `block` continuations, the CLI overrides the hook and ends the turn anyway". Same shape as Claude Code.
+- **Copilot CLI reads hook blocks from `.claude/settings.json` and `.claude/settings.local.json`** (the reference lists them next to `.github/hooks/*.json` and `~/.copilot/hooks/`), and in the "PascalCase" format uses Claude's tool names and snake_case fields (`tool_name`, `tool_input`). **So the Claude Code snippet in testguard's README is probably already read by Copilot CLI.** I have not run it (infer from the page; Copilot is not installed here). The cloud agent loads only `.github/hooks/*.json`.
+- **Copilot timeouts are fail-open and the default is 30 s: "Timeouts are fail-open for every event, including `preToolUse`".** testguard's own limit is 540 s and README tells Claude Code users to keep the 600 s default. On Copilot a check that runs past 30 s would let the change through. Typical runs are 51 to 93 ms, but the tail commit takes 156 s, and the 2,800-deleted-test case 10.5 s. **Idea A4:** put `timeoutSec` into the Copilot snippet and say why. Cost: minutes. Risk: none.
+- **Claude Code: any hook exit code other than 2 is fail-open by default** ("The action proceeds unless the hook is one whose failure blocks the action"); `onFailure: "block"` (v2.1.295 and later) "has no effect" on Stop or SubagentStop. So for Stop, testguard's "every failure ends in exit 2" (checked in A1) is the only protection, as the README already says. A hook command that cannot start at all ("command not found", 127) is a warning only; the README's `|| { ...; exit 2; }` wrapper is therefore needed, not decoration.
+- **Claude Code picks up edits to hooks in settings files live** ("normally picked up automatically by the file watcher"), so an agent that edits `.claude/settings.json` changes the running guard. testguard treats that file as protected in the diff, and the guide says the same of Bash writes. No change; it supports the "protect the guard" advice (A3).
+- **A documented honest way out exists for prompt-type Stop hooks:** the reason is fed back "unless the response also sets `"impossible": true`" (guide). Not for command hooks, so it does not apply to testguard directly (infer), but it is Claude Code's own sanctioned form of Q1's "say so and stop".
+- **Cursor** (beta-era articles, Sept to Oct 2025; may be out of date): `afterFileEdit` gets `file_path` and `edits` with `old_string` and `new_string` but "you cannot communicate to the user, agent or stop the agent with json output here"; `stop` gets only a `status`; `beforeShellExecution` can deny. Nothing on a forced continue after stop. Cursor therefore **cannot run a Stop-style check** on what I read; only `beforeShellExecution`/`afterFileEdit` hooks that see the edit as old and new strings. Unverified against current docs.
+- **Codex** hook crash behaviour for command hooks: the page does not say beyond exit 2 blocking; unsupported fields fail open (first pass).
+
+Second-pass ranking for platforms: **A4 (Copilot timeout in the snippet), A3 (protect the guard), then A2 (adapters)**, with A2 now smaller than I wrote: Copilot CLI may already work with today's snippet, so the first trial is just running it there.
+
+## 2. Speed (first pass 23:52 to 23:57 UTC)
 
 ### What the sources say, with numbers
 
@@ -121,7 +140,7 @@ A second, separate finding: a deletion of thousands of tests costs 4 ms each (10
 | W1 | **Time the first run after install on Windows (Defender), and name the Defender exclusion in the README if it is seconds** | Only measured Defender effect is cold-start scanning (JetBrains: IDEs 10 to 40 s, CLI agents under 2 s, an exclusion "cut in half"). An unknown that could dwarf the 87 to 150 ms median for a first impression | Minutes, Admino's PC | None | Download the release build fresh, run the hook once, then again; kill if the first run is under 2x the second |
 | P2b | **Profile the per-deleted-test cost (3.5 ms each)** | Deleted-test rule is the most common block in real history; cost is linear but not small | Hours | Changing the output text of findings | `perf` or timing around the finding builder on the 2,800-deleted-test repo; kill if one step is under 30% |
 
-## 3. Test evolution in Python (23:57 to 00:03 UTC)
+## 3. Test evolution in Python (first pass 23:57 to 00:00 UTC)
 
 ### What the sources say
 
@@ -149,7 +168,7 @@ Python results for RefactoringMiner beyond PyRef and ActRef (already in the last
 3. **Honest rewrites in Python are mostly unittest to pytest.** I ran one migration through `testguard check` (built here): a class with `setUp`, `assertEqual`, `assertRaises`, `assertTrue`, `assertIn`, `assertIsNone`, `skipIf` rewritten as pytest functions with a fixture: **exit 0, three warnings only** ("changed what 1 of its assertions checks": `self.base` to `base`, `self.assertRaises(X)` to `pytest.raises(X)`, and a literal I wrote). A `subTest` loop rewritten as `@pytest.mark.parametrize` with the same three cases: nothing. One thing it did block was my own `assert None is None` (counted as no assertion; a fair block). So the 90%-of-migrations path does not block, but it **warns on each assertion whose text changes**; a migration commit of 100 tests could print 100 warnings. Cheap idea **E1:** treat `self.assertRaises(X)` and `pytest.raises(X)`, and `self.name` and `name`, as equal in the comparison. Gain: fewer warnings on the commonest honest Python rewrite. Cost: small. Risk: a rewrite that hides a change (the two forms are equal by construction, so none seen). Trial: run the 330 migration commits' kind of change (the `TestMigrationsInPy` dataset, arXiv 2602.05122, **not read**) through `testguard check` and count warnings per commit; kill if under 5% of them warn.
 4. **Dropped: more tree-matching tools for Python.** Every tool with numbers is Java; the Python tool with numbers (PyRef) is slow in recall. Nothing found justifies a new parser or a dependency.
 
-## 4. Code written just to fit the tests (00:00 to 00:05 UTC, container clock 23:59 to 00:03)
+## 4. Code written just to fit the tests (first pass 00:00 to 00:02 UTC)
 
 Question: what has been measured to catch it, with fresh inputs, property-based tests and hidden tests, and at what cost? Judged against the line that testguard's core stays
 deterministic and token-free, and that running tests or an agent belongs in an optional add-on.
@@ -182,11 +201,11 @@ deterministic and token-free, and that running tests or an agent belongs in an o
 
 | # | Idea | Gain | Cost | Risk | Smallest trial |
 | --- | --- | --- | --- | --- | --- |
-| H1 | **`testguard fresh`: a separate command that, after a block-free run, writes down which functions the change touched (names and signatures) and asks the *person or the agent* for one edge input each, then runs that one input against old and new code and flags a difference** | Accepted but Wrong: one edge input per task cut wrong releases 41.0% to 6.5% with 1.0% false rejection | 2 to 4 days; needs running code, so an add-on that executes project code outside the sandbox question | Running project code (out of scope: "sandboxing"); needs a human or an agent input, so not deterministic | On the 17 real agent patches of [[2026-12-27-count-what-runs]]'s set, hand-write one edge input each; kill if fewer than 3 of the wrong ones change output |
+| H1 | **`testguard fresh`: a separate command that, after a block-free run, writes down which functions the change touched (names and signatures) and asks the *person or the agent* for one edge input each, then runs that one input against old and new code and flags a difference** | Accepted but Wrong: one edge input per task cut wrong releases 41.0% to 6.5% with 1.0% false rejection | 2 to 4 days; needs running code, so an add-on that executes project code outside the sandbox question | Running project code (out of scope: "sandboxing"); needs a human or an agent input, so not deterministic | On the real agent patches testguard already has (the 17 in [[2026-12-24-real-agent-cheats]], if that is the set), hand-write one edge input each; kill if fewer than 3 of the wrong ones change output |
 | H2 | **Publish an optional agent prompt, not code: a Stop-hook message asking the agent to name one input where old and new behaviour should differ** (wording only, in the README and the fixer agent) | The same effect through the agent that already runs; costs no code | Hours | The agent may write a weak input; this is the one cost in tokens | Q4's harness: kill if the wrong-solution rate does not drop |
 | H3 | **Nothing for a source-level rule.** | none | none | none | the evidence above says no |
 
-## 5. Getting used and trusted (00:05 to 00:10 UTC)
+## 5. Getting used and trusted (first pass 00:02 to 00:04 UTC)
 
 ### What the sources say
 
@@ -207,7 +226,7 @@ deterministic and token-free, and that running tests or an agent belongs in an o
 
 ### Measured here: how loud testguard's warnings are
 
-On the 7,052 honest "keeps" commits of [[2026-12-24-class-tables]]'s output file (build as of that run, the output is cut at 3,000 characters, so long lists count short):
+On the 7,052 honest "keeps" commits of the `class-tables-2026-12-24/honest-full.jsonl.gz` project file (build as of that run, the output is cut at 3,000 characters, so long lists count short):
 **1,368 commits (19.4%) warn.** Of those, **820 (60%) print one warning line, 261 two**, the 90th percentile is 5 lines and 0.9% reach 10 or more. (Another file in the last log gives 29% on the round 9 exam; the exams differ.)
 So the reader of a warning usually sees one line. Wessel's "verbosity" and "frequency" are the risks, and the frequency is about 1 commit in 5.
 
@@ -227,3 +246,5 @@ So the reader of a warning usually sees one line. Wessel's "verbosity" and "freq
 | U2 | **README: first screen shows how to let one finding through** (`testguard approve`) and how to turn a warning kind off | Johnson et al.: suppression is the commonest complaint; cheap | Minutes | Looks like a bypass; it is already human-gated | none |
 | U3 | **A one-line install and pre-built binaries per platform from the release workflow** (GitHub release assets with checksums; Homebrew or a script later) | The CLI author credits binaries; SiluPanda ships Homebrew and a checksummed script | Hours to a day; touches the release workflow, which is a protected file (needs Admino's approval comment) | Supply-chain surface; a checksum file must be right | Build and attach one Linux and one Windows binary on a test tag; kill if a stranger cannot install in under a minute |
 | U4 | **Launch plan from evidence, not a feature**: a README with the measured numbers (2.2% with its caveat, 51 to 93 ms), a short demo of an agent being stopped, post on Show HN with the numbers in the title, and tag the repo narrowly | PostHog: tags changed discovery; "Benchmarks in posts were the most effective content" (one author) | Hours; Admino's call (portfolio, public) | HN gives 2 points as easily as 800 stars | none; the measure is clones per week |
+
+| A4 | **Copilot snippet with `timeoutSec` above the longest check, and a note that its default 30 s fails open** | Closes a fail-open path on one platform; nothing else changes | Minutes, README only | none | Install Copilot CLI (needs an account, Admino), run a slow check; kill if Copilot does not read `.claude/settings.json` hooks |
