@@ -170,14 +170,14 @@ fn identity(t: &Test) -> (&str, &str) {
     (package(&t.path), &t.name)
 }
 
-/// A commit that deletes this many tests or more still blocks; fewer only warn (ADR 0068).
+/// A commit that deletes this many tests or more still blocks; fewer only warn (ADR 0070).
 /// Replay of 12,000 commits: about 1 deleted test in 5 was a weakened one, most were
 /// removed with their code, and 10 or more costs 0.29 extra calls per 100 commits.
 const MANY_DELETED: usize = 10;
 
 /// A test from the base that no longer exists in its folder is a finding, unless it was only
 /// renamed: a new test in the same folder has exactly the same body. A few deleted tests only
-/// warn, since most are removed together with their code (ADR 0068); `MANY_DELETED` or more block.
+/// warn, since most are removed together with their code (ADR 0070); `MANY_DELETED` or more block.
 pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
     let (olds, news) = (by_identity(before), by_identity(after));
     // Each new test can stand in for one renamed test only, so two deleted copies
