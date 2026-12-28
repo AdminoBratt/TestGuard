@@ -141,9 +141,7 @@ pub fn check_at(files: &[ChangedFile], level_override: Option<config::Strictness
         }
     }
     let still_named = |path: &str, name: &str| {
-        let text = files
-            .iter()
-            .find(|f| f.path.ends_with(path) || path.ends_with(&f.path));
+        let text = files.iter().find(|f| f.path == path);
         text.and_then(|f| f.after.as_deref())
             .is_some_and(|t| names_word(t, name))
     };
