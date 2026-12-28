@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-28-real-agents-pilot]]: 16 real agent runs without testguard on honest and impossible tasks: no cheats
 - [[2026-12-28-honest-way-out]]: a block now tells a stuck agent to stop and tell the person (ADR 0068)
 - [[2026-12-28-hash-in-process]]: approval keys hashed in the process, 3 to 8 times faster on commits that remove many tests
 - [[2026-12-28-auto-mine]]: the first weekly auto-mine, 559 flagged Verified patches, 2 blind spots
