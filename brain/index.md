@@ -47,12 +47,12 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 - [[2026-12-28-unread-blocks]]: the 147 unread blocks of the small exam: 109 honest, 24 really weaker, 14 unclear
+- [[2026-12-28-honest-way-out]]: a block now tells a stuck agent to stop and tell the person (ADR 0068)
 - [[2026-12-28-hash-in-process]]: approval keys hashed in the process, 3 to 8 times faster on commits that remove many tests
 - [[2026-12-28-auto-mine]]: the first weekly auto-mine, 559 flagged Verified patches, 2 blind spots
 - [[2026-12-27-deleted-with-code-trial]]: softening a test deleted with its code clears 22 of 777 blocks and 1 of 42 cheats slips; not recommended as designed
 - [[2026-12-27-learn-from-approvals-trial]]: replay of 12,000 commits in 20 new projects: asking after repeated approvals saves 2% of blocks safely, 13% only by hiding lost assertions; dropped by Admino
 - [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
-
 - [[2026-12-27-readme-for-release]]: the README gets the small exam numbers and the "not a security barrier" line
 - [[2026-12-27-plugin-projects-warn]]: a plugin project's own hook edits warn, which clears the 10 wrong blocks from pytest-rich and pytest-codspeed ([[0067-own-plugin-hooks-warn]])
 - [[2026-12-27-count-what-runs]]: counting which tests really run, before and after, flags 29 of the 130 must-block cheats testguard doesn't block, but needs each project's environment and a run takes seconds; the list-only version flags 24 (21 without three empty runs); **dropped by Admino in both versions**
