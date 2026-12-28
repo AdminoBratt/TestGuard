@@ -910,10 +910,10 @@ fn check_follows_a_lost_base_class_through_a_changed_module_that_looks_the_same(
     fs::write(dir.join("app/real.py"), "class Real:\n    pass\n").unwrap();
     fs::write(dir.join("app/base.py"), base.replace("May", "Can")).unwrap();
     let out = run(&dir, testguard, &["check"]);
-    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(out.status.code(), Some(1));
     assert!(
         String::from_utf8_lossy(&out.stdout)
-            .contains("test `test_pay.py::Pay::test_a` was deleted")
+            .contains("tests/test_pay.py: test `test_pay.py::Pay::test_a` was deleted")
     );
     fs::remove_dir_all(&dir).unwrap();
 }
