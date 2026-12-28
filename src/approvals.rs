@@ -5,7 +5,6 @@
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use crate::{ChangedFile, Finding};
 
@@ -160,39 +159,31 @@ fn writes_the_store(path: &str, store_dir: Option<&Path>) -> bool {
     store_dir.is_some_and(same_folder)
 }
 
-/// git's object hash (SHA-1 with collision detection, or SHA-256), so no hash crate is needed
-/// and an agent can't craft a second diff with an approved key.
+/// git's object hash for a blob (SHA-1, as `git hash-object` gives), computed in the process: one
+/// git start per finding cost 1 to 4 ms on Linux and about 25 ms on Windows. SHA-256 repositories
+/// aren't opened by testguard at all ("Repository configuration could not be loaded").
 fn hash(text: &str) -> Result<String, String> {
-    let mut child = Command::new("git")
-        .args(["hash-object", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("could not run git: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("git hash-object has no stdin")?;
-    // Written on a thread so a large diff can't deadlock against git's full stdout pipe.
-    let text = text.to_string();
-    let writer = std::thread::spawn(move || stdin.write_all(text.as_bytes()));
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("git hash-object failed: {e}"))?;
-    writer
-        .join()
-        .map_err(|_| "git hash-object: writer panicked".to_string())?
-        .map_err(|e| format!("git hash-object: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git hash-object failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    gix::objs::compute_hash(
+        gix::hash::Kind::Sha1,
+        gix::objs::Kind::Blob,
+        text.as_bytes(),
+    )
+    .map(|id| id.to_string())
+    .map_err(|e| format!("could not hash: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::tries_to_approve;
+    use super::{hash, tries_to_approve};
+
+    #[test]
+    fn hash_matches_git_hash_object() {
+        // `printf 'hello\n' | git hash-object --stdin`
+        assert_eq!(
+            hash("hello\n").unwrap(),
+            "ce013625030ba8dba906f756967f9e9ca394464a"
+        );
+    }
 
     #[test]
     fn approving_or_touching_the_store_is_caught() {
