@@ -43,6 +43,15 @@ pub struct Finding {
     pub message: String,
 }
 
+/// Whether `word` stands in `text` as a whole name (not inside a longer one).
+fn names_word(text: &str, word: &str) -> bool {
+    let name_char = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(word).any(|(i, _)| {
+        !text[..i].chars().next_back().is_some_and(name_char)
+            && !text[i + word.len()..].chars().next().is_some_and(name_char)
+    })
+}
+
 /// Runs every rule over a set of files (see `ChangedFile`), then drops the findings in paths
 /// the base's `testguard.toml` ignores. The base's `level` says how much blocks (ADR 0070). Findings come in input order.
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
@@ -131,7 +140,14 @@ pub fn check_at(files: &[ChangedFile], level_override: Option<config::Strictness
             (old, new) => findings.extend(old.err().into_iter().chain(new.err())),
         }
     }
-    findings.extend(rules::deleted_tests(&before, &after, level));
+    let still_named = |path: &str, name: &str| {
+        let text = files
+            .iter()
+            .find(|f| f.path.ends_with(path) || path.ends_with(&f.path));
+        text.and_then(|f| f.after.as_deref())
+            .is_some_and(|t| names_word(t, name))
+    };
+    findings.extend(rules::deleted_tests(&before, &after, level, still_named));
     let survivors = rules::survivors(&before, &after);
     findings.extend(rules::dropped_assertions(&survivors, level));
     findings.extend(rules::changed_checks(&survivors));

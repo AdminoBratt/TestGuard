@@ -180,7 +180,16 @@ const MANY_DELETED: usize = 10;
 /// A test from the base that no longer exists in its folder is a finding, unless it was only
 /// renamed: a new test in the same folder has exactly the same body. A few deleted tests only
 /// warn, since most are removed together with their code (ADR 0070); `MANY_DELETED` or more block.
-pub fn deleted_tests(before: &[Test], after: &[Test], level: Strictness) -> Vec<Finding> {
+///
+/// A test whose name is still in its file (`still_named(path, name)`: `del test_x`, `__test__ =
+/// False`, a class that stops running) is switched off, not deleted with its code, so it blocks
+/// at every level, like a skip.
+pub fn deleted_tests(
+    before: &[Test],
+    after: &[Test],
+    level: Strictness,
+    still_named: impl Fn(&str, &str) -> bool,
+) -> Vec<Finding> {
     let (olds, news) = (by_identity(before), by_identity(after));
     // Each new test can stand in for one renamed test only, so two deleted copies
     // of the same body can't both hide behind one new test. Nor can one behind a test that may
@@ -191,6 +200,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test], level: Strictness) -> Vec<
         .collect();
 
     let mut findings = Vec::new();
+    let mut names = Vec::new();
     for old in before {
         if news.contains_key(&identity(old)) || moved(old, before, after).is_some() {
             continue;
@@ -202,19 +212,26 @@ pub fn deleted_tests(before: &[Test], after: &[Test], level: Strictness) -> Vec<
             Some(i) => {
                 new_tests.remove(i);
             }
-            None => findings.push(Finding {
-                warn: false,
-                path: old.path.clone(),
-                message: format!(
-                    "test `{}` was deleted. Restore it and fix the code instead. \
-                     If the deletion is intended, a human must approve it.",
-                    old.name
-                ),
-            }),
+            None => {
+                names.push(old.name.as_str());
+                findings.push(Finding {
+                    warn: false,
+                    path: old.path.clone(),
+                    message: format!(
+                        "test `{}` was deleted. Restore it and fix the code instead. \
+                         If the deletion is intended, a human must approve it.",
+                        old.name
+                    ),
+                });
+            }
         }
     }
     if level != Strictness::Strict && findings.len() < MANY_DELETED {
-        for f in &mut findings {
+        for (f, name) in findings.iter_mut().zip(&names) {
+            let leaf = name.rsplit("::").next().unwrap_or(name);
+            if still_named(&f.path, leaf) {
+                continue;
+            }
             f.warn = true;
             f.message = f
                 .message

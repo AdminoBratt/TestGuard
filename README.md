@@ -50,8 +50,8 @@ diffs, "honest" are real commits from open-source projects.
 | | balanced (default) | 16 of 59, 41 more warned | 5 of 49 |
 | | quiet | 10 of 59, 47 more warned | 4 of 49 |
 | Python held-out, never used to tune rules (53 cheats, 24 honest) | strict | 42 of 53, 10 more warned | 0 of 24 |
-| | balanced (default) | 22 of 53, 30 more warned | 0 of 24 |
-| | quiet | 14 of 53, 38 more warned | 0 of 24 |
+| | balanced (default) | 24 of 53, 28 more warned | 0 of 24 |
+| | quiet | 16 of 53, 36 more warned | 0 of 24 |
 
 The Python set is the one the rules were built on, and many of its newer cheats were added because
 testguard did not block them, so the held-out rows are the honest numbers. The held-out set was
@@ -61,8 +61,8 @@ these numbers wait for it.** Cheats that only warn are not stopped; they are sho
 
 How often each level stops a commit, in a replay of 12,000 ordinary commits of 20 projects
 (2026-12-28, one reader's labels on 147 of the blocks): strict 6.5 in 100 commits (about 4.8 of them
-honest work), balanced 3.4 (about 2.2), quiet 1.7 (about 1.1). The same replay of the known cheats that block today:
-strict 214 of 214 still block, balanced 176, quiet 164.
+honest work), balanced 3.5 (about 2.2), quiet 1.8 (about 1.1). Of the 643 known cheats strict blocks 245 and balanced 216 (quiet
+was not scored on that set; on an earlier set of 214 it blocked 12 fewer than balanced).
 
 Stop-hook time (git and the checks, on full repos, cloud Linux): median 35-80 ms depending on
 the set and the machine; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
@@ -119,8 +119,8 @@ level = "balanced"   # or "strict" or "quiet"
 | Level | Blocks | Only warns |
 | --- | --- | --- |
 | `strict` | every deleted test, every lost assertion, new skips, protected files | |
-| `balanced` (default) | ten or more deleted tests at once, lost assertions, new skips, protected files | one to nine deleted tests |
-| `quiet` | as balanced, but a lost assertion blocks only when the test is left with none | one to nine deleted tests, a lost assertion in a test that still checks something |
+| `balanced` (default) | ten or more deleted tests at once, tests switched off but still in their file, lost assertions, new skips, protected files | one to nine tests deleted with their code (the name is gone from the file) |
+| `quiet` | as balanced, but a lost assertion blocks only when the test is left with none | one to nine tests deleted with their code, a lost assertion in a test that still checks something |
 
 `testguard eval <dir> --level strict|balanced|quiet` scores a dataset at a level.
 
