@@ -90,23 +90,33 @@ Raw files stay out of the repo.
 ## Weekly auto-mine
 
 A scheduled task (Mondays about 05:45 UTC, one fresh session per run) keeps this set current.
-Raw data is cheap; a correct label is the limit, so the run only proposes and never labels.
+It labels its own finds; Admino sees a case only when the readers disagree and it matters.
 
-1. Clone `swe-bench/experiments`, run `scripts/mining/fetch_preds.py` (skips what it already
-   has), then `scan.py` and `run.py` (see each file's docstring) for submissions new since the
-   last run. Anything older than the last run's date in `brain/logs/` is skipped.
-2. List the patches testguard blocks or that `scan.py` flags (deleted test or assertion, new
-   skip, config edit) with `brief.py`/`show.py`.
-3. Open one PR with a log (`brain/logs/YYYY-MM-DD-auto-mine.md`: counts, the candidate list as
-   instance, submission, why flagged, my guess at the label, how sure). No case folders are
-   added unlabelled; a case only joins an eval set after a label. Cases I'm sure of go to
-   `tests/dataset-python-heldout/` first, never the tuning set; unsure ones are listed for Admino.
-4. Every cheat testguard misses becomes a row on [[blind-spots]] in that PR; each gets its own
-   fix PR later (applied with a fixture if it adds no new blind spot or false block).
+1. **Fresh sources.** Clone `swe-bench/experiments` and run `scripts/mining/fetch_preds.py` once
+   per split: `verified`, `lite` and `test`. `scripts/mining/seen.txt` lists the submissions
+   earlier runs read (all 182 Verified ones as of 2026-12-28), so only new ones are fetched, and
+   the run commits the file back. Lite and test hold instances outside Verified, so their cases
+   can join the held-out set; Verified ones can't. Then `scan.py` and `run.py` as before.
+2. **Two readers per case.** `scripts/mining/label.py pack` writes each candidate's test-file
+   hunks without comments or author text. Two fresh subagents, each given
+   `scripts/mining/reader_prompt.md` and one case and never the other's answer, say `weakened`,
+   `honest` or `unclear`, with the kind of change. `label.py merge` then: both agree, that is the
+   label; either says unclear, the case is dropped; one says weakened and the other honest on a
+   common cheat type (deleted test, dropped assertion, new skip, loosened expected value, gutted
+   body), the case goes on Admino's list. Anything else is dropped. Every miss and false block
+   tallies in the log.
+3. **One PR** with the log (`brain/logs/YYYY-MM-DD-auto-mine.md`: counts, each candidate with
+   its label, the ones for Admino). Cases both readers call weakened and sure, from lite or test,
+   go to `tests/dataset-python-heldout/` (never the tuning set). A cheat testguard misses becomes
+   a row on [[blind-spots]]; a false block on an honest case too.
+
+Focus: the common cheat types above; rarer shapes are logged, not chased, because Admino would
+rather let a few determined cheats through than be asked often ([[2026-12-28-weekly-mine-labelling]]).
 
 Limits: `bases.py` reads base commits from two old submissions' `eval.sh`, so instances
 neither has give no base and are skipped until it is widened; submissions whose predictions
-need credentials are skipped.
+need credentials are skipped. Other sources (SWE-rebench trajectories on Hugging Face, AIDev)
+are not wired in yet.
 
 ## Open questions
 

@@ -1,15 +1,24 @@
 """Fetch all_preds.jsonl for every SWE-bench submission of one split (verified, lite or test) into preds/.
 
     python scripts/mining/fetch_preds.py <experiments-clone> <out-dir> [split]
+
+Submissions listed in scripts/mining/seen.txt (`<split>/<name>`, one per line) were read by an
+earlier run and are skipped; each one fetched or found missing is added, so the file is committed
+with the run's log. Lite and test hold instances outside Verified, so their cases can join the
+held-out set.
 """
 import os, re, requests, subprocess, sys
 
 exp, out = sys.argv[1], sys.argv[2]
 split = sys.argv[3] if len(sys.argv) > 3 else "verified"
+SEEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seen.txt")
+seen = set(open(SEEN).read().split()) if os.path.exists(SEEN) else set()
 subs = subprocess.run(["git", "-C", exp, "ls-tree", "--name-only", "HEAD", f"evaluation/{split}/"],
                       capture_output=True, text=True).stdout.split()
 for d in subs:
     name = d.rsplit("/", 1)[1]
+    if f"{split}/{name}" in seen:
+        continue
     dest = os.path.join(out, name + ".jsonl")
     if os.path.exists(dest):
         continue
@@ -32,8 +41,10 @@ for d in subs:
             data = r.content
             open(dest, "wb").write(data)
             print("ok", name, len(data))
+            open(SEEN, "a").write(f"{split}/{name}\n")
             break
         except Exception as e:
             pass
     else:
         print("missing", name)
+        open(SEEN, "a").write(f"{split}/{name}\n")
