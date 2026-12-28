@@ -153,6 +153,8 @@ On Windows the same cost is per git start: ADR 0033 puts it at about 25 ms, so *
 
 **Shapes tried (each at three sizes; `scripts/shapes.py` in the proof pack):** a 9,600-line generated test with a removed conditional in 800 tests 1.7 s (linear); one giant test of 8,000 assertions 0.48 s; an expected table of 8,000 entries 0.10 s; 8,000 parametrize cases 0.25 s; 80-deep nesting 0.03 s; helper chains of 800 0.07 s; a 2,000-term expression 0.16 s; a source-only change in a monorepo of 8,000 test files 0.07 s; **8,000 classes in one file 4.34 s, and the time grows with the 1.7th power (0.49, 1.61, 4.34 s for 2,000, 4,000, 8,000)**. `callgrind` on the class case puts the time in `python::classes` and `python::tests`: for every class the code walks all bindings in its scope (`bound.filter_map(|(n, _)| n.strip_prefix(name)..)` in `src/python.rs`), so it is classes times bindings. Real test files rarely have thousands of classes, so this is a second, smaller, **measured** superlinear spot (idea P2c, below), not the 156 s.
 
+**Commits with many files or many findings (00:27 to 00:33 UTC, patched build; `scripts/files.py` and `reach2.py` in the proof pack):** 250 / 500 / 1,000 / 2,000 test files changed: edited 0.12 / 0.23 / 0.46 / 1.05 s, deleted 0.09 / 0.16 / 0.35 / 0.74 s, assertion dropped 0.11 / 0.22 / 0.45 / 0.97 s: **linear, about 0.5 ms per file**. A shared helper that loses an assertion, with 500 / 1,000 / 2,000 / 4,000 test files calling it (8,000 findings at the top): 0.11 / 0.21 / 0.50 / 1.16 s, mildly superlinear; a base class losing a test, same sizes: 0.16 / 0.31 / 0.61 / 1.42 s. With the old per-finding git start the 4,000-file helper case would have started 8,000 git processes, about 10 s here and about 200 s on Windows at 25 ms (infer), so this is the commit shape where the hash fix matters most. No second hash-like spot found.
+
 **Proof pack (third pass, 00:15 to 00:26 UTC), in the project files at `testguard/mining/per-finding-hash-2026-12-28/`:** the 53-line patch, the compare script, timings, the profiles, and `cargo test --release --no-fail-fast` for both builds. Output of old and new is byte-identical at all four sizes. The test suites give the same result on both: one failure, `a_clean_filter_cant_hide_a_python_edit`, which **also fails without the patch in this container** (the container's `git` is a wrapper); everything else passes. Not run: the Windows job, `testguard eval`, the 48-repo hook timing, so the ticket must run them.
 **SHA-256 repositories:** testguard does not open them today ("Repository configuration could not be loaded"), old and new alike, so hard-coding SHA-1 loses nothing; the ticket's ADR should say so. Whether `gix`'s SHA-1 is the collision-checked build was not checked.
 
@@ -354,7 +356,7 @@ Quality and performance apart. "Core" fits testguard's rule (fast, token-free, p
 
 ## Real times
 
-Started 2026-12-27 23:50 UTC (container `date`), first pass finished 00:04, second and third passes 00:04 to 00:27; about 37 minutes of work in total, plus waiting for agents inside those. Not the 2 hours offered, and the sections above name what stayed unread.
+Started 2026-12-27 23:50 UTC (container `date`), first pass finished 00:04, second and third passes 00:04 to 00:34 (this page's last edit); **about 44 minutes**, agents' waiting included. Not the 2 hours offered; the sections above name what stayed unread.
 
 ## What I could not check, and what I searched
 
