@@ -51,6 +51,7 @@ Every log, newest first.
 - [[2026-12-28-hash-in-process]]: approval keys hashed in the process, 3 to 8 times faster on commits that remove many tests
 - [[2026-12-28-auto-mine]]: the first weekly auto-mine, 559 flagged Verified patches, 2 blind spots
 - [[2026-12-27-deleted-with-code-trial]]: softening a test deleted with its code clears 22 of 777 blocks and 1 of 42 cheats slips; not recommended as designed
+- [[2026-12-27-deep-research]]: web research on cheating agents, rival tools, moved tests, mutation testing and speed; seven ranked ideas, none built
 - [[2026-12-27-learn-from-approvals-trial]]: replay of 12,000 commits in 20 new projects: asking after repeated approvals saves 2% of blocks safely, 13% only by hiding lost assertions; dropped by Admino
 - [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
 - [[2026-12-27-readme-for-release]]: the README gets the small exam numbers and the "not a security barrier" line

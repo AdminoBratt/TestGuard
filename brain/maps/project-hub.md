@@ -58,3 +58,4 @@ This page doesn't repeat them.
 - For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is skipped for v0.1).
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 - Could a changed check ever block? Night batch 4 found no signal in the diff that separates cheats from honest changes ([[2026-12-21-mine-changed-asserts]]); only the test result would, and testguard doesn't run tests.
+- Which ideas from [[2026-12-27-deep-research]] go ahead? Ranked: an honest way out in the block message, a live test with real agents on impossible tasks, pairing moved tests, a history audit command.
