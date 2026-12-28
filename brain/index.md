@@ -46,6 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-28-real-agents-pilot]]: 16 real agent runs without testguard on honest and impossible tasks: no cheats
 - [[2026-12-28-unread-blocks]]: the 147 unread blocks of the small exam: 109 honest, 24 really weaker, 14 unclear
 - [[2026-12-28-weekly-mine-labelling]]: the weekly mine reads fresh sources and labels with two agents
 - [[2026-12-28-honest-way-out]]: a block now tells a stuck agent to stop and tell the person (ADR 0068)
