@@ -31,9 +31,9 @@ what the hash covers, and how hard the barrier is.
 - **A key is the hash of the finding's line plus every changed file's path and both versions.**
   So an approval covers exactly the diff the human saw: any later edit to a checked file, even
   one that keeps the same finding, blocks again.
-- **The hash is git's** (`git hash-object --stdin`: SHA-1 with collision detection, or SHA-256
-  in a SHA-256 repo). It adds no dependency, and an agent can't craft a second diff that has
-  an approved key, as it could with a fast non-cryptographic hash.
+- **The hash is git's blob hash** (the same value as `git hash-object --stdin`; since
+  [[0068-hash-in-process]] computed in the process with `gix`). It adds no dependency, and an agent
+  can't craft a second diff that has an approved key, as it could with a fast non-cryptographic hash.
 - **`testguard hook pre-tool-use`**, on Claude Code's Bash tool, exits 2 when the call's
   `tool_input` names `testguard` and `approve`, or names `approvals.txt`. Only `tool_input` is
   read (with `serde_json`), so a repo path holding those words doesn't block every command;
