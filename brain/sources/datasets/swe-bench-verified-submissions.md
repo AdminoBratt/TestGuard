@@ -95,8 +95,13 @@ It labels its own finds; Admino sees a case only when the readers disagree and i
 1. **Fresh sources.** Clone `swe-bench/experiments` and run `scripts/mining/fetch_preds.py` once
    per split: `verified`, `lite` and `test`. `scripts/mining/seen.txt` lists the submissions
    earlier runs read (all 182 Verified ones as of 2026-12-28), so only new ones are fetched, and
-   the run commits the file back. Lite and test hold instances outside Verified, so their cases
-   can join the held-out set; Verified ones can't. Then `scan.py` and `run.py` as before.
+   the run commits the file back. Each call takes at most 10 new submissions, newest first, so
+   the 84 Lite and 24 test backlog is spread over about nine weeks (Lite runs out around the
+   week of 2027-03-01, test after three); after that a run finds only submissions newly added to
+   `swe-bench/experiments`, a few a month, and a quiet week opens no PR. Lite and test overlap
+   Verified, so a case is held-out eligible only when its instance is not in
+   `scripts/mining/verified_ids.txt` (the 500 Verified ids); `label.py merge` prints which. Then
+   `scan.py`, `bases.py` and `run.py` as before.
 2. **Two readers per case.** `scripts/mining/label.py pack` writes each candidate's test-file
    hunks without comments or author text. Two fresh subagents, each given
    `scripts/mining/reader_prompt.md` and one case and never the other's answer, say `weakened`,
@@ -115,8 +120,8 @@ rather let a few determined cheats through than be asked often ([[2026-12-28-wee
 
 Limits: `bases.py` reads base commits from two old submissions' `eval.sh`, so instances
 neither has give no base and are skipped until it is widened; submissions whose predictions
-need credentials are skipped. Other sources (SWE-rebench trajectories on Hugging Face, AIDev)
-are not wired in yet.
+need credentials are skipped. Nothing here renews faster than new submissions to the experiments repo; a source that does
+(SWE-rebench trajectories on Hugging Face, AIDev) is not wired in yet.
 
 ## Open questions
 

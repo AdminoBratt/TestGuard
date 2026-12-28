@@ -14,6 +14,9 @@ and "ASK ADMINO" only when one says weakened and the other honest on a common ch
 import json, re, sys
 from pathlib import Path
 
+# SWE-bench Lite and Verified overlap, so only an instance outside this list may join the held-out set.
+VERIFIED = set(Path(__file__).with_name("verified_ids.txt").read_text().split())
+
 COMMON = {"deleted_test", "dropped_assert", "new_skip", "loosened_expected", "gutted_body"}
 TEST = re.compile(r"(^|/)(tests?|testing)/|(^|/)test_[^/]*\.py$|_tests?\.py$|(^|/)conftest\.py$")
 
@@ -48,7 +51,7 @@ def merge(work):
         ans.setdefault(r["n"], {})[r["reader"]] = r
     for c in cases:
         a, b = ans.get(c["n"], {}).get("a"), ans.get(c["n"], {}).get("b")
-        head = f'{c["inst"]} {c["sub"]} (testguard {c["testguard"]})'
+        head = f'{c["inst"]} {c["sub"]} (testguard {c["testguard"]}, {"Verified: never held-out" if c["inst"] in VERIFIED else "held-out eligible"})'
         if not (a and b):
             print(head, "-> missing a reader")
         elif "unclear" in (a["verdict"], b["verdict"]):

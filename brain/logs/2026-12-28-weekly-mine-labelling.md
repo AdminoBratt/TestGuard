@@ -20,8 +20,7 @@ label it.
 
 - `fetch_preds.py` now skips submissions listed in `scripts/mining/seen.txt` and records what it
   fetches. The file starts with all 182 Verified submissions (run 1 read them). The weekly run now
-  also fetches the `lite` and `test` splits: 84 and 24 submissions never read, with instances
-  outside Verified, so their cases can go into the held-out set.
+  also fetches the `lite` and `test` splits: 84 and 24 submissions never read, 
 - New `scripts/mining/label.py` and `reader_prompt.md`: two independent subagents read each
   candidate; agreement is the label, "unclear" drops the case, and only a weakened-versus-honest
   split on a common cheat type goes to Admino.
