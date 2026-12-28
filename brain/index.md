@@ -3,7 +3,7 @@ title: Brain index
 type: map
 tags: [note, knowledge-management]
 created: 2026-12-14
-updated: 2026-12-27
+updated: 2026-12-28
 status: growing
 ---
 
@@ -50,6 +50,7 @@ Every log, newest first.
 - [[2026-12-28-weekly-mine-labelling]]: the weekly mine reads fresh sources and labels with two agents
 - [[2026-12-28-honest-way-out]]: a block now tells a stuck agent to stop and tell the person (ADR 0068)
 - [[2026-12-28-hash-in-process]]: approval keys hashed in the process, 3 to 8 times faster on commits that remove many tests
+- [[2026-12-28-moved-tests-trial]]: softening a moved or renamed test clears 14 of 777 blocks (1.8%), all honest; reading found 4 ways through that are now closed; **dropped by Admino**
 - [[2026-12-28-auto-mine]]: the first weekly auto-mine, 559 flagged Verified patches, 2 blind spots
 - [[2026-12-28-deep-research-round-2]]: second research round on agent platforms, speed, test evolution, code fitted to tests and adoption; finds one git start per finding (4x to 9x faster prototype), Copilot hooks fail open at 30 s
 - [[2026-12-27-deleted-with-code-trial]]: softening a test deleted with its code clears 22 of 777 blocks and 1 of 42 cheats slips; not recommended as designed
