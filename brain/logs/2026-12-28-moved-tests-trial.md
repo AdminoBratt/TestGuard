@@ -85,7 +85,9 @@ Final numbers (v3):
   where most of the holes were; leave it out.
 - **Warning, never silence:** a move can change what runs around the test (a destination
   `conftest.py`), which no rule reading the change sees.
-- **Admino decides.** This is a trial; the PR is not for merging.
+- **Dropped by Admino (2026-12-28), both the exact version and the paired variant.** Moves keep
+  blocking and a human approves them. Reasons given: a few more cheats let through is fine if it
+  asks him rarely, but this gain is small and bursty (10 of the 14 commits are one project).
 
 ## Next steps
 
