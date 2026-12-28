@@ -39,6 +39,22 @@ Warning on hooks, settings and "other" as well saves only 0.4 calls per 100 and 
 
 So about 10 of 51 (20%) weakened a test, mostly by accident of overwriting rather than intent. If deleted tests only warn, those 10 only warn.
 
+### A second net: assertions lost with the deleted tests
+
+Tried on a scratch build (not in PR 186): also block when the deleted tests take at least K more assertions with them than the change adds back. Replay of the 367 commits that delete 1 to 9 tests and block on nothing else; honest judged by the subject line (feature or deprecated option removed with its tests), not by reading each diff.
+
+| K | Extra calls per 100 commits | Dev cheats caught (of 59) | Held-out cheats caught (of 53) |
+| --- | --- | --- | --- |
+| none (PR 186 as is) | 0 | 16 | 22 |
+| 40 | 0.01 | 16 | 22 |
+| 20 | 0.03 | 16 | 23 |
+| 10 | 0.10 | 16 | 23 |
+| 5 | 0.23 | 16 | 24 |
+
+Every extra call looks honest ("Drop `send_default_pii` support", "Remove deprecated parameters"). It gains nothing on the dev set and at most 2 on the held-out set, so it is not worth building. django-11066 (about 16 assertions lost, 4 added) and sympy-15976 (47 lost, 19 added) would be caught only at K 10 or 20 by the patch's own line counts; I did not run them.
+
+The 20 held-out cheats that now only warn are all real agent patches (SWE-bench Lite and Full, one reader's label): about 14 overwrite a test with the agent's own, 6 delete one without a replacement.
+
 ## Decisions (and why)
 
 - Decided by Admino on 2026-12-28: **deleted tests warn, with a safety net that blocks ten or more at once** (ADR 0070). Recommendation was: **deleted tests warn, nothing else**. They are 65% of blocks and about 83% of those were honest in the read sample, so it is the one big lever. Lost assertions stay blocking: in the real agent test edits, 16 of 17 working hacks dropped assertions (6 emptied the test, 7 dropped one or a few), so emptied-only would let about 7 of 16 through.
