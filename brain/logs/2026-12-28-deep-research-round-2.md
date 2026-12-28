@@ -149,6 +149,16 @@ tens of thousands of findings, and that commit's shape is still unknown. It is a
 
 **Caveats:** git picks SHA-256 or SHA-1 by the repository's object format; the prototype hard-codes SHA-1 (a SHA-256 repository would need `repo.object_hash()` or the old path as a fallback). `gix`'s SHA-1 is its collision-detecting build only if the feature is set so (the doc comment on `fn hash` says "SHA-1 with collision detection"); I did not check that this build is the checked one. Both belong in the ticket's ADR.
 
+### Where a typical run's time goes (measured here, 00:09 to 00:14 UTC)
+
+A 30-test file with one assertion edited, plain `/usr/bin/git`, release build, 4-core container:
+
+- **Wall time 28 to 36 ms on 4 cores, 40 to 49 ms on 2 cores, 64 to 69 ms on one.** (`taskset`.)
+- **Git starts: exactly three per run** (`diff --name-status`, `ls-files -v`, `ls-files --others --ignored`), the three that [[0033-gitoxide-in-the-hook-path]] left. On Windows at about 25 ms each that is about 75 ms of the 150 ms median, half the run. This is the data behind the last log's P3.
+- **Instructions (`callgrind`): 85% of all CPU work is compiling the six tree-sitter queries** (`ts_query_new`, 433 of 507 million instructions, almost all in tree-sitter's pattern analysis). Parsing is 3%. It runs on spare cores while git runs, which is why 4 cores hide it and 1 core shows it (about 30 ms).
+  So a slow, few-core CI runner pays for query compilation; a Windows laptop with 8 cores mostly does not. Not a goal-breaker (all under 100 ms); named as a measured fact. Idea P5 below.
+- tree-sitter's query-compile cost is a known complaint upstream (Emacs and Neovim threads came up in the search), I did not read them, so no number from there.
+
 ### New ideas from this area
 
 | # | Idea | Gain | Cost | Risk | Smallest trial |
@@ -264,3 +274,5 @@ So the reader of a warning usually sees one line. Wessel's "verbosity" and "freq
 | U4 | **Launch plan from evidence, not a feature**: a README with the measured numbers (2.2% with its caveat, 51 to 93 ms), a short demo of an agent being stopped, post on Show HN with the numbers in the title, and tag the repo narrowly | PostHog: tags changed discovery; "Benchmarks in posts were the most effective content" (one author) | Hours; Admino's call (portfolio, public) | HN gives 2 points as easily as 800 stars | none; the measure is clones per week |
 
 | A4 | **Copilot snippet with `timeoutSec` above the longest check, and a note that its default 30 s fails open** | Closes a fail-open path on one platform; nothing else changes | Minutes, README only | none | Install Copilot CLI (needs an account, Admino), run a slow check; kill if Copilot does not read `.claude/settings.json` hooks |
+| P3b | **Tell the P3 trial what it is worth: three git starts per run, measured** | The last log's P3 estimated up to 60 ms of the Windows median; the run has exactly three starts, so the bound is 3 x ~25 ms = 75 ms (ADR 0033's figure, not remeasured). `ls-files -v` is the easy one: its output is per-file flags (`h` assume-unchanged, `S` skip-worktree) that sit in the index | Medium | Ignore rules differ between `gix` and git | Replace `ls-files -v` first, as P3 says; kill if under 15 ms saved on Windows |
+| P5 | **Compile only the queries a change needs** (six now; an ordinary diff of one test file may not need the helper or conftest queries) | At most about 30 ms of CPU on a one-core machine; 0 to 5 ms on four cores | Medium (each query's use must be traced) | A missed query is a missed cheat (fail-open risk) | Count which of the six run on the 100 ordinary commits; kill if five or more run on most |
