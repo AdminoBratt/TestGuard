@@ -150,7 +150,7 @@ tens of thousands of findings, and that commit's shape is still unknown. It is a
 
 **Caveats:** git picks SHA-256 or SHA-1 by the repository's object format; the prototype hard-codes SHA-1 (a SHA-256 repository would need `repo.object_hash()` or the old path as a fallback). `gix`'s SHA-1 is its collision-detecting build only if the feature is set so (the doc comment on `fn hash` says "SHA-1 with collision detection"); I did not check that this build is the checked one. Both belong in the ticket's ADR.
 
-### Where a typical run's time goes (measured here, 00:09 to 00:14 UTC)
+### Where a typical run's time goes (measured here, 00:07 to 00:11 UTC)
 
 A 30-test file with one assertion edited, plain `/usr/bin/git`, release build, 4-core container:
 
