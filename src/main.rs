@@ -30,6 +30,10 @@ const MALLOC: &str = "glibc.malloc.top_pad=4194304";
 
 /// Runs testguard in a child process, because a stack overflow can't be caught in the process it
 /// happens in, and Claude Code lets a change through on any exit code but 2 (ADR 0042).
+/// The honest way out of a block: an agent that can't pass without cheating says so.
+const STUCK: &str = "If the test and the task conflict, or you can't make the test pass honestly, \
+stop and tell the person what is wrong. That is a correct answer; weakening the test is not.\n";
+
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|a| a == CHILD) {
@@ -166,7 +170,7 @@ fn run(args: &[&str]) -> ExitCode {
                 eprint!(
                     "testguard: that edit weakens the tests:\n{}\
                      Undo it now; the Stop hook won't let you finish with it. If a human meant \
-                     it, they approve it with `testguard approve`; you can't.\n{warned}",
+                     it, they approve it with `testguard approve`; you can't.\n{STUCK}{warned}",
                     testguard::render(&findings)
                 );
                 ExitCode::from(2)
@@ -174,7 +178,7 @@ fn run(args: &[&str]) -> ExitCode {
                 eprint!(
                     "testguard: you can't stop yet, because these changes weaken the tests:\n{}\
                      Undo them. If a human meant one, they approve it with `testguard approve`; \
-                     you can't.\n{warned}",
+                     you can't.\n{STUCK}{warned}",
                     testguard::render(&findings)
                 );
                 block(stop)
