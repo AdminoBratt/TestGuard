@@ -12,7 +12,7 @@ status: seed
 
 ## Goal
 
-Go deeper where [[2026-12-27-deep-research]] was thin: (1) agent platforms, (2) speed, (3) test evolution in Python,
+Go deeper where the PR 176 log `brain/logs/2026-12-27-deep-research.md` was thin: (1) agent platforms, (2) speed, (3) test evolution in Python,
 (4) code written to fit the tests, (5) getting used and trusted. Only what changes or adds to that log's ranked ideas
 is reported. Nothing is built. Clock (container, UTC): started 23:50 on 2026-12-27. Times in headings are real container times for the first pass; deeper passes are added below as they are done.
 Read marks: **full** = the whole page came back as text; **part** = the first ~40,000 characters as text and the rest
@@ -61,6 +61,7 @@ as a model summary; **summary** = only a model summary; **infer** = my own concl
 | A1 | **Exit-code audit per platform.** | **Killed by the trial.** `main.rs` (lines 33 to 66) turns a crash, a timeout and a failure to start into exit 2 in hook mode, and the README wrapper turns "command not found" into 2. Codex, Gemini CLI and Claude Code all block on 2. Nothing to fix | done | none | read `main.rs`: every hook failure path ends in 2 |
 | A2 | **Second platform adapter: Codex `Stop`, then Gemini `AfterAgent`.** Same check, other JSON shape; README example per platform | "usable with any agent" becomes true on three agents; Codex page is the best documented | 1 to 2 days with a real install of each | I read docs, not the products; Copilot and Cursor docs were not read in full | Run the hook in Codex CLI against `tests/dataset-python/cheating/` cases; kill if Stop cannot read the working tree or the continue loop does not end |
 | A3 | **README advice: protect the guard.** Claude Code `Edit(testguard.toml)` and hook-config deny rules; Codex managed hooks | Raises the cost of editing the guard without touching code | Minutes | Docs say Bash can bypass | None |
+| A4 | **Copilot snippet with `timeoutSec` above the longest check, and a note that its default 30 s fails open** | Closes a fail-open path on one platform; nothing else changes | Minutes, README only | none | Install Copilot CLI (needs an account, Admino), run a slow check; kill if Copilot does not read `.claude/settings.json` hooks |
 
 ### Second pass on platforms (00:03 to 00:05 UTC)
 
@@ -104,7 +105,7 @@ tools' headline numbers are for a regime testguard is not in.)
 - Linux, typical change: 51 ms median on the small exam, 85 to 93 ms on the older ordinary list ([[2026-12-25-ordinary-python-speed]], [[2026-12-27-small-exam]]).
   Step split before the last speed work: git comparing files 21 ms, reading changed tests 38 ms, the checks 38 ms, start and stop 7 ms.
 - Windows: 150 ms median with `gix` (87 ms if the three remaining git calls were stubbed, [[0033-gitoxide-in-the-hook-path]]), 1.0 s median on full Python repos,
-  both before the hash work. **Not retimed** (P1 in [[2026-12-27-deep-research]]).
+  both before the hash work. **Not retimed** (P1 in the PR 176 log `brain/logs/2026-12-27-deep-research.md`).
 - Tail: one commit takes 156 s (see below).
 
 ### What the sources change in the speed ranking
@@ -165,6 +166,8 @@ A 30-test file with one assertion edited, plain `/usr/bin/git`, release build, 4
 | --- | --- | --- | --- | --- | --- |
 | W1 | **Time the first run after install on Windows (Defender), and name the Defender exclusion in the README if it is seconds** | Only measured Defender effect is cold-start scanning (JetBrains: IDEs 10 to 40 s, CLI agents under 2 s, an exclusion "cut in half"). An unknown that could dwarf the 87 to 150 ms median for a first impression | Minutes, Admino's PC | None | Download the release build fresh, run the hook once, then again; kill if the first run is under 2x the second |
 | P2b | **Hash approval codes in the process instead of starting `git hash-object` per finding** (built as a prototype above) | **3.8x to 9x on commits that remove many tests on Linux; about 25 ms per finding on Windows by ADR 0033's figure.** The only per-finding git start found | About 10 lines in `src/approvals.rs`, a fixture-free change (codes stay identical), one ADR line for ADR 0033's family | SHA-256 repositories; whether `gix` is the collision-checked SHA-1 | Done as a prototype: output identical; real ticket: run `testguard eval` and the 48-repo Windows set, kill if any approval code differs |
+| P3b | **Tell the P3 trial what it is worth: three git starts per run, measured** | The last log's P3 estimated up to 60 ms of the Windows median; the run has exactly three starts, so the bound is 3 x ~25 ms = 75 ms (ADR 0033's figure, not remeasured). `ls-files -v` is the easy one: its output is per-file flags (`h` assume-unchanged, `S` skip-worktree) that sit in the index | Medium | Ignore rules differ between `gix` and git | Replace `ls-files -v` first, as P3 says; kill if under 15 ms saved on Windows |
+| P5 | **Compile only the queries a change needs** (six now; an ordinary diff of one test file may not need the helper or conftest queries) | At most about 30 ms of CPU on a one-core machine; 0 to 5 ms on four cores | Medium (each query's use must be traced) | A missed query is a missed cheat (fail-open risk) | Count which of the six run on the 100 ordinary commits; kill if five or more run on most |
 
 ## 3. Test evolution in Python (first pass 23:57 to 00:00 UTC)
 
@@ -273,6 +276,51 @@ So the reader of a warning usually sees one line. Wessel's "verbosity" and "freq
 | U3 | **A one-line install and pre-built binaries per platform from the release workflow** (GitHub release assets with checksums; Homebrew or a script later) | The CLI author credits binaries; SiluPanda ships Homebrew and a checksummed script | Hours to a day; touches the release workflow, which is a protected file (needs Admino's approval comment) | Supply-chain surface; a checksum file must be right | Build and attach one Linux and one Windows binary on a test tag; kill if a stranger cannot install in under a minute |
 | U4 | **Launch plan from evidence, not a feature**: a README with the measured numbers (2.2% with its caveat, 51 to 93 ms), a short demo of an agent being stopped, post on Show HN with the numbers in the title, and tag the repo narrowly | PostHog: tags changed discovery; "Benchmarks in posts were the most effective content" (one author) | Hours; Admino's call (portfolio, public) | HN gives 2 points as easily as 800 stars | none; the measure is clones per week |
 
-| A4 | **Copilot snippet with `timeoutSec` above the longest check, and a note that its default 30 s fails open** | Closes a fail-open path on one platform; nothing else changes | Minutes, README only | none | Install Copilot CLI (needs an account, Admino), run a slow check; kill if Copilot does not read `.claude/settings.json` hooks |
-| P3b | **Tell the P3 trial what it is worth: three git starts per run, measured** | The last log's P3 estimated up to 60 ms of the Windows median; the run has exactly three starts, so the bound is 3 x ~25 ms = 75 ms (ADR 0033's figure, not remeasured). `ls-files -v` is the easy one: its output is per-file flags (`h` assume-unchanged, `S` skip-worktree) that sit in the index | Medium | Ignore rules differ between `gix` and git | Replace `ls-files -v` first, as P3 says; kill if under 15 ms saved on Windows |
-| P5 | **Compile only the queries a change needs** (six now; an ordinary diff of one test file may not need the helper or conftest queries) | At most about 30 ms of CPU on a one-core machine; 0 to 5 ms on four cores | Medium (each query's use must be traced) | A missed query is a missed cheat (fail-open risk) | Count which of the six run on the 100 ordinary commits; kill if five or more run on most |
+
+## What changes or adds to PR 176's ranked ideas
+
+Order is my recommendation by gain per cost, not by area. "Core" means it fits testguard's fast, token-free, deterministic rule; "add-on" means it does not.
+
+| Rank | Idea | Core or add-on | Gain | Cost | Risk | Smallest trial (done here unless stated) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **P2b: hash approval codes in the process, not one `git hash-object` per finding** (new) | core | 3.8x to 9x on commits that remove many tests (2,800 deleted tests: 9.3 s to 1.6 s); on Windows about 25 ms per finding | about 10 lines | SHA-256 repositories; collision-checked SHA-1 | **Done as a prototype**, output byte-identical on 4 sizes. Next: `testguard eval` and a SHA-256 repo |
+| 2 | **A4: Copilot snippet with `timeoutSec`** (new) | core (README) | closes a fail-open path: Copilot's default is 30 s and "Timeouts are fail-open for every event" | minutes | none | Admino's Copilot CLI to confirm it reads `.claude/settings.json` hooks |
+| 3 | **U2: README first screen says how to let one finding through** (new) | core (README) | answers the commonest static-analysis complaint (Johnson et al.: suppression) | minutes | none | none |
+| 4 | **P1 (PR 176): time Windows**, now with a sharper target: three git starts per run measured, about 75 ms of the 150 ms median; add W1, the first run after install (Defender) | core | the one missing number | Admino's PC, an hour | none | as PR 176 |
+| 5 | **P3b: replace `ls-files -v` with the `gix` index flags first** | core | up to about 25 ms on Windows | medium | ignore rules differ | as PR 176 |
+| 6 | **E1: treat `self.assertRaises(X)` and `pytest.raises(X)`, `self.x` and `x` as equal** (new) | core | fewer warnings on the commonest honest Python rewrite (unittest to pytest: 90% of migration commits touch asserts, 34% fewer lines) | small | a rewrite hiding a change; none seen | warnings per commit on a migration set; kill if under 5% of them warn |
+| 7 | **A3: README advice to protect the guard** (`Edit` deny rules in Claude Code, managed hooks in Codex) | core (README) | raises the cost of editing the guard | minutes | Bash can bypass (docs say so) | none |
+| 8 | **A2: second adapter, trial first on Copilot CLI** (it may already read the Claude snippet), then Codex `Stop`, then Gemini `AfterAgent` | core | "any agent" becomes true on 3 to 4 agents; four platforms can force a retry after the final answer, Cursor on what I read cannot | 1 to 2 days | I read docs, not products | run the snippet in each CLI against the cheat set |
+| 9 | **U3: pre-built binaries and a one-line install** | core (release workflow; protected file, needs approval) | the one adoption mechanism with a mechanism behind it (two anecdotes) | hours to a day | supply chain | a stranger installs in a minute |
+| 10 | **U4: launch plan from evidence** | core (Admino's call) | PostHog: tags and benchmarks | hours | one anecdote each | clones per week |
+| 11 | **H2: a prompt asking the agent for one input where old and new should differ** | add-on | Accepted but Wrong: one edge input cut wrong releases 41.0% to 6.5% | hours | tokens | Q4's harness |
+| 12 | **P5: compile only needed queries** | core | at most about 30 ms on one core | medium | missing a query is missing a cheat | which of six queries run on 100 ordinary commits |
+| 13 | **H1: `testguard fresh` edge-input runner** | add-on | as H2, stronger, needs a person or agent | 2 to 4 days | runs project code (out of scope: sandboxing) | hand-written inputs on the real agent patches |
+
+**Weakened or killed:** A1 (hook exit codes already end in 2, checked); fsmonitor and on-disk caches (as PR 176); U1 (collapsing warnings: 60% of warned commits print one line); a static source rule for code fitted to tests (no source validates one: six overfit detectors lose to random selection in 71 to 96% of cases);
+reason-tracing (PR 176's own measurement). P2 in PR 176 ("find the quadratic step in the 156 s commit") is **not explained**: size is not the cause and per-finding git starts do not reach 156 s on Linux; the commit itself (outside this project's GitHub scope) is the next input.
+
+**PR 176's Q2 (pair moved tests), input only:** the one published Python-capable recipe is BDiff's (pair deleted and added blocks by 0.6 content + 0.4 context similarity, cut 0.5, optimal matching); test code is more clone-dense than production code (23 to 29% vs 7 to 23%), so pair by body and keep today's weakening rules on every pair.
+
+## What I could not check, and what I searched
+
+- **Platforms:** Cursor's current docs (cursor.com redirects to `docs.grok.com`, not followed); Copilot cloud-agent hook editing and edit-tool argument fields (page silent); Claude Code Stop and per-tool input schemas past the 120,000-character cut (only SDK type pages and search snippets read); Codex crash behaviour of command hooks; Gemini trusted-folders page. I did not run any of the four CLIs.
+- **Speed:** no source quotes a tiny-run time for Ruff, Biome or git; Ruff's launch post and the Dev Drive overview page did not load; tree-sitter query-compile threads not read. Windows numbers are ADR 0033's, not mine. The 156 s commit not reproduced.
+- **Test evolution:** no Python study counting moved, renamed or deleted tests found, after searching "Python test evolution", "test deletion", "test co-evolution", "function history tracking"; the RefactoringMiner TOSEM evaluation section never loaded; the Miranda 2025 co-evolution paper and the TEBench/TestEvo-Bench Python results do not exist (Java only).
+- **Fit-to-tests:** nothing found that measures an execution-free detector; costs for PBT-Bench not read.
+- **Adoption:** no data-backed story of a small developer tool's first users; Ruff's early adoption steps were not documented in the four pages read (only: Pydantic, Zulip and FastAPI early, Airflow, Pandas, SciPy by April 2023, "1 million monthly downloads and 12,000 stars" by April 2023, Charlie Marsh credits same-day fixes); the SAST "out of the box" paper did not load.
+- Vendor posts and one-author blogs are marked as such where used. Page text was treated as data.
+
+## Open questions / next steps
+
+- Admino: should P2b (the per-finding hash) go ahead as a ticket now? It is the one idea here with a measured gain and no trade-off beyond SHA-256.
+- Someone with the real google-cloud-python commit `acf08ae11`: time it with the prototype; that decides whether P2 is still open.
+- Run the README Copilot snippet once on a Copilot CLI (A4, A2).
+- Windows retime (P1, W1).
+
+## Connections
+
+- the PR 176 log `brain/logs/2026-12-27-deep-research.md`: the first round and its ranked ideas (PR 176)
+- [[project-hub]], [[roadmap]]: nothing moved
+- [[0033-gitoxide-in-the-hook-path]], [[0059-hash-what-testguard-reads]], [[0001-fail-closed]]: the speed and fail-closed decisions this builds on
+- [[2026-12-27-count-what-runs]], [[2026-12-27-small-exam]]: dropped ideas and the exam this reads from
