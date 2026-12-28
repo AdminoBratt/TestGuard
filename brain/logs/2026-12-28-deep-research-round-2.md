@@ -127,18 +127,34 @@ Release build of `main` (`cargo build --release`, 1 min 4 s), 4-core container, 
 | Same file, every test's calls renamed (a regeneration) | 9,100 | 0.92 s |
 | Whole file deleted, 350 / 700 / 1,400 / 2,800 tests of 4 lines | 1,400 to 11,200 | 1.2 / 2.2 / 4.7 / 10.5 s |
 
-**Result:** size alone does not make 156 s. Editing a 9,100-line generated file takes under a second. Deleting a whole file costs about 3.5 to 3.8 ms per deleted test,
-close to linear (the output prints one `approve` line per test; the cause is not profiled, `perf` is not installed here). So the real commit has a shape this did not reproduce
-(helpers many tests share, deep nesting or many files at once are my guesses, **infer**). The real commit lives in a repo outside this project's GitHub scope, so I did not clone it.
-**P2 is therefore not "find the quadratic step" yet: the first step is to get that one commit's file, which Admino's PC or the other thread can do.** Smallest trial: `testguard check` on it with timing printed per step.
-A second, separate finding: a deletion of thousands of tests costs 4 ms each (10 s for 2,800), which is below the 540 s limit but is the same scale as the median for ordinary commits when a file is removed; grouping findings per file would cut it (infer).
+**Result:** size alone does not make 156 s. Editing a 9,100-line generated file takes under a second. Deleting a whole file costs about 3.5 to 3.8 ms per deleted test (linear).
+
+**Found by profiling (00:10 to 00:25 UTC): the per-deleted-test cost is one `git hash-object --stdin` process per finding.** `callgrind` on a 200-deleted-test commit shows the checking itself is 440 million instructions, 98% of it in
+compiling the six tree-sitter queries once (`ts_query_new`, 6 calls). The time goes elsewhere: `strace -f -e trace=execve` counts **626 git starts for 200 deleted tests and 2,426 for 800, almost all `git hash-object --stdin`**,
+from `fn hash` in `src/approvals.rs` (line 166), which computes each finding's approval code by starting git. Every other kind of finding I tried (800 changed expected values, 800 dropped assertions, 800 added tests) starts only a fixed 23 git processes
+(this container's `git` is a wrapper that adds a few helper processes per call, so the absolute count is higher than on a normal machine).
+
+**Prototype, in a scratch worktree, not committed to this PR:** `fn hash` replaced by `gix::objs::compute_hash(Kind::Sha1, Kind::Blob, ..)`, which `gix` (already a dependency, `sha1` feature) gives for free.
+Output byte-identical on all four sizes (`cmp`). Time for a whole file of N deleted tests removed, container clock:
+
+| Deleted tests | Now | With in-process hash |
+| --- | --- | --- |
+| 350 | 1.17 s | 0.13 s |
+| 700 | 2.35 s | 0.22 s |
+| 1,400 | 4.74 s | 0.55 s |
+| 2,800 | 9.30 s (6.0 s with plain `/usr/bin/git` first on PATH) | 1.60 s (1.58 s) |
+
+On Windows the same cost is per git start: ADR 0033 puts it at about 25 ms, so **a commit that removes 100 tests would spend about 2.5 s just hashing, and 1,000 removed tests about 25 s** (infer from that figure; not measured here). This is not shown to explain the 156 s commit: on Linux it would need
+tens of thousands of findings, and that commit's shape is still unknown. It is a real, safe, linear cost on the commit type testguard blocks most.
+
+**Caveats:** git picks SHA-256 or SHA-1 by the repository's object format; the prototype hard-codes SHA-1 (a SHA-256 repository would need `repo.object_hash()` or the old path as a fallback). `gix`'s SHA-1 is its collision-detecting build only if the feature is set so (the doc comment on `fn hash` says "SHA-1 with collision detection"); I did not check that this build is the checked one. Both belong in the ticket's ADR.
 
 ### New ideas from this area
 
 | # | Idea | Gain | Cost | Risk | Smallest trial |
 | --- | --- | --- | --- | --- | --- |
 | W1 | **Time the first run after install on Windows (Defender), and name the Defender exclusion in the README if it is seconds** | Only measured Defender effect is cold-start scanning (JetBrains: IDEs 10 to 40 s, CLI agents under 2 s, an exclusion "cut in half"). An unknown that could dwarf the 87 to 150 ms median for a first impression | Minutes, Admino's PC | None | Download the release build fresh, run the hook once, then again; kill if the first run is under 2x the second |
-| P2b | **Profile the per-deleted-test cost (3.5 ms each)** | Deleted-test rule is the most common block in real history; cost is linear but not small | Hours | Changing the output text of findings | `perf` or timing around the finding builder on the 2,800-deleted-test repo; kill if one step is under 30% |
+| P2b | **Hash approval codes in the process instead of starting `git hash-object` per finding** (built as a prototype above) | **3.8x to 9x on commits that remove many tests on Linux; about 25 ms per finding on Windows by ADR 0033's figure.** The only per-finding git start found | About 10 lines in `src/approvals.rs`, a fixture-free change (codes stay identical), one ADR line for ADR 0033's family | SHA-256 repositories; whether `gix` is the collision-checked SHA-1 | Done as a prototype: output identical; real ticket: run `testguard eval` and the 48-repo Windows set, kill if any approval code differs |
 
 ## 3. Test evolution in Python (first pass 23:57 to 00:00 UTC)
 
