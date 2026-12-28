@@ -1092,6 +1092,7 @@ fn hook_post_tool_use_warns_the_agent_right_after_the_edit() {
         "{stderr}"
     );
     assert!(stderr.contains("Undo it now"), "{stderr}");
+    assert!(stderr.contains("stop and tell the person"), "{stderr}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
