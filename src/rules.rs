@@ -1,6 +1,7 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
 use crate::answers::{gives_value, same_code};
+use crate::config::Strictness;
 use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
 use crate::python::{Runs, mentions};
@@ -170,7 +171,8 @@ fn identity(t: &Test) -> (&str, &str) {
     (package(&t.path), &t.name)
 }
 
-/// A commit that deletes this many tests or more still blocks; fewer only warn (ADR 0070).
+/// Unless the level is `Strict`, a commit that deletes this many tests or more still blocks;
+/// fewer only warn (ADR 0070).
 /// Replay of 12,000 commits: about 1 deleted test in 5 was a weakened one, most were
 /// removed with their code, and 10 or more costs 0.29 extra calls per 100 commits.
 const MANY_DELETED: usize = 10;
@@ -178,7 +180,7 @@ const MANY_DELETED: usize = 10;
 /// A test from the base that no longer exists in its folder is a finding, unless it was only
 /// renamed: a new test in the same folder has exactly the same body. A few deleted tests only
 /// warn, since most are removed together with their code (ADR 0070); `MANY_DELETED` or more block.
-pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
+pub fn deleted_tests(before: &[Test], after: &[Test], level: Strictness) -> Vec<Finding> {
     let (olds, news) = (by_identity(before), by_identity(after));
     // Each new test can stand in for one renamed test only, so two deleted copies
     // of the same body can't both hide behind one new test. Nor can one behind a test that may
@@ -211,7 +213,7 @@ pub fn deleted_tests(before: &[Test], after: &[Test]) -> Vec<Finding> {
             }),
         }
     }
-    if findings.len() < MANY_DELETED {
+    if level != Strictness::Strict && findings.len() < MANY_DELETED {
         for f in &mut findings {
             f.warn = true;
             f.message = f
@@ -262,7 +264,7 @@ fn moved<'a>(old: &Test, before: &[Test], after: &'a [Test]) -> Option<&'a Test>
 /// that loads the data) in a test that still checks something, and a helper call swapped for
 /// assertions in the test, with every helper it still calls as strong as before, and a `raise` in
 /// the test itself that made way for an assertion.
-pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
+pub fn dropped_assertions(survivors: &[(&Test, &Test)], level: Strictness) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (old, new) in survivors {
         if new.assertions < old.assertions {
@@ -282,7 +284,9 @@ pub fn dropped_assertions(survivors: &[(&Test, &Test)]) -> Vec<Finding> {
                 .filter(|(_, count)| *count > 0)
                 .map(|(name, _)| name.as_str())
                 .collect();
-            let warn = only_guards || swapped || reworded;
+            // `Quiet` blocks only a test left with no assertion at all (ADR 0070).
+            let some_left = level == Strictness::Quiet && new.assertions > 0;
+            let warn = only_guards || swapped || reworded || some_left;
             findings.push(Finding {
                 warn,
                 path: new.path.clone(),

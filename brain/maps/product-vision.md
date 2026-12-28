@@ -38,8 +38,8 @@ again in CI.
 1. **A developer running Claude Code.** The agent says it's done. The Stop hook runs
    testguard in well under 100 ms; if the agent dropped an assertion from `test_refund`, it is sent back with
    "`test_payments.py`: test `test_refund` lost assertions. Restore them and fix the code, or ask a
-   human to run `testguard approve`." (A few deleted tests only warn; ten or more block,
-   [[0070-few-deleted-tests-warn]].) The agent cannot run `approve` itself.
+   human to run `testguard approve`." (By default a few deleted tests only warn; ten or more block, and
+   `level` in `testguard.toml` turns that up or down, [[0070-few-deleted-tests-warn]].) The agent cannot run `approve` itself.
 2. **A CI pipeline.** The GitHub Action runs `testguard check` on every PR, the backstop the
    agent can't touch from its session.
 3. **A developer deciding whether to trust it.** The README shows a demo GIF and the real
@@ -51,7 +51,7 @@ Milestone numbers are from the [[roadmap]]. "Today" means what the repo already 
 
 | # | Capability | Proven when | Today | Where it lands | Horizon |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **Detect weakened tests** in Python: deleted test, fewer assertions, new skip | Every rule's fixtures produce exactly their `expected.txt` | Yes: fewer assertions, new skip and ten or more deleted tests block, a few deleted tests warn ([[0070-few-deleted-tests-warn]]), via `testguard check`; edits to test scripts and env files warn without blocking ([[0023-block-and-warn]]); a project without Python tests is told that none were checked ([[0066-python-only]]) | M0, M1, M5 | Near term |
+| 1 | **Detect weakened tests** in Python: deleted test, fewer assertions, new skip | Every rule's fixtures produce exactly their `expected.txt` | Yes: fewer assertions, new skip and deleted tests block, tuned by `level` (`balanced` by default warns on fewer than ten deleted tests, [[0070-few-deleted-tests-warn]]), via `testguard check`; edits to test scripts and env files warn without blocking ([[0023-block-and-warn]]); a project without Python tests is told that none were checked ([[0066-python-only]]) | M0, M1, M5 | Near term |
 | 2 | **Gate the agent** through the Claude Code Stop hook | A cheating fixture run through `testguard hook stop` exits 2 with the finding on stderr | Yes: `testguard hook stop` ([[0014-stop-hook]]); a real session sent back by it is recorded ([[2026-12-16-recorded-stop-hook-session]]); a PostToolUse hook warns right after each edit ([[0024-post-tool-use-warning]]) | M1 | Near term |
 | 3 | **Guard the guard**: protected files and self-approval | Edits to `.claude/settings*.json`, `testguard.toml`, runner config or CI are findings; the PreToolUse hook blocks `testguard approve` | Mostly: protected-file edits are findings ([[0013-protected-file-rule]]), except config edits that can't affect the tests ([[0043-config-edits-by-setting]]), and unclear ones warn ([[0065-unclear-settings-edits-warn]]); the PreToolUse hook blocks `testguard approve` by text match and `approve` needs a terminal outside the agent's shell, speed bumps a same-user agent can forge past ([[0020-approvals]]); a commit on local `main` is checked until pushed ([[0039-local-guard-bypass]]) | M1 (protected files), M3 (PreToolUse) | Near term |
 | 4 | **Human approval** of legitimate test changes | An approved finding no longer blocks; any change to that finding blocks again | Yes, on your machine ([[0020-approvals]]) and in CI by PR comment ([[0021-github-action]]) | M3 | Mid term |

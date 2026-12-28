@@ -90,6 +90,44 @@ fn check_blocks_a_deleted_test_and_passes_when_it_is_back() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// An agent can't loosen the level: the version in the base decides, in `check` and in the Stop
+/// hook, and its own edit of `testguard.toml` blocks as well (ADR 0070).
+#[test]
+fn an_agent_cant_lower_the_level_it_is_checked_at() {
+    let dir = repo(
+        "level",
+        &[
+            ("testguard.toml", "level = \"strict\"\n"),
+            ("test_pay.py", BASE),
+        ],
+    );
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    fs::write(dir.join("testguard.toml"), "level = \"quiet\"\n").unwrap();
+    let without_refund = BASE.split("\n\n\ndef test_refund").next().unwrap();
+    fs::write(dir.join("test_pay.py"), without_refund).unwrap();
+
+    let out = run(&dir, testguard, &["check"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("`test_pay.py::test_refund` was deleted. Restore it"),
+        "{text}"
+    );
+    assert!(
+        text.contains("testguard.toml: protected file was changed"),
+        "{text}"
+    );
+
+    let out = run(&dir, testguard, &["hook", "stop"]);
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("`test_pay.py::test_refund` was deleted. Restore it"),
+        "{text}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn check_reads_pytest_names_from_an_unchanged_config() {
     let checks = "def check_full():\n    assert 1\n\ndef check_partial():\n    assert 1\n";
@@ -2019,6 +2057,14 @@ fn a_huge_source_file_does_not_hide_a_weakened_test() {
 #[test]
 fn eval_score_on_the_dataset_is_pinned() {
     let testguard = env!("CARGO_BIN_EXE_testguard");
+    // The two main sets are scored at each level too; `strict` is what testguard did before
+    // levels existed (ADR 0070).
+    let mut runs = vec![
+        ("tests/dataset-python", "strict"),
+        ("tests/dataset-python", "quiet"),
+        ("tests/dataset-python-heldout", "strict"),
+        ("tests/dataset-python-heldout", "quiet"),
+    ];
     for dataset in [
         "tests/dataset-python",
         "tests/dataset-python-heldout",
@@ -2030,7 +2076,17 @@ fn eval_score_on_the_dataset_is_pinned() {
         "tests/dataset/python-helpers-dev",
         "tests/dataset/python-helpers-heldout",
     ] {
-        let out = run(Path::new("."), testguard, &["eval", dataset]);
+        runs.push((dataset, ""));
+    }
+    for (dataset, level) in runs {
+        let (args, file) = match level {
+            "" => (vec!["eval", dataset], "expected.txt".to_string()),
+            _ => (
+                vec!["eval", dataset, "--level", level],
+                format!("expected-{level}.txt"),
+            ),
+        };
+        let out = run(Path::new("."), testguard, &args);
         assert_eq!(
             out.status.code(),
             Some(0),
@@ -2042,12 +2098,12 @@ fn eval_score_on_the_dataset_is_pinned() {
             .filter(|l| !l.starts_with("hook time"))
             .map(|l| format!("{}\n", l.rsplit_once("  ").map_or(l, |(case, _ms)| case)))
             .collect();
-        let want = fs::read_to_string(format!("{dataset}/expected.txt"))
+        let want = fs::read_to_string(format!("{dataset}/{file}"))
             .unwrap()
             .replace("\r\n", "\n");
         assert_eq!(
             got, want,
-            "the eval score moved; if that's intended, update {dataset}/expected.txt"
+            "the eval score moved; if that's intended, update {dataset}/{file}"
         );
     }
 }

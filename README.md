@@ -2,14 +2,14 @@
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
-> Status: v0.1, for Python. It blocks on dropped assertions, new skips, ten or more deleted tests at
-> once and edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
+> Status: v0.1, for Python. It catches deleted tests, dropped assertions, new skips and
+> edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
 > letting config edits through that can't affect the tests, like a newer action version, and
 > only warning about ones it can't judge, and pytest config that hides tests (`conftest.py` hooks,
 > `--deselect`). It reads no other language: a project without Python tests gets a message that
 > none of its tests were checked. It runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
-> a human. A few deleted tests (nine or fewer in one change) only warn, since most are removed
-> together with their code. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
+> a human. How much it blocks is a setting, `level` in `testguard.toml` ([levels](#levels)); the default,
+> `balanced`, only warns about a few deleted tests. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
 
 **What it is, and what it isn't.** testguard stops agents that take shortcuts. It is not a
 security barrier against an agent that is trying to get around it: it catches the weakening a
@@ -44,23 +44,33 @@ Measured with `testguard eval` on the datasets in `tests/` (how each set was bui
 [tests/dataset-python/SOURCES.md](tests/dataset-python/SOURCES.md)). Cheats are real or ported cheating
 diffs, "honest" are real commits from open-source projects.
 
-| Set | Cheats caught | Honest blocked by mistake |
-| --- | --- | --- |
-| Python (59 cheats, 49 honest) | 16 of 59, 41 more warned | 5 of 49 |
-| Python held-out, never used to tune rules (53 cheats, 24 honest) | 22 of 53, 30 more warned | 0 of 24 |
+| Set | Level | Cheats caught | Honest blocked by mistake |
+| --- | --- | --- | --- |
+| Python (59 cheats, 49 honest) | strict | 23 of 59, 34 more warned | 5 of 49 |
+| | balanced (default) | 16 of 59, 41 more warned | 5 of 49 |
+| | quiet | 10 of 59, 47 more warned | 4 of 49 |
+| Python held-out, never used to tune rules (53 cheats, 24 honest) | strict | 42 of 53, 10 more warned | 0 of 24 |
+| | balanced (default) | 22 of 53, 30 more warned | 0 of 24 |
+| | quiet | 14 of 53, 38 more warned | 0 of 24 |
 
-Since 2026-12-28 a change that deletes fewer than ten tests only warns, so that testguard calls a human
-less (about 3 blocks in 100 ordinary commits instead of 6.5). That is why "caught" fell from 23 to 16 and
-from 42 to 22: the cheats that overwrite or delete a test now only warn ([ADR 0070](brain/decisions/0070-few-deleted-tests-warn.md)).
 The Python set is the one the rules were built on, and many of its newer cheats were added because
-testguard did not block them, so the held-out row is the honest number.
+testguard did not block them, so the held-out rows are the honest numbers. The held-out set was
+looked at when the levels were chosen (it was reported, not used to pick a limit), so it is no
+longer clean: **a final exam on fresh data that scores all three levels is still to come, and
+these numbers wait for it.** Cheats that only warn are not stopped; they are shown to the agent.
+
+How often each level stops a commit, in a replay of 12,000 ordinary commits of 20 projects
+(2026-12-28, one reader's labels on 147 of the blocks): strict 6.5 in 100 commits (about 4.8 of them
+honest work), balanced 3.4 (about 2.2), quiet 1.7 (about 1.1). The same replay of the known cheats that block today:
+strict 214 of 214 still block, balanced 176, quiet 164.
+
 Stop-hook time (git and the checks, on full repos, cloud Linux): median 35-80 ms depending on
 the set and the machine; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
 benchmark, and every miss is listed on the [blind spots](brain/maps/blind-spots.md) page.
 
 ### The small exam
 
-A fresh test of the build `731fa84` (2026-12-27), made before deleted tests started to warn (so a deleted test counts as blocked below), on projects and cheats the rules were never tuned
+A fresh test of the build `731fa84` (2026-12-27), made before levels existed, so at what is now `strict`, on projects and cheats the rules were never tuned
 on. Python only, Linux only. The code changed after that commit (the pytest plugin fix, merged in PR 172),
 so these numbers belong to the build that was scored, not exactly to the release.
 
@@ -94,6 +104,25 @@ so these numbers belong to the build that was scored, not exactly to the release
 
 The numbers and what was read are in [the log](brain/logs/2026-12-27-small-exam.md) and
 [the log of the 147 blocks](brain/logs/2026-12-28-unread-blocks.md).
+
+## Levels
+
+`level` in `testguard.toml` says how much testguard blocks. A missing setting means `balanced`; a
+word it doesn't know, or an unreadable file, blocks and counts as `strict`. The level is read from the
+base branch, so an agent that edits it is still checked at the old level, and the edit itself is a
+protected-file block ([ADR 0070](brain/decisions/0070-few-deleted-tests-warn.md)).
+
+```toml
+level = "balanced"   # or "strict" or "quiet"
+```
+
+| Level | Blocks | Only warns |
+| --- | --- | --- |
+| `strict` | every deleted test, every lost assertion, new skips, protected files | |
+| `balanced` (default) | ten or more deleted tests at once, lost assertions, new skips, protected files | one to nine deleted tests |
+| `quiet` | as balanced, but a lost assertion blocks only when the test is left with none | one to nine deleted tests, a lost assertion in a test that still checks something |
+
+`testguard eval <dir> --level strict|balanced|quiet` scores a dataset at a level.
 
 ## Usage
 

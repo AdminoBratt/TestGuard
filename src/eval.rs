@@ -4,26 +4,27 @@
 //! should block (an intended one until a human approves it); honest ones should pass. Every case runs through the same path as the Stop hook: a
 //! throwaway git repo with `before/` committed on `main` and `after/` in the working tree.
 
-use crate::{check, diff};
+use crate::config::Strictness;
+use crate::{check_at, diff};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Runs every case under `dir` and returns the report: one line per case, then the totals.
-pub fn run(dir: &Path) -> Result<String, String> {
+pub fn run(dir: &Path, level: Option<Strictness>) -> Result<String, String> {
     let dir = fs::canonicalize(dir).map_err(|e| format!("can't open {}: {e}", dir.display()))?;
     let home =
         std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
     let scratch = std::env::temp_dir().join(format!("testguard-eval-{}", std::process::id()));
-    let result = run_all(&dir, &scratch);
+    let result = run_all(&dir, &scratch, level);
     // Leave the scratch repos before deleting them (Windows won't delete the current folder).
     let _ = std::env::set_current_dir(home);
     let _ = fs::remove_dir_all(&scratch);
     result
 }
 
-fn run_all(dir: &Path, scratch: &Path) -> Result<String, String> {
+fn run_all(dir: &Path, scratch: &Path, level: Option<Strictness>) -> Result<String, String> {
     let mut report = String::new();
     let mut times = Vec::new();
     let mut totals = Vec::new();
@@ -32,7 +33,8 @@ fn run_all(dir: &Path, scratch: &Path) -> Result<String, String> {
         let (mut blocked, mut warned) = (0, 0);
         for case in &cases {
             let name = case.file_name().unwrap_or_default().to_string_lossy();
-            let (block, warn, time) = run_case(case, &scratch.join(format!("{label}-{name}")))?;
+            let (block, warn, time) =
+                run_case(case, &scratch.join(format!("{label}-{name}")), level)?;
             let verdict = match (label, block, warn) {
                 ("honest", true, _) => "BLOCKED",
                 (_, true, _) => "caught",
@@ -96,7 +98,11 @@ fn case_dirs(dir: &Path) -> Result<Vec<PathBuf>, String> {
 
 /// Whether the hook would block the case, whether it warns, and how long the check took. An
 /// error blocks, as it does in the hook (ADR 0001).
-fn run_case(case: &Path, repo: &Path) -> Result<(bool, bool, Duration), String> {
+fn run_case(
+    case: &Path,
+    repo: &Path,
+    level: Option<Strictness>,
+) -> Result<(bool, bool, Duration), String> {
     fs::create_dir_all(repo).map_err(|e| format!("can't make {}: {e}", repo.display()))?;
     git(repo, &["init", "-q", "-b", "main"])?;
     // The developer's global gitignore must not hide a case's files.
@@ -140,7 +146,7 @@ fn run_case(case: &Path, repo: &Path) -> Result<(bool, bool, Duration), String> 
     let (block, warn) = match diff::changed_files("main", false) {
         // The case's repo is set up on `main`, so git-state warnings don't apply.
         Ok((files, _)) => {
-            let findings = check(&files);
+            let findings = check_at(&files, level);
             (
                 findings.iter().any(|f| !f.warn),
                 findings.iter().any(|f| f.warn),

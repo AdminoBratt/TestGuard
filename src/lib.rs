@@ -44,8 +44,14 @@ pub struct Finding {
 }
 
 /// Runs every rule over a set of files (see `ChangedFile`), then drops the findings in paths
-/// the base's `testguard.toml` ignores. Findings come in input order.
+/// the base's `testguard.toml` ignores. The base's `level` says how much blocks (ADR 0070). Findings come in input order.
 pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
+    check_at(files, None)
+}
+
+/// `check`, with the level of `testguard.toml` replaced by `level` if given (`testguard eval
+/// --level`, which scores each level).
+pub fn check_at(files: &[ChangedFile], level_override: Option<config::Strictness>) -> Vec<Finding> {
     let mut findings = rules::changed_protected_files(files);
     findings.extend(rules::changed_watched_files(files));
     findings.extend(rules::changed_python_config(files));
@@ -55,7 +61,7 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
         .iter()
         .find(|f| f.path == config::PATH)
         .and_then(|f| f.before.as_deref());
-    let ignored = match base_config.map(config::ignored) {
+    let (ignored, level) = match base_config.map(config::read) {
         Some(Err(e)) => {
             findings.push(Finding {
                 warn: false,
@@ -65,11 +71,13 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
                      blocks. A human must fix it on the base branch."
                 ),
             });
-            Vec::new()
+            // Nothing is loosened: a config that can't be read means the strictest level.
+            (Vec::new(), config::Strictness::Strict)
         }
-        Some(Ok(list)) => list,
-        None => Vec::new(),
+        Some(Ok(c)) => (c.ignore, c.level),
+        None => (Vec::new(), config::Strictness::default()),
     };
+    let level = level_override.unwrap_or(level);
     let mut before = Vec::new();
     let mut after = Vec::new();
     let old_modules = python_modules(files, |f| f.before.as_deref());
@@ -123,9 +131,9 @@ pub fn check(files: &[ChangedFile]) -> Vec<Finding> {
             (old, new) => findings.extend(old.err().into_iter().chain(new.err())),
         }
     }
-    findings.extend(rules::deleted_tests(&before, &after));
+    findings.extend(rules::deleted_tests(&before, &after, level));
     let survivors = rules::survivors(&before, &after);
-    findings.extend(rules::dropped_assertions(&survivors));
+    findings.extend(rules::dropped_assertions(&survivors, level));
     findings.extend(rules::changed_checks(&survivors));
     findings.extend(rules::changed_expected_values(&survivors));
     findings.extend(rules::lost_calls(&survivors));

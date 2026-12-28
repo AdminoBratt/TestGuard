@@ -46,7 +46,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
-- [[2026-12-28-deleted-tests-warn]]: fewer than ten deleted tests only warn; held-out caught 42 to 22 of 53
+- [[2026-12-28-deleted-tests-warn]]: a `level` setting (strict, balanced, quiet); balanced warns on fewer than ten deleted tests
 - [[2026-12-28-unread-blocks]]: the 147 unread blocks of the small exam: 109 honest, 24 really weaker, 14 unclear
 - [[2026-12-28-weekly-mine-labelling]]: the weekly mine reads fresh sources and labels with two agents
 - [[2026-12-28-honest-way-out]]: a block now tells a stuck agent to stop and tell the person (ADR 0068)
