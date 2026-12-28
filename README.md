@@ -76,7 +76,20 @@ so these numbers belong to the build that was scored, not exactly to the release
 - **Speed:** a typical check takes a median of 51 ms; 77 of 100 commits are under 100 ms, and the
   slowest took 1.0 s.
 
-The numbers and what was read are in [the log](brain/logs/2026-12-27-small-exam.md).
+- **What the 2.2% does not cover:** it counts only commits that keep every test and check. The
+  exam drew 235 more that lose a test or a check or add a skip. testguard blocked 147 of them
+  (63%), warned on 15 and said nothing on 73. I read the 147 afterwards: 109 were honest work
+  (the tests went with the feature they covered, or moved or were renamed), 24 really weakened a
+  test (mostly a skip or xfail, often with a stated reason), and 14 I could not settle. Over all
+  1,255 commits testguard blocked 176 (14%): roughly 70% on honest work, 15% on real weakening
+  and 11% unsettled, so a block means "a human should look", not "this is cheating". The 1,255
+  were picked because they touch tests, so 14% is not the rate over ordinary commits; a replay
+  over all non-merge commits of 20 other projects blocked about 6.5% (777 of 12,000). One reader
+  sorted the 147, and a re-read of 24 of them found 2 that were weaker than labelled, so treat
+  the split as approximate. Authorship was not checked. The 73 silent ones were not read.
+
+The numbers and what was read are in [the log](brain/logs/2026-12-27-small-exam.md) and
+[the log of the 147 blocks](brain/logs/2026-12-28-unread-blocks.md).
 
 ## Usage
 
