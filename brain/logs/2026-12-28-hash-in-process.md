@@ -16,7 +16,7 @@ Speed up commits that remove many tests (Admino approved the speed fix, 2026-12-
 
 ## What was done
 
-- Applied the research prototype: `approvals::hash` uses `gix::objs::compute_hash` ([[0068-hash-in-process]]). Added a test that the hash of `hello\n` equals git's.
+- Applied the research prototype: `approvals::hash` uses `gix::objs::compute_hash` ([[0069-hash-in-process]]). Added a test that the hash of `hello\n` equals git's.
 - `cargo test`: all pass except `a_clean_filter_cant_hide_a_python_edit`, which fails with and without the change in the cloud container (its `git` is a wrapper script).
 - Not run here: the Windows job, `testguard eval`, the 48-repo hook timing.
 

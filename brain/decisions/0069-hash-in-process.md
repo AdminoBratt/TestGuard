@@ -1,5 +1,5 @@
 ---
-title: "ADR 0068: approval keys are hashed in the process"
+title: "ADR 0069: approval keys are hashed in the process"
 type: decision
 tags: [note, software-engineering, testing]
 aliases: [in-process hash]
@@ -9,7 +9,7 @@ source: "[[2026-12-28-hash-in-process]]"
 status: seed
 ---
 
-# ADR 0068: approval keys are hashed in the process
+# ADR 0069: approval keys are hashed in the process
 
 Status: accepted (Admino, 2026-12-28: "go ahead"). Changes one detail of [[0020-approvals]].
 
