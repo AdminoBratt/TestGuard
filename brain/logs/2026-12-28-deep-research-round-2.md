@@ -129,7 +129,7 @@ Release build of `main` (`cargo build --release`, 1 min 4 s), 4-core container, 
 
 **Result:** size alone does not make 156 s. Editing a 9,100-line generated file takes under a second. Deleting a whole file costs about 3.5 to 3.8 ms per deleted test (linear).
 
-**Found by profiling (00:10 to 00:25 UTC): the per-deleted-test cost is one `git hash-object --stdin` process per finding.** `callgrind` on a 200-deleted-test commit shows the checking itself is 440 million instructions, 98% of it in
+**Found by profiling (00:05 to 00:09 UTC): the per-deleted-test cost is one `git hash-object --stdin` process per finding.** `callgrind` on a 200-deleted-test commit shows the checking itself is 440 million instructions, 98% of it in
 compiling the six tree-sitter queries once (`ts_query_new`, 6 calls). The time goes elsewhere: `strace -f -e trace=execve` counts **626 git starts for 200 deleted tests and 2,426 for 800, almost all `git hash-object --stdin`**,
 from `fn hash` in `src/approvals.rs` (line 166), which computes each finding's approval code by starting git. Every other kind of finding I tried (800 changed expected values, 800 dropped assertions, 800 added tests) starts only a fixed 23 git processes
 (this container's `git` is a wrapper that adds a few helper processes per call, so the absolute count is higher than on a normal machine).
