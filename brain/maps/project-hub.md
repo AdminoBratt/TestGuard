@@ -27,7 +27,7 @@ project tied to my AI-security-lab work.
 **Six rounds of the [[improvement-loop]] are scored** ([[2026-12-25-score-round-6]], [[2026-12-25-reflection-rounds-4-6]]): more real
 agent cheats are caught and speed is won back, but 3.5% of honest commits are still blocked.
 
-**Weekly auto-mine** (from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run opens a PR of unlabelled candidates; Admino only checks labels the run marks unsure.
+**Weekly auto-mine** (from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run reads new Verified, Lite and test submissions, has two agents label each candidate, and opens a PR; Admino sees only cases where the readers disagree on a common cheat type.
 
 **The fixer is done growing** (2026-12-25): it now also puts dropped cases back, and gets no new kinds of warnings, since that cleared only 3 of 32 honest changes ([[2026-12-25-fixer-dropped-cases]]).
 
