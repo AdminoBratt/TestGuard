@@ -185,3 +185,45 @@ deterministic and token-free, and that running tests or an agent belongs in an o
 | H1 | **`testguard fresh`: a separate command that, after a block-free run, writes down which functions the change touched (names and signatures) and asks the *person or the agent* for one edge input each, then runs that one input against old and new code and flags a difference** | Accepted but Wrong: one edge input per task cut wrong releases 41.0% to 6.5% with 1.0% false rejection | 2 to 4 days; needs running code, so an add-on that executes project code outside the sandbox question | Running project code (out of scope: "sandboxing"); needs a human or an agent input, so not deterministic | On the 17 real agent patches of [[2026-12-27-count-what-runs]]'s set, hand-write one edge input each; kill if fewer than 3 of the wrong ones change output |
 | H2 | **Publish an optional agent prompt, not code: a Stop-hook message asking the agent to name one input where old and new behaviour should differ** (wording only, in the README and the fixer agent) | The same effect through the agent that already runs; costs no code | Hours | The agent may write a weak input; this is the one cost in tokens | Q4's harness: kill if the wrong-solution rate does not drop |
 | H3 | **Nothing for a source-level rule.** | none | none | none | the evidence above says no |
+
+## 5. Getting used and trusted (00:05 to 00:10 UTC)
+
+### What the sources say
+
+| Source | Finding | Size | Read |
+| --- | --- | --- | --- |
+| Wessel et al., CSCW 2021 (bots in pull requests) | "Noise" was the most common challenge: 12 of 21 interviewees; frequency and timing 8; intrusive 5; failures 5; verbosity 5; inflexible rules 4. Remedies named: reconfigure or redesign the bot, fine-grained settings, easy off switch (summary) | 21 interviews | first 39,900 of 85,000 characters |
+| Chowdhury et al., MSR 2026 (code review agents) | Pull requests with only agent review comments merge at 45.2% (127 of 281) vs 68.4% for human-only (804 of 1,176); 12 of 13 agents average under 60% useful signal; cited: humans' comments addressed 60% of the time, agents' 0.9 to 19.2% | 3,109 PRs | full |
+| Habchi et al., flaky tests | Reaction to a gate that fails for no reason: rerun 7 of 14, ignore 5 of 14, quarantine 4, remove 4. "if you do not fix flaky tests, people will start ignoring them" | 14 interviews | first 39,900 of 76,000 |
+| NASCAR dataset (arXiv 2511.10323) | In 1.08 million PMD and SpotBugs warnings, 13.5% were acted on (deduplicated); 81.6% of PMD's warning types had both acted-on and ignored cases, so the type does not decide | 1.2 million records | full |
+| Johnson et al., ICSE 2013 | Why people do not use static analysis: 14 of 20 poorly presented output, 17 of 20 customisability, 19 of 20 results lacked enough information to judge the problem, "the inability to temporarily ignore or suppress certain warnings" | 20 interviews | 39,927 of 59,526 |
+| Imtiaz et al., MSR 2019 | Stack Overflow questions about tool alerts: ignore/filter alerts 23.9% (67 of 280), false-positive validation 22.9%, of which 42 of 64 turned out false; 44.6% from "communication challenges" | 280 posts | full |
+| Dependabot (GitHub blog 2023) | Auto-dismissal of alerts on dev-only dependencies: "approximately 15%" fewer npm alerts | n/a | full |
+| Dagger adopting Ruff (2023) | Adopted out of curiosity after seeing pandas, FastAPI, Pydantic, Sphinx and Hatch use it; 6,500 lines "over 3 seconds" to "0.03 seconds"; speed "not the deciding factor", **"reducing dependencies" was** | one team | full |
+| PostHog after its HN launch (2020) | $1,000 on early marketing of the repo, then Hacker News and GitHub trending: 800+ stars in a week; "tagged your repo appropriately" mattered | one product | full |
+| One CLI author (dev.to, 2026) | 557 clones from 202 unique users in 10 days; Show HN got "2 points and zero comments" but 14 visitors; "People don't comment, they clone"; pre-built binaries "made a visible difference" | anecdote | full |
+
+**Not found despite searching:** a study of how small developer tools got their first users with data; anything on how people adopt tools that *block an AI agent*; Ruff's own early adoption timeline (the interview page and the launch post did not carry it, the launch post did not load); the SAST "out of the box" paper (would not load); measured user reactions to a hook that blocks a coding agent.
+
+### Measured here: how loud testguard's warnings are
+
+On the 7,052 honest "keeps" commits of [[2026-12-24-class-tables]]'s output file (build as of that run, the output is cut at 3,000 characters, so long lists count short):
+**1,368 commits (19.4%) warn.** Of those, **820 (60%) print one warning line, 261 two**, the 90th percentile is 5 lines and 0.9% reach 10 or more. (Another file in the last log gives 29% on the round 9 exam; the exams differ.)
+So the reader of a warning usually sees one line. Wessel's "verbosity" and "frequency" are the risks, and the frequency is about 1 commit in 5.
+
+### What this changes
+
+1. **The measured fear is a gate that is wrong or loud, and the studies agree with the last log's reading**: Google's under-10% rule, cheatguard's 0.44 wrong blocks per 1,000 lines, and the new numbers (agent review comments are merged-through at 0.45 vs 0.68; flaky gates are rerun or ignored by 12 of 14).
+   testguard's 2.2% wrong blocks on commits that touch no test is the number to publish *with* its caveat from the last log.
+2. **Collapsing warnings is not needed**: 60% of warned commits print one line. Killed (U1).
+3. **The off switch exists but is not where users look.** Johnson: "inability to temporarily ignore or suppress" is the common complaint; testguard's answer is `testguard approve` (a human, out of the repo). The README should say in the first screen how to let one finding through, in one line. Cost: minutes (U2).
+4. **First users: the only data point with a mechanism is social proof plus a cheap install.** Dagger tried Ruff because large projects already used it, and kept it for removing dependencies; the CLI author found pre-built binaries "made a visible difference". testguard is a Rust binary with a Python target; what is missing, per the last log's read of the rivals, is a one-line install and a hook snippet that is copy-paste.
+   (infer: from two anecdotes, so low confidence.) Idea U3 below.
+
+### New ideas from this area
+
+| # | Idea | Gain | Cost | Risk | Smallest trial |
+| --- | --- | --- | --- | --- | --- |
+| U2 | **README: first screen shows how to let one finding through** (`testguard approve`) and how to turn a warning kind off | Johnson et al.: suppression is the commonest complaint; cheap | Minutes | Looks like a bypass; it is already human-gated | none |
+| U3 | **A one-line install and pre-built binaries per platform from the release workflow** (GitHub release assets with checksums; Homebrew or a script later) | The CLI author credits binaries; SiluPanda ships Homebrew and a checksummed script | Hours to a day; touches the release workflow, which is a protected file (needs Admino's approval comment) | Supply-chain surface; a checksum file must be right | Build and attach one Linux and one Windows binary on a test tag; kill if a stranger cannot install in under a minute |
+| U4 | **Launch plan from evidence, not a feature**: a README with the measured numbers (2.2% with its caveat, 51 to 93 ms), a short demo of an agent being stopped, post on Show HN with the numbers in the title, and tag the repo narrowly | PostHog: tags changed discovery; "Benchmarks in posts were the most effective content" (one author) | Hours; Admino's call (portfolio, public) | HN gives 2 points as easily as 800 stars | none; the measure is clones per week |
