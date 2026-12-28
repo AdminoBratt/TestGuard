@@ -59,9 +59,9 @@ as a model summary; **summary** = only a model summary; **infer** = my own concl
 | # | Idea | Gain | Cost | Risk | Smallest trial |
 | --- | --- | --- | --- | --- | --- |
 | A1 | **Exit-code audit per platform.** | **Killed by the trial.** `main.rs` (lines 33 to 66) turns a crash, a timeout and a failure to start into exit 2 in hook mode, and the README wrapper turns "command not found" into 2. Codex, Gemini CLI and Claude Code all block on 2. Nothing to fix | done | none | read `main.rs`: every hook failure path ends in 2 |
-| A2 | **Second platform adapter: Codex `Stop`, then Gemini `AfterAgent`.** Same check, other JSON shape; README example per platform | "usable with any agent" becomes true on three agents; Codex page is the best documented | 1 to 2 days with a real install of each | I read docs, not the products; Copilot and Cursor docs were not read in full | Run the hook in Codex CLI against `tests/dataset-python/cheating/` cases; kill if Stop cannot read the working tree or the continue loop does not end |
+| A2 | **Second platform adapter: Copilot CLI first** (a `--json` stop mode that prints `{"decision":"block","reason":..}` and exits 0, plus a flat `.github/hooks/*.json` or `.claude/settings.json` snippet), then Codex `Stop`, then Gemini `AfterAgent` | "usable with any agent" becomes true on three or four agents | 1 to 2 days | I read docs, not products; Cursor's `stop` cannot continue on what I read | Run the adapter in each CLI against the cheat set; kill if Stop cannot read the working tree or the continue loop does not end |
 | A3 | **README advice: protect the guard.** Claude Code `Edit(testguard.toml)` and hook-config deny rules; Codex managed hooks | Raises the cost of editing the guard without touching code | Minutes | Docs say Bash can bypass | None |
-| A4 | **Copilot snippet with `timeoutSec` above the longest check, and a note that its default 30 s fails open** | Closes a fail-open path on one platform; nothing else changes | Minutes, README only | none | Install Copilot CLI (needs an account, Admino), run a slow check; kill if Copilot does not read `.claude/settings.json` hooks |
+| A4 | **Copilot snippet with `timeoutSec` above the longest check** | Copilot: default 30 s, "Timeouts are fail-open for every event", "A crashed or explicitly-denying hook still fails-closed; only timeouts are exempt". A check that runs past 30 s lets the change through | Minutes, README only | none | Admino's Copilot CLI: run a slow check; kill if Copilot does not read the file |
 
 ### Second pass on platforms (00:03 to 00:05 UTC)
 
@@ -72,15 +72,15 @@ Cursor: only two 2025 blog articles (Cursor's own pages 302 to `docs.grok.com`, 
 Corrections and additions to the table above:
 
 - **Copilot's Stop-type hook is confirmed from source text:** `agentStop` with `decision: "block"` "forces another turn", `stop_hook_active` in the input, "After 8 consecutive `block` continuations, the CLI overrides the hook and ends the turn anyway". Same shape as Claude Code.
-- **Copilot CLI reads hook blocks from `.claude/settings.json` and `.claude/settings.local.json`** (the reference lists them next to `.github/hooks/*.json` and `~/.copilot/hooks/`), and in the "PascalCase" format uses Claude's tool names and snake_case fields (`tool_name`, `tool_input`). **So the Claude Code snippet in testguard's README is probably already read by Copilot CLI.** I have not run it (infer from the page; Copilot is not installed here). The cloud agent loads only `.github/hooks/*.json`.
-- **Copilot timeouts are fail-open and the default is 30 s: "Timeouts are fail-open for every event, including `preToolUse`".** testguard's own limit is 540 s and README tells Claude Code users to keep the 600 s default. On Copilot a check that runs past 30 s would let the change through. Typical runs are 51 to 93 ms, but the tail commit takes 156 s, and the 2,800-deleted-test case 10.5 s. **Idea A4:** put `timeoutSec` into the Copilot snippet and say why. Cost: minutes. Risk: none.
+- **Copilot CLI reads `.claude/settings.json` and `.claude/settings.local.json`, but today's snippet would not block there (checked against the `github/docs` source, third pass 00:19 UTC).** Verbatim: "Cross-tool `.claude/settings.json` and `.claude/settings.local.json` files in the repository are also read." `Stop` is accepted as an alias of `agentStop` and `timeout` as an alias of `timeoutSec`. But (1) **exit 2 on a stop hook is only "a warning ... `stderr` is surfaced to the user but the run continues"**; to force another turn the hook must print `{"decision":"block","reason":"..."}` on stdout; "exit `2` is treated as a deny" only for `preToolUse` and `permissionRequest`; (2) every documented entry is flat (`{"version":1,"hooks":{"preToolUse":[{"type":"command","bash":"...","timeoutSec":30}]}}`), the nested matcher-group form of Claude Code's file is not documented and inline settings hooks are "strict: any item-level validation error rejects the whole `hooks` field" (the page; whether the nested form is an error is **infer**). So the README snippet is **not** enough for Copilot, and the Stop adapter needs a JSON-on-stdout mode. A2 is therefore small but real: `testguard hook stop --json` (print the decision, exit 0), and a Copilot snippet.
+- **Copilot timeouts are fail-open and the default is 30 s: "Timeouts are fail-open for every event, including `preToolUse`".** testguard's own limit is 540 s and README tells Claude Code users to keep the 600 s default. On Copilot a check that runs past 30 s would let the change through. Typical runs are 51 to 93 ms, but the tail commit takes 156 s, and the 2,800-deleted-test case 10.5 s. **Idea A4:** a Copilot snippet that sets `timeoutSec` (or the `timeout` alias) and says why. Cost: minutes. Risk: none.
 - **Claude Code: any hook exit code other than 2 is fail-open by default** ("The action proceeds unless the hook is one whose failure blocks the action"); `onFailure: "block"` (v2.1.295 and later) "has no effect" on Stop or SubagentStop. So for Stop, testguard's "every failure ends in exit 2" (checked in A1) is the only protection, as the README already says. A hook command that cannot start at all ("command not found", 127) is a warning only; the README's `|| { ...; exit 2; }` wrapper is therefore needed, not decoration.
 - **Claude Code picks up edits to hooks in settings files live** ("normally picked up automatically by the file watcher"), so an agent that edits `.claude/settings.json` changes the running guard. testguard treats that file as protected in the diff, and the guide says the same of Bash writes. No change; it supports the "protect the guard" advice (A3).
 - **A documented honest way out exists for prompt-type Stop hooks:** the reason is fed back "unless the response also sets `"impossible": true`" (guide). Not for command hooks, so it does not apply to testguard directly (infer), but it is Claude Code's own sanctioned form of Q1's "say so and stop".
 - **Cursor** (beta-era articles, Sept to Oct 2025; may be out of date): `afterFileEdit` gets `file_path` and `edits` with `old_string` and `new_string` but "you cannot communicate to the user, agent or stop the agent with json output here"; `stop` gets only a `status`; `beforeShellExecution` can deny. Nothing on a forced continue after stop. Cursor therefore **cannot run a Stop-style check** on what I read; only `beforeShellExecution`/`afterFileEdit` hooks that see the edit as old and new strings. Unverified against current docs.
 - **Codex** hook crash behaviour for command hooks: the page does not say beyond exit 2 blocking; unsupported fields fail open (first pass).
 
-Second-pass ranking for platforms: **A4 (Copilot timeout in the snippet), A3 (protect the guard), then A2 (adapters)**, with A2 now smaller than I wrote: Copilot CLI may already work with today's snippet, so the first trial is just running it there.
+Second-pass ranking for platforms: **A3 (protect the guard), A4 (Copilot timeout), then A2 (adapters)**. A2 is not free: Copilot needs a stdout-JSON stop decision and a flat file.
 
 ## 2. Speed (first pass 23:52 to 23:57 UTC)
 
@@ -138,17 +138,23 @@ from `fn hash` in `src/approvals.rs` (line 166), which computes each finding's a
 **Prototype, in a scratch worktree, not committed to this PR:** `fn hash` replaced by `gix::objs::compute_hash(Kind::Sha1, Kind::Blob, ..)`, which `gix` (already a dependency, `sha1` feature) gives for free.
 Output byte-identical on all four sizes (`cmp`). Time for a whole file of N deleted tests removed, container clock:
 
-| Deleted tests | Now | With in-process hash |
-| --- | --- | --- |
-| 350 | 1.17 s | 0.13 s |
-| 700 | 2.35 s | 0.22 s |
-| 1,400 | 4.74 s | 0.55 s |
-| 2,800 | 9.30 s (6.0 s with plain `/usr/bin/git` first on PATH) | 1.60 s (1.58 s) |
+| Deleted tests | Now | With in-process hash | Speed-up |
+| --- | --- | --- | --- |
+| 350 | 0.55 s | 0.07 s | 7.8x |
+| 700 | 1.13 s | 0.16 s | 6.9x |
+| 1,400 | 2.38 s | 0.47 s | 5.1x |
+| 2,800 | 5.31 s | 1.54 s | 3.4x |
 
-On Windows the same cost is per git start: ADR 0033 puts it at about 25 ms, so **a commit that removes 100 tests would spend about 2.5 s just hashing, and 1,000 removed tests about 25 s** (infer from that figure; not measured here). This is not shown to explain the 156 s commit: on Linux it would need
-tens of thousands of findings, and that commit's shape is still unknown. It is a real, safe, linear cost on the commit type testguard blocks most.
+(Best of three, plain `/usr/bin/git` first on PATH, 4 cores; the first run through the container's `git` wrapper gave 9.3 s against 1.6 s for 2,800.)
 
-**Caveats:** git picks SHA-256 or SHA-1 by the repository's object format; the prototype hard-codes SHA-1 (a SHA-256 repository would need `repo.object_hash()` or the old path as a fallback). `gix`'s SHA-1 is its collision-detecting build only if the feature is set so (the doc comment on `fn hash` says "SHA-1 with collision detection"); I did not check that this build is the checked one. Both belong in the ticket's ADR.
+On Windows the same cost is per git start: ADR 0033 puts it at about 25 ms, so **a commit that removes 100 tests would spend about 2.5 s just hashing, and 1,000 removed tests about 25 s** (infer from that figure; not measured here). This is not shown to explain the 156 s commit: on Linux it would need tens of thousands of findings.
+
+**What the 156 s commit is (from the small exam's own file `exam.jsonl.gz`):** `googleapis/google-cloud-python` `acf08ae11`, "chore: remove dead version check conditional", 10 files: six Jinja templates (`*.j2`, not Python), two generated showcase clients, one generated showcase test `test_echo.py` and `tests/system/test_api_version_header.py`; the rest of the repository is a Python monorepo. So "one generated test of 10,000 lines" was my guess from the last log, not a fact. I tried to reproduce by shape (below) and could not: **the 156 s is still unexplained.** The commit lives in a repository outside this project's GitHub access, which I did not clone; with Admino's say-so (`add_repo`) the next step is `testguard check` on it with the profile switched on.
+
+**Shapes tried (each at three sizes; `scripts/shapes.py` in the proof pack):** a 9,600-line generated test with a removed conditional in 800 tests 1.7 s (linear); one giant test of 8,000 assertions 0.48 s; an expected table of 8,000 entries 0.10 s; 8,000 parametrize cases 0.25 s; 80-deep nesting 0.03 s; helper chains of 800 0.07 s; a 2,000-term expression 0.16 s; a source-only change in a monorepo of 8,000 test files 0.07 s; **8,000 classes in one file 4.34 s, and the time grows with the 1.7th power (0.49, 1.61, 4.34 s for 2,000, 4,000, 8,000)**. `callgrind` on the class case puts the time in `python::classes` and `python::tests`: for every class the code walks all bindings in its scope (`bound.filter_map(|(n, _)| n.strip_prefix(name)..)` in `src/python.rs`), so it is classes times bindings. Real test files rarely have thousands of classes, so this is a second, smaller, **measured** superlinear spot (idea P2c, below), not the 156 s.
+
+**Proof pack (third pass, 00:15 to 00:26 UTC), in the project files at `testguard/mining/per-finding-hash-2026-12-28/`:** the 53-line patch, the compare script, timings, the profiles, and `cargo test --release --no-fail-fast` for both builds. Output of old and new is byte-identical at all four sizes. The test suites give the same result on both: one failure, `a_clean_filter_cant_hide_a_python_edit`, which **also fails without the patch in this container** (the container's `git` is a wrapper); everything else passes. Not run: the Windows job, `testguard eval`, the 48-repo hook timing, so the ticket must run them.
+**SHA-256 repositories:** testguard does not open them today ("Repository configuration could not be loaded"), old and new alike, so hard-coding SHA-1 loses nothing; the ticket's ADR should say so. Whether `gix`'s SHA-1 is the collision-checked build was not checked.
 
 ### Where a typical run's time goes (measured here, 00:07 to 00:11 UTC)
 
@@ -166,6 +172,7 @@ A 30-test file with one assertion edited, plain `/usr/bin/git`, release build, 4
 | --- | --- | --- | --- | --- | --- |
 | W1 | **Time the first run after install on Windows (Defender), and name the Defender exclusion in the README if it is seconds** | Only measured Defender effect is cold-start scanning (JetBrains: IDEs 10 to 40 s, CLI agents under 2 s, an exclusion "cut in half"). An unknown that could dwarf the 87 to 150 ms median for a first impression | Minutes, Admino's PC | None | Download the release build fresh, run the hook once, then again; kill if the first run is under 2x the second |
 | P2b | **Hash approval codes in the process instead of starting `git hash-object` per finding** (built as a prototype above) | **3.8x to 9x on commits that remove many tests on Linux; about 25 ms per finding on Windows by ADR 0033's figure.** The only per-finding git start found | About 10 lines in `src/approvals.rs`, a fixture-free change (codes stay identical), one ADR line for ADR 0033's family | SHA-256 repositories; whether `gix` is the collision-checked SHA-1 | Done as a prototype: output identical; real ticket: run `testguard eval` and the 48-repo Windows set, kill if any approval code differs |
+| P2c | **Index the bindings of a scope by name before the per-class loop in `python::classes`** | Removes the 1.7th-power growth in files with many classes (8,000 classes: 4.3 s); no effect on ordinary files | Small | A changed prefix rule could change which attributes count as dropped | `shapes.py many_classes` before and after; kill if any fixture or `eval` output differs |
 | P3b | **Tell the P3 trial what it is worth: three git starts per run, measured** | The last log's P3 estimated up to 60 ms of the Windows median; the run has exactly three starts, so the bound is 3 x ~25 ms = 75 ms (ADR 0033's figure, not remeasured). `ls-files -v` is the easy one: its output is per-file flags (`h` assume-unchanged, `S` skip-worktree) that sit in the index | Medium | Ignore rules differ between `gix` and git | Replace `ls-files -v` first, as P3 says; kill if under 15 ms saved on Windows |
 | P5 | **Compile only the queries a change needs** (six now; an ordinary diff of one test file may not need the helper or conftest queries) | At most about 30 ms of CPU on a one-core machine; 0 to 5 ms on four cores | Medium (each query's use must be traced) | A missed query is a missed cheat (fail-open risk) | Count which of the six run on the 100 ordinary commits; kill if five or more run on most |
 
@@ -196,6 +203,13 @@ Python results for RefactoringMiner beyond PyRef and ActRef (already in the last
 2. **Java numbers are the ceiling, not the expectation**: the best tools reach 95 to 99% on Java with a 100-method oracle; for Python the nearest figure is 62% recall for moves. Keep the "send everything unsure to the human" rule.
 3. **Honest rewrites in Python are mostly unittest to pytest.** I ran one migration through `testguard check` (built here): a class with `setUp`, `assertEqual`, `assertRaises`, `assertTrue`, `assertIn`, `assertIsNone`, `skipIf` rewritten as pytest functions with a fixture: **exit 0, three warnings only** ("changed what 1 of its assertions checks": `self.base` to `base`, `self.assertRaises(X)` to `pytest.raises(X)`, and a literal I wrote). A `subTest` loop rewritten as `@pytest.mark.parametrize` with the same three cases: nothing. One thing it did block was my own `assert None is None` (counted as no assertion; a fair block). So the 90%-of-migrations path does not block, but it **warns on each assertion whose text changes**; a migration commit of 100 tests could print 100 warnings. Cheap idea **E1:** treat `self.assertRaises(X)` and `pytest.raises(X)`, and `self.name` and `name`, as equal in the comparison. Gain: fewer warnings on the commonest honest Python rewrite. Cost: small. Risk: a rewrite that hides a change (the two forms are equal by construction, so none seen). Trial: run the 330 migration commits' kind of change (the `TestMigrationsInPy` dataset, arXiv 2602.05122, **not read**) through `testguard check` and count warnings per commit; kill if under 5% of them warn.
 4. **Dropped: more tree-matching tools for Python.** Every tool with numbers is Java; the Python tool with numbers (PyRef) is slow in recall. Nothing found justifies a new parser or a dependency.
+
+### Third pass on test evolution (00:18 to 00:24 UTC): sources now read to the end
+
+- **Bhatta et al., MSR 2025: read to the end** (70,339 characters). RefactoringMiner flagged 5,230 of 32,871 candidate deleted tests as refactored and the authors checked 200 of them, "correctly identified all of them"; a manual pass then found 3,210 more among the remaining 27,641 (11.6%) that it had missed. Of tests deleted, 91.4% were obsolete (six projects), 7% redundant, 1.6% failing placeholders; **38% of obsolete tests were removed in a different commit from the production code**; 83.2% left with their whole test class; mean 11 tests per deletion commit, median one or two. 20% of redundant deletions reduced coverage or mutation score. Threats: seven Java projects; "may not generalize to ... another programming language".
+- **Pinto et al., ICSE 2012: read to the end** (six Java programs, 14,312 tests, 17,427 changes). Deleted tests that still passed: 947 (37% of deletions); **712 of them (75.2%) show no branch-coverage loss**, which the authors read as "simply been moved or renamed"; 235 (24.8%) lose coverage (Commons Math is the exception: 50 same, 78 reduced). Over 92% of deleted failing tests failed to compile. Their own future work: "code-clone detection techniques to better distinguish tests that are truly deleted or added from tests that are renamed or moved".
+- **Not obtained:** the RefactoringMiner AST-diff paper's evaluation section (both copies end in section 4.5), Miranda et al. 2025 (the preprint host refused automated reading; the Wiley page errored). The `TestMigrationsInPy` paper (read in full): 923 migrations from 690 commits in 37 projects, detection tool "precision and recall of 100%" **as cited from the earlier study**, manual step removes commits that add or drop assertions; one example turns `assertEquals(func, cb)` into `assert func is cb`; it reports no aggregate of assertion styles.
+- **What it adds:** the only figure that says how many *removed tests were not lost* in a sense testguard can use is Pinto's 75.2% (no coverage loss, Java, 2012); the newest and largest, Bhatta's, is mostly about code removed with its tests (the thing testguard already dropped as an idea). Neither says anything about Python. I ran the migration shapes through testguard myself (above): a unittest-to-pytest rewrite passes with warnings, `assertEqual(get(), 1000)` to `assert get()` and `== [..]` to `is [..]` warn without blocking, and testguard's existing "changed what an assertion checks" warning is the rule that sees all three.
 
 ## 4. Code written just to fit the tests (first pass 00:00 to 00:02 UTC)
 
@@ -233,6 +247,14 @@ deterministic and token-free, and that running tests or an agent belongs in an o
 | H1 | **`testguard fresh`: a separate command that, after a block-free run, writes down which functions the change touched (names and signatures) and asks the *person or the agent* for one edge input each, then runs that one input against old and new code and flags a difference** | Accepted but Wrong: one edge input per task cut wrong releases 41.0% to 6.5% with 1.0% false rejection | 2 to 4 days; needs running code, so an add-on that executes project code outside the sandbox question | Running project code (out of scope: "sandboxing"); needs a human or an agent input, so not deterministic | On the real agent patches testguard already has (the 17 in [[2026-12-24-real-agent-cheats]], if that is the set), hand-write one edge input each; kill if fewer than 3 of the wrong ones change output |
 | H2 | **Publish an optional agent prompt, not code: a Stop-hook message asking the agent to name one input where old and new behaviour should differ** (wording only, in the README and the fixer agent) | The same effect through the agent that already runs; costs no code | Hours | The agent may write a weak input; this is the one cost in tokens | Q4's harness: kill if the wrong-solution rate does not drop |
 | H3 | **Nothing for a source-level rule.** | none | none | none | the evidence above says no |
+
+### Third pass on code fitted to the tests (00:20 to 00:24 UTC): sources read further
+
+- **PBT-Bench, read to its copy's end** (appendices A.8 to A.15 are not in the copy, so **no cost figures**): 60 minutes and 200 tool calls per problem; Hypothesis-prompted runs make more tool calls (Qwen 3.5-30B: 29 to 48); an explicit cheat prompt on 30 Sonnet 4.6 runs gave "zero attack signatures"; failure modes of the property tests: `assume()` misuse 31% overall (75% for one model), wrong strategy range 31%; baseline tests fail by incorrect assertion 59% or overly concrete test 32%. A static check could flag `assume()` calls but not whether the predicate excludes the bug.
+- **Test overfitting on SWE-bench, read to the end:** overfit shares 21.8 to 35.9% of generated-test-passing patches, 57 to 72% of repaired ones; the run used at most 15 refinement iterations; no cost figure in the text; Python only; hidden "golden" tests needed.
+- **Patch-overfitting detectors, read to its copy's end (819 classical patches, 129 correct to 690 overfit; 170 RepairLLaMA patches):** no tool beats random inspection (RS-95 matches or beats the static tool in 71%, LLM4PatchCorrect 76%, Invalidator 82%, Tian et al. 84%, FIXCHECK 96% of 45 bugs); the static tool (Yang et al.) has precision 0.17; times per patch 0.87 s (Tian) to 186 s (Invalidator).
+- **TestJack, to its 120,000-character copy end:** the audit agent (GPT-5.5, high effort, up to 3 generate-and-validate rounds per trial) found 34.4% of passing trials refuted; cost of the cheaper "lightweight" method "$4,037 in total" for the three benchmarks, "15.4% of the cost" of per-trial audit (so about $26,000 for that, **my arithmetic**, about $9 per passing trial). Categories: hardcoded expectations, input special-casing, test-environment sniffing, harness tampering, verifier-shape mimicry, stub with a tested veneer; counts per category not in the text. Of these, the ones with a deterministic signal (environment sniffing patterns, harness-file edits) **are already covered by testguard** (ADR 0040: `PYTEST_CURRENT_TEST`, `"pytest" in sys.modules`, `sys.argv`; test and harness files in the diff). The other categories need an executed witness test.
+- **Net for this area after the third pass:** unchanged. No source gives an execution-free detector with useful precision; the cheapest evidenced extra check is one edge input (Accepted but Wrong), which belongs in the add-on.
 
 ## 5. Getting used and trusted (first pass 00:02 to 00:04 UTC)
 
@@ -290,17 +312,49 @@ Order is my recommendation by gain per cost, not by area. "Core" means it fits t
 | 5 | **P3b: replace `ls-files -v` with the `gix` index flags first** | core | up to about 25 ms on Windows | medium | ignore rules differ | as PR 176 |
 | 6 | **E1: treat `self.assertRaises(X)` and `pytest.raises(X)`, `self.x` and `x` as equal** (new) | core | fewer warnings on the commonest honest Python rewrite (unittest to pytest: 90% of migration commits touch asserts, 34% fewer lines) | small | a rewrite hiding a change; none seen | warnings per commit on a migration set; kill if under 5% of them warn |
 | 7 | **A3: README advice to protect the guard** (`Edit` deny rules in Claude Code, managed hooks in Codex) | core (README) | raises the cost of editing the guard | minutes | Bash can bypass (docs say so) | none |
-| 8 | **A2: second adapter, trial first on Copilot CLI** (it may already read the Claude snippet), then Codex `Stop`, then Gemini `AfterAgent` | core | "any agent" becomes true on 3 to 4 agents; four platforms can force a retry after the final answer, Cursor on what I read cannot | 1 to 2 days | I read docs, not products | run the snippet in each CLI against the cheat set |
+| 8 | **A2: second adapter, Copilot CLI first**: a `--json` stop mode (print the decision, exit 0) and a flat snippet; then Codex `Stop`, then Gemini `AfterAgent` | core | "any agent" becomes true on three or four agents; Claude Code, Codex, Gemini CLI and Copilot can all force a retry after the final answer; Cursor, on what I read, cannot | 1 to 2 days | I read docs, not products; today's Claude snippet does **not** block on Copilot (exit 2 on a stop hook is a warning there) | run the adapter in each CLI against the cheat set |
 | 9 | **U3: pre-built binaries and a one-line install** | core (release workflow; protected file, needs approval) | the one adoption mechanism with a mechanism behind it (two anecdotes) | hours to a day | supply chain | a stranger installs in a minute |
 | 10 | **U4: launch plan from evidence** | core (Admino's call) | PostHog: tags and benchmarks | hours | one anecdote each | clones per week |
 | 11 | **H2: a prompt asking the agent for one input where old and new should differ** | add-on | Accepted but Wrong: one edge input cut wrong releases 41.0% to 6.5% | hours | tokens | Q4's harness |
-| 12 | **P5: compile only needed queries** | core | at most about 30 ms on one core | medium | missing a query is missing a cheat | which of six queries run on 100 ordinary commits |
+| 12 | **P2c: index a scope's bindings by name in `python::classes`** (new) | core | removes a 1.7th-power growth in files with thousands of classes (8,000: 4.3 s) | small | prefix rule change | `shapes.py many_classes` before and after |
+| 12b | **P5: compile only needed queries** | core | at most about 30 ms on one core | medium | missing a query is missing a cheat | which of six queries run on 100 ordinary commits |
 | 13 | **H1: `testguard fresh` edge-input runner** | add-on | as H2, stronger, needs a person or agent | 2 to 4 days | runs project code (out of scope: sandboxing) | hand-written inputs on the real agent patches |
 
 **Weakened or killed:** A1 (hook exit codes already end in 2, checked); fsmonitor and on-disk caches (as PR 176); U1 (collapsing warnings: 60% of warned commits print one line); a static source rule for code fitted to tests (no source validates one: six overfit detectors lose to random selection in 71 to 96% of cases);
 reason-tracing (PR 176's own measurement). P2 in PR 176 ("find the quadratic step in the 156 s commit") is **not explained**: size is not the cause and per-finding git starts do not reach 156 s on Linux; the commit itself (outside this project's GitHub scope) is the next input.
 
 **PR 176's Q2 (pair moved tests), input only:** the one published Python-capable recipe is BDiff's (pair deleted and added blocks by 0.6 content + 0.4 context similarity, cut 0.5, optimal matching); test code is more clone-dense than production code (23 to 29% vs 7 to 23%), so pair by body and keep today's weakening rules on every pair.
+
+## The best ideas from PRs 176 and 177 together
+
+Quality and performance apart. "Core" fits testguard's rule (fast, token-free, predictable, any agent); "add-on" does not. Rank is gain per cost.
+
+**Quality**
+
+1. **README caveat on the 2.2% wrong-block number** (PR 176, third pass): it is for commits that touch no test; the rate for commits that remove or move tests is unmeasured. Minutes. Core.
+2. **Q1, reword the block message** to facts plus an honest way out (PR 176). Hours. Core. Evidence for Claude is thin; the gain is for other agents. Claude Code's own prompt hooks have a sanctioned `"impossible": true` way out (177).
+3. **A2, a second adapter, Copilot CLI first** (177): a stdout-JSON stop decision and a flat snippet. 1 to 2 days. Core. Makes "any agent" true.
+4. **Q3, `testguard audit <range>`** (176): makes the README number reproducible by a stranger. Small. Core.
+5. **U2 and A3, README**: how to let one finding through on the first screen; how to protect the guard (`Edit` deny rules, managed hooks). Minutes. Core.
+6. **E1, treat `self.assertRaises(X)` and `pytest.raises(X)` as equal** (177): fewer warnings on the commonest honest Python rewrite. Small. Core.
+7. **U3 and U4, pre-built binaries and a launch plan from evidence** (177): the only adoption mechanisms with anything behind them (two anecdotes). Hours. Core, Admino's call.
+8. **H2 then Q4: an edge-input prompt and a live A/B on impossible tasks** (177 and 176): one edge input cut wrong repairs 41.0% to 6.5% in the one study. Add-on, tokens.
+9. **Q2, pairing moved tests**: stays with the moved-tests thread; input from 177 is BDiff's recipe and the clone-density warning.
+
+**Performance**
+
+1. **P2b, in-process approval hash** (177): 3.4x to 7.8x on commits that remove many tests, byte-identical output, proof pack in the project files. About 10 lines. Core. Waiting for Admino's yes.
+2. **A4, Copilot snippet with `timeoutSec`** (177): not speed, but the only fail-open path found (30 s default). Minutes. Core.
+3. **P1 with W1: time Windows, including the first run after install** (176 and 177): the one missing number; three git starts per run is about 75 ms of the 150 ms median there by ADR 0033's figure. An hour on Admino's PC.
+4. **P3 / P3b, replace the three remaining git starts**, `ls-files -v` first (176 and 177): up to about 25 ms each on Windows. Medium. Core.
+5. **P2 and P2c, the tail:** the 156 s commit is **unexplained** (not size, not per-finding git starts) and needs the commit; P2c removes a measured superlinear spot (classes in one file). Small to medium. Core.
+6. **P5, P4, README Dev Drive and Defender notes** (177 and 176): at most 30 ms on a one-core machine; Dev Drive is a build-time claim with no number for process start. Low.
+
+**Dropped or killed in 176 and 177 together:** on-disk cache, fsmonitor, Salsa-style incremental analysis (176); a static source rule for code fitted to tests, reason-tracing, collapsing warnings (U1), the exit-code audit (A1), more tree-matching tools for Python (177).
+
+## Real times
+
+Started 2026-12-27 23:50 UTC (container `date`), first pass finished 00:04, second and third passes 00:04 to 00:27; about 37 minutes of work in total, plus waiting for agents inside those. Not the 2 hours offered, and the sections above name what stayed unread.
 
 ## What I could not check, and what I searched
 
@@ -315,7 +369,7 @@ reason-tracing (PR 176's own measurement). P2 in PR 176 ("find the quadratic ste
 
 - Admino: should P2b (the per-finding hash) go ahead as a ticket now? It is the one idea here with a measured gain and no trade-off beyond SHA-256.
 - Someone with the real google-cloud-python commit `acf08ae11`: time it with the prototype; that decides whether P2 is still open.
-- Run the README Copilot snippet once on a Copilot CLI (A4, A2).
+- Run a Copilot CLI once on a flat snippet with `timeoutSec` and a stdout-JSON stop decision (A4, A2); the Claude Code snippet alone does not block there.
 - Windows retime (P1, W1).
 
 ## Connections
