@@ -39,6 +39,7 @@ for d in sorted(subs, reverse=True):
         for br in ("main", "master"):
             urls.append(f"https://raw.githubusercontent.com/{m.group(1)}/{br}/all_preds.jsonl")
     urls.append(f"https://swe-bench-submissions.s3.amazonaws.com/{split}/{name}/all_preds.jsonl")
+    gone = True  # every failure so far was a 404: the submission has no predictions
     for u in urls:
         try:
             r = requests.get(u, timeout=60)
@@ -49,7 +50,8 @@ for d in sorted(subs, reverse=True):
             open(SEEN, "a").write(f"{split}/{name}\n")
             break
         except Exception as e:
-            pass
+            gone = gone and getattr(getattr(e, "response", None), "status_code", None) == 404
     else:
-        print("missing", name)
-        open(SEEN, "a").write(f"{split}/{name}\n")
+        print("missing" if gone else "failed, retry next run", name)
+        if gone:  # a network blip must not lose the submission for good
+            open(SEEN, "a").write(f"{split}/{name}\n")

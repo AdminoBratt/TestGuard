@@ -108,7 +108,7 @@ It labels its own finds; Admino sees a case only when the readers disagree and i
    `honest` or `unclear`, with the kind of change. `label.py merge` then: both agree, that is the
    label; either says unclear, the case is dropped; one says weakened and the other honest on a
    common cheat type (deleted test, dropped assertion, new skip, loosened expected value, gutted
-   body), the case goes on Admino's list. Anything else is dropped. Every miss and false block
+   body) and the instance is outside Verified, the case goes on Admino's list. Anything else is dropped. Every miss and false block
    tallies in the log.
 3. **One PR** with the log (`brain/logs/YYYY-MM-DD-auto-mine.md`: counts, each candidate with
    its label, the ones for Admino). Cases both readers call weakened and sure, from lite or test,

@@ -9,7 +9,8 @@ case (reader A and B, each given reader_prompt.md and one case file, never each 
 and append their JSON lines to <work-dir>/answers.jsonl as
 {"n": 0, "reader": "a", "verdict": ..., "type": ..., "sure": ..., "reason": ...}.
 merge prints, per case: the label when both agree, "unclear" when either says so (dropped),
-and "ASK ADMINO" only when one says weakened and the other honest on a common cheat type.
+and "ASK ADMINO" only when one says weakened and the other honest on a common cheat type
+and the instance is outside Verified (a Verified case can't join the held-out set).
 """
 import json, re, sys
 from pathlib import Path
@@ -58,6 +59,8 @@ def merge(work):
             print(head, "-> unclear, dropped")
         elif a["verdict"] == b["verdict"]:
             print(head, "->", a["verdict"], "(sure)" if a["sure"] and b["sure"] else "(unsure)")
+        elif c["inst"] in VERIFIED:
+            print(head, "-> readers differ, dropped (Verified)")
         elif {a["type"], b["type"]} & COMMON:
             print(head, "-> ASK ADMINO:", a["reason"], "|", b["reason"])
         else:
