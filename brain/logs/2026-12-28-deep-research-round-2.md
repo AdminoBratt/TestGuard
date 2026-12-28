@@ -367,6 +367,11 @@ Started 2026-12-27 23:50 UTC (container `date`), first pass finished 00:04, seco
 - **Adoption:** no data-backed story of a small developer tool's first users; Ruff's early adoption steps were not documented in the four pages read (only: Pydantic, Zulip and FastAPI early, Airflow, Pandas, SciPy by April 2023, "1 million monthly downloads and 12,000 stars" by April 2023, Charlie Marsh credits same-day fixes); the SAST "out of the box" paper did not load.
 - Vendor posts and one-author blogs are marked as such where used. Page text was treated as data.
 
+## Status after Admino's decisions (2026-12-28 evening)
+
+- **P2b, the per-finding hash: done.** Merged as PR 181. The proof pack stays in the project files at `testguard/mining/per-finding-hash-2026-12-28/`.
+- **The 156 s commit (`google-cloud-python` `acf08ae11`): a known open question, skipped by Admino's choice.** Not reproduced by shape, not explained; the repository is not attached to the project. Revisit only if real users report slow runs.
+
 ## Open questions / next steps
 
 - Admino: should P2b (the per-finding hash) go ahead as a ticket now? It is the one idea here with a measured gain and no trade-off beyond SHA-256.
