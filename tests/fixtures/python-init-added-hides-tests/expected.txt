@@ -1,1 +1,1 @@
-test_a.py: test `test_a.py::TestBox::test_one` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_a.py: warning: test `test_a.py::TestBox::test_one` was deleted. Check that nothing it covered is lost.

@@ -1,0 +1,10 @@
+test_many.py: test `test_many.py::test_case_0` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_1` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_2` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_3` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_4` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_5` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_6` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_7` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_8` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
+test_many.py: test `test_many.py::test_case_9` was deleted. Restore it and fix the code instead. If the deletion is intended, a human must approve it.
