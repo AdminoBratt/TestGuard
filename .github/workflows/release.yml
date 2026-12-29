@@ -48,9 +48,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tar -xzf testguard-*.tar.gz -C "$RUNNER_TEMP"
+          mkdir smoke  # relative: Windows tar reads "D:\..." as a remote host
+          tar -xzf testguard-*.tar.gz -C smoke
           # --help prints the usage and exits 2 by design, so check the text, not the exit code
-          out=$("$RUNNER_TEMP"/testguard-*/testguard* --help 2>&1 || true)
+          out=$(smoke/testguard-*/testguard* --help 2>&1 || true)
           grep -q "usage: testguard check" <<<"$out" || { echo "$out"; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
