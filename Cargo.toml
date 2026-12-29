@@ -11,7 +11,7 @@ readme = "README.md"
 [dependencies]
 gix = { version = "0.91.0", default-features = false, features = ["sha1", "revision", "index"] }
 # The PreToolUse hook reads its tool call as JSON (ADR 0020).
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tree-sitter = "0.27.3"
 tree-sitter-python = "0.25.0"

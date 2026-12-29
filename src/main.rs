@@ -104,7 +104,7 @@ fn run(args: &[&str]) -> ExitCode {
         ["hook", mode @ ("stop" | "post-tool-use")] => (*mode, "main"),
         ["hook", mode @ ("stop" | "post-tool-use"), base] => (*mode, *base),
         ["hook", "pre-tool-use"] => return pre_tool_use(),
-        ["--version"] => {
+        ["--version" | "-V"] => {
             println!("testguard {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }

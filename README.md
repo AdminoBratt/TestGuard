@@ -196,7 +196,7 @@ binary on your `PATH`, then run `testguard init` in your repo. It adds the three
 `.claude/settings.json`, keeps what is already in that file, does nothing the second time, and
 changes nothing if the file isn't valid JSON. The file is protected, so `testguard check` then
 reports that edit until you approve it (`testguard approve` in a terminal, or a maintainer's PR
-comment in CI), and the Stop hook holds an agent back until then. Or add this by hand:
+comment in CI), and the Stop hook holds an agent back until then. It writes the repo's root file, from any folder inside it. Claude Code runs these commands in a POSIX shell (Git Bash on Windows), because they use `||`. Or add this by hand:
 
 ```json
 {

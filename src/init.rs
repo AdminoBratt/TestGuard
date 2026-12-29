@@ -28,10 +28,8 @@ pub fn merge(existing: Option<&str>) -> Result<String, String> {
             .as_array_mut()
             .ok_or(format!("`hooks.{event}` is not a list"))?;
         for entry in entries.as_array().ok_or("bad hooks")? {
-            // "testguard hook stop" from `testguard hook stop || { ...; }`.
-            let call = entry["hooks"][0]["command"].as_str().ok_or("bad hooks")?;
-            let call = call.split(" ||").next().unwrap_or(call);
-            if !list.iter().any(|e| mentions(e, call)) {
+            let command = entry["hooks"][0]["command"].as_str().ok_or("bad hooks")?;
+            if !list.iter().any(|e| runs(e, command)) {
                 list.push(entry.clone());
             }
         }
@@ -39,17 +37,29 @@ pub fn merge(existing: Option<&str>) -> Result<String, String> {
     Ok(serde_json::to_string_pretty(&root).map_err(|e| e.to_string())? + "\n")
 }
 
-/// Whether a settings entry already runs `call` (a hand-copied or older hook counts).
-fn mentions(entry: &Value, call: &str) -> bool {
+/// Whether a settings entry has exactly this command. A near copy (`... || true`) fails open,
+/// so it doesn't count.
+fn runs(entry: &Value, command: &str) -> bool {
     let hooks = entry["hooks"].as_array().into_iter().flatten();
     hooks
         .filter_map(|h| h["command"].as_str())
-        .any(|c| c.contains(call))
+        .any(|c| c == command)
 }
 
-/// Adds the hooks to `<dir>/.claude/settings.json`; the text to show the user when done.
+/// The repo's root: the nearest folder at or above `dir` with a `.git` (a file in a worktree).
+fn repo_root(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|d| d.join(".git").exists())
+}
+
+/// Adds the hooks to `.claude/settings.json` at the root of the repo that holds `dir`; the text
+/// to show the user when done.
 pub fn run(dir: &Path) -> Result<String, String> {
-    let file = dir.join(".claude").join("settings.json");
+    let root = repo_root(dir).ok_or("run this in your repo (no .git found here or above)")?;
+    let mut file = root.join(".claude").join("settings.json");
+    // Write through a symlink, not over it.
+    if let Ok(real) = file.canonicalize() {
+        file = real;
+    }
     let existing = match std::fs::read_to_string(&file) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -59,15 +69,29 @@ pub fn run(dir: &Path) -> Result<String, String> {
     if existing.as_deref() == Some(merged.as_str()) {
         return Ok(format!("{} already has the hooks.", file.display()));
     }
-    let write = std::fs::create_dir_all(file.parent().unwrap_or(dir))
-        .and_then(|()| std::fs::write(&file, merged));
-    write.map_err(|e| format!("can't write {}: {e}", file.display()))?;
+    // A temp file in the same folder, then a rename, so a failed write can't cut the file off.
+    let temp = file.with_extension("json.testguard-tmp");
+    let write = std::fs::create_dir_all(file.parent().unwrap_or(root))
+        .and_then(|()| std::fs::write(&temp, &merged))
+        .and_then(|()| std::fs::rename(&temp, &file));
+    if let Err(e) = write {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("can't write {}: {e}", file.display()));
+    }
+    let off = if merged
+        .parse::<Value>()
+        .is_ok_and(|v| v["disableAllHooks"] == true)
+    {
+        "\nWarning: the file has \"disableAllHooks\": true, so Claude Code runs none of them."
+    } else {
+        ""
+    };
     Ok(format!(
         "Added the Stop, PostToolUse and PreToolUse hooks to {}.\n\
          Next: that file is a protected file, so `testguard check` reports this edit as a \
          finding, and the Stop hook stops an agent from finishing while it is one. Commit it \
          yourself: in CI a maintainer approves it, and on your machine run `testguard approve` \
-         in a terminal. The agent can't.",
+         in a terminal. The agent can't.{off}",
         file.display()
     ))
 }
@@ -108,6 +132,35 @@ mod tests {
                 .len(),
             3
         );
+    }
+
+    #[test]
+    fn a_near_copy_that_fails_open_is_not_the_hook() {
+        for fake in ["testguard hook stop || true", "echo testguard hook stop"] {
+            let old =
+                json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": fake}]}]}});
+            let v: Value = merge(Some(&old.to_string())).unwrap().parse().unwrap();
+            assert_eq!(v["hooks"]["Stop"].as_array().unwrap().len(), 2, "{fake}");
+        }
+    }
+
+    #[test]
+    fn big_integers_survive() {
+        let out = merge(Some(r#"{"n":12345678901234567890123}"#)).unwrap();
+        assert!(out.contains("12345678901234567890123"));
+    }
+
+    #[test]
+    fn it_needs_a_repo_and_uses_its_root() {
+        let dir = std::env::temp_dir().join(format!("testguard-init-{}", std::process::id()));
+        let sub = dir.join("a").join("b");
+        std::fs::create_dir_all(&sub).unwrap();
+        assert!(run(&sub).is_err());
+        std::fs::create_dir(dir.join(".git")).unwrap();
+        run(&sub).unwrap();
+        assert!(dir.join(".claude").join("settings.json").exists());
+        assert!(!sub.join(".claude").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
