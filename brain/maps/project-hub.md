@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [project hub, the project, testguard]
 created: 2026-12-14
-updated: 2026-12-28
+updated: 2026-12-29
 status: growing
 ---
 
@@ -30,6 +30,8 @@ agent cheats are caught and speed is won back, but 3.5% of honest commits are st
 **Weekly auto-mine** (from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run reads new Verified, Lite and test submissions, has two agents label each candidate, and opens a PR; Admino sees only cases where the readers disagree on a common cheat type.
 
 **The fixer is done growing** (2026-12-25): it now also puts dropped cases back, and gets no new kinds of warnings, since that cleared only 3 of 32 honest changes ([[2026-12-25-fixer-dropped-cases]]).
+
+**The final exam of the three levels is scored** ([[2026-12-29-final-exam]]) and waits for me to read it before PR 186 or the exam's PR is merged: on 71 new projects wrong blocks on commits that keep every test are 17 to 18 in 1,000 at every level, `balanced` stops 8.4% of commits that touch tests and 2.6 in 100 ordinary commits, and the typical check is 61 ms.
 
 **Current focus:** the v0.1.1 goal, set on 2026-12-25: no wrong blocks, every removed test, check or new skip blocks, and under 100 ms
 for a typical change ([[2026-12-25-v0-1-1-goal]]). Speed is there on Linux, at 84 to 93 ms
