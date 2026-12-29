@@ -28,7 +28,7 @@ Admino picked "collect more public agent work" as the way to keep improving test
 
 ## Open questions / next steps
 
-- Three questions for Admino are at the end of [[public-agent-work]]. After the release: the 400-PR first step on his PC.
+- Admino answered (2026-12-29): yes to the 400-PR first round after the release (on the roadmap); the weekly mine is paused and weekly live search is decided after the round; a rule needs 3 projects.
 - Not checked: GH Archive details, trajectory dataset licences, GitHub search limits (taken from memory of the docs).
 - testguard was not run on any AIDev PR yet, so the plan has no wrong-block or miss numbers.
 

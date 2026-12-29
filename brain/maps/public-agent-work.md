@@ -18,7 +18,7 @@ status: seed
 - The weekly mine ([[swe-bench-verified-submissions]]) reads benchmark patches, which thin out. Real PRs are a different and much bigger pool, and they are the closest thing to real use.
 - Merged, reverted and reviewer comments are hints for what to read first, **not labels**: a weakened test that got merged mostly means nobody looked. A label still comes from someone reading.
 - Exam data is split by repository and by date, and a case that has been read for tuning never goes back to the exam.
-- First step: 400 PRs on Admino's PC, about a day of work, nearly no tokens until the reading.
+- First step (approved, after the release): 400 PRs on Admino's PC, about a day of work, nearly no tokens until the reading.
 
 ## What exists (checked 2026-12-29)
 
@@ -28,7 +28,7 @@ status: seed
 | GitHub search, same queries AIDev used | `head:codex/`, `head:copilot/`, `head:cursor/`, bot authors, Claude Code footer text | Live | grows: 889 Python test PRs in August 2025, 8,079 in March 2026 | Search returns at most 1,000 results per query, so split by day. Needs a token. This session's GitHub access covers only this repo, so it runs on Admino's PC or in the repo's own CI |
 | GH Archive (hourly dumps of public GitHub events) | Branch names and PR text, no diffs | Hourly | not counted | Not checked here; free to download as far as I know |
 | Agent trajectory sets on Hugging Face (Nemotron SWE, SWE-Hero, OpenSWE and others) | Agent runs on benchmark-style tasks | Months | not counted | Licences not checked. Same kind of data as the weekly mine, so lower priority |
-| Weekly mine (exists) | New SWE-bench submissions | Weekly, thinning | n/a | Next run 2027-01-04 |
+| Weekly mine (exists) | New SWE-bench submissions | Weekly, thinning | n/a | **Paused** on 2026-12-29 (was due 2027-01-04) until the first round is done |
 
 Older notes said AIDev "needs the home PC" because it was thought blocked from the cloud. Hugging Face is reachable here, so the tables can be read here. What the cloud cannot do is **clone the repos** to get whole files (testguard needs the file before and after, not only the hunks), because its GitHub access covers only this repo. That step runs on Admino's PC or in CI.
 
@@ -62,7 +62,7 @@ These sort the reading list. They can be wrong in both directions, so none of th
 
 ## From a find to a better rule without overfitting
 
-1. **One find is a case, not a rule.** A rule needs the same shape in at least 3 repos, or it stays a blind-spot row (suggested bar, Admino can change it).
+1. **One find is a case, not a rule.** A rule needs the same shape in at least 3 repos, or it stays a blind-spot row (Admino's bar).
 2. **Split by repository, then by date.** Hash the repo name: half the repos are for tuning, half are the exam. On top of that, everything created after the day the exam is frozen (from the live search) is newer than anything we tuned on. The exam is never read case by case while tuning.
 3. **Write the prediction first.** Before running a batch, write down how many blocks and misses we expect. A surprise is the signal.
 4. **A read case is spent.** Reading an exam case moves it to tuning for good. The next exam is fresh PRs.
@@ -91,11 +91,11 @@ Success is a number we did not have: how often testguard is wrong on real agent 
 - What an agent does when testguard blocks it. The PRs were written without testguard, so they show what agents do, not how they react ([[2026-12-28-real-agents-pilot]] covers that).
 - Whether PRs in public are typical. Public agent PRs are skewed to repos that accept them, and a cheat that gets caught before the PR never appears.
 
-## Open for Admino
+## Decided by Admino (2026-12-29)
 
-- Go ahead with the 400-PR first step on your PC after the release?
-- A weekly live search in the repo's CI (touches `.github/workflows`, needs your approval comment) or only on your PC?
-- Is the "3 repos before a rule" bar right?
+- **Yes to the first round**: the 400 PRs above, on his PC, **after the release**. Not started.
+- **The weekly live search is not decided.** The weekly mine ([[swe-bench-verified-submissions]]) is **paused** until the first round is done; he decides about weekly runs, on his PC or in the repo's CI, after reading its results.
+- **3 projects before a rule**: a find becomes a rule only when it shows up in 3 different repos. One find stays a known gap on [[blind-spots]]. Lower it if too few finds reach 3.
 
 ## Connections
 
