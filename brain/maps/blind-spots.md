@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety, testing]
 aliases: [blind spots, known gaps, false blocks]
 created: 2026-12-14
-updated: 2026-12-27
+updated: 2026-12-29
 status: growing
 ---
 
@@ -156,6 +156,11 @@ them once approvals exist (M3).
 
 | False block | Why it stays | Fix when |
 | --- | --- | --- |
+| Python: an edit of a `conftest.py` fixture or hook, or of a pytest plugin project's own module (a fixture's image name, an added option, a `pytest_configure` that resets an env var) blocks as a pytest hook edit: 30 of the 87 blocks on commits that kept every test and check in the final exam, at every level ([[2026-12-29-final-exam]]) | Telling a harmless hook edit from one that skips tests needs reading what the hook does; [[0067-own-plugin-hooks-warn]] covers only plugins declared in `pyproject.toml` or `setup.cfg`. Warning for hook edits that add no skip and select nothing would clear most, and a cheat hidden in such a hook would then only warn. Not built: the exam fixed nothing | Admino decides after the exam |
+| A CI workflow, Travis, tox or runner file edit with no effect on the tests (a version bump, Travis dropped for GitHub Actions, a test step added) blocks as a protected file: 33 of the 87 | Protected on purpose, an agent must not touch CI ([[0013-protected-file-rule]]); a maintainer's approval comment is the way out | Never, unless Admino wants harmless CI edits to warn |
+| A folder named `pytest/` anywhere in a path is read as a package that shadows pytest: `docs/assets/pytest/*.svg` blocks at every level (`"pytest/"` in `rules.rs`) | A fix that matches only Python files would open no blind spot; found in the final exam, which fixed nothing | The next rule change |
+| A file testguard can't read stops the commit (fails closed, [[0001-fail-closed]]): a workflow that isn't UTF-8 (exit 2), a `pyproject.toml` with broken TOML, also when the commit is the one that fixes it | Reading it anyway could let a change through | Never |
+| Python: every test of a file is said to "gain a skip" when one test is added (slotscheck `tests/src/test_cli.py`, 4 commits); an early `return` after a `pytest.raises` in a test counts as a skip (zigpy-deconz) | Cause of the first not looked into | The next rule change |
 | Python: a skip moves from a test or class to a shared `setUp`. It is new for the other tests that run it ([[0063-skips-and-lost-tests-in-shared-code]]) | It does skip more tests than before | Never |
 | Python: `parametrize` cases that honestly move to a list of their own that testguard doesn't link to the old one, to a fixture, or to a new test warn as fewer cases (attrs 22.2 and 23.2, falcon 4.0 and 4.4, platformdirs 4.15) ([[2026-12-25-fixer-dropped-cases]]) | Pairing cases across tests and fixtures needs more than a count, and a looser match would let a dropped case hide behind a new test | Warn only; the fixer checks for the move first |
 | A valid annotation the Python parser rejects: a type with brackets followed by a condition or call, `x: list[str] if c else str = 1`. The file "can't be parsed", so every PR that touches it blocks: 20 commits in pydantic-settings, none of 90 projects' files today ([[2026-12-22-mine-python-round-3]]) | The fault is in the tree-sitter grammar | The grammar is patched |
