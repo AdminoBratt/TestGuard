@@ -1,6 +1,6 @@
 # testguard
 
-![An AI agent removes a failing test instead of fixing the code. TestGuard blocks it until the test is back and the code is fixed.](docs/testguard.gif)
+![An AI agent quietly removes a test instead of fixing the code: "Where did the test go?" TestGuard notices the missing test and asks for it back. Only a human can approve the change.](docs/testguard.gif)
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
@@ -10,8 +10,9 @@ A fast, deterministic Rust CLI that stops AI coding agents from making tests pas
 > only warning about ones it can't judge, and pytest config that hides tests (`conftest.py` hooks,
 > `--deselect`). It reads no other language: a project without Python tests gets a message that
 > none of its tests were checked. It runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
-> a human. How much it blocks is a setting, `level` in `testguard.toml` ([levels](#levels)); the default,
-> `balanced`, only warns about a few deleted tests. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
+> a human. How much it blocks is a setting, `level` in `testguard.toml` ([levels](#levels)). At the default,
+> `balanced`, a few deleted tests (one to nine, with their code) only **warn** and ten or more **block**; `strict` blocks every
+> deleted test. Lost assertions, new skips and protected-file edits block at both. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
 
 **What it is, and what it isn't.** testguard stops agents that take shortcuts. It is not a
 security barrier against an agent that is trying to get around it: it catches the weakening a
@@ -20,7 +21,8 @@ hurried agent makes, and every way it knows it misses is listed on the blind spo
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
 testguard compares the test code against the base branch with a real parser and fixed rules,
-and blocks the agent from finishing if a test was weakened. No LLM inside, so it can't be
+and blocks the agent from finishing if a test was weakened (at the default level, a handful of
+deleted tests only warn; see [levels](#levels)). No LLM inside, so it can't be
 argued with. Only a human can approve a legitimate test change.
 
 - What we're building: [brain/maps/product-vision.md](brain/maps/product-vision.md)
@@ -42,7 +44,7 @@ cargo install --locked --git https://github.com/AdminoBratt/TestGuard
 
 ## Results
 
-The final exam before the release, 2026-12-29: the build of [PR 186](https://github.com/AdminoBratt/TestGuard/pull/186) (`5ca04f4`), Python only,
+The final exam before the release, 2026-12-29: the build of [PR 186](https://github.com/AdminoBratt/TestGuard/pull/186) (scored as its branch commit `5ca04f4`; the squash merge on main is `7cf35b7`), Python only,
 Linux only, each level scored on its own. The rules were written down before anything was scored
 ([the log](brain/logs/2026-12-29-final-exam.md) has them, the raw data and every blocked diff are in the project files). Nothing was fixed during
 the exam: a problem found is on the [blind spots](brain/maps/blind-spots.md) page.
