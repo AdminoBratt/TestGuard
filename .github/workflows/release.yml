@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      fail-fast: false  # a failing target must not hide the others' results
       matrix:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
@@ -49,7 +49,9 @@ jobs:
         run: |
           set -euo pipefail
           tar -xzf testguard-*.tar.gz -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP"/testguard-*/testguard* --help
+          # --help prints the usage and exits 2 by design, so check the text, not the exit code
+          out=$("$RUNNER_TEMP"/testguard-*/testguard* --help 2>&1 || true)
+          grep -q "usage: testguard check" <<<"$out" || { echo "$out"; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.target }}
