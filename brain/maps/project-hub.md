@@ -54,6 +54,7 @@ This page doesn't repeat them.
 
 ## Open questions
 
+- Learn from public agent PRs after the release? Plan and three questions for me on [[public-agent-work]] (2026-12-29).
 - Is a block on honest work (roughly 70% of all blocks on the small exam, [[2026-12-28-unread-blocks]]) acceptable if the message tells the agent to stop and ask? The block-message thread decides how it reads; Admino decides if more should warn.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is skipped for v0.1).

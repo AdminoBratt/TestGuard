@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [dataset catalog, training data, eval data]
 created: 2026-12-14
-updated: 2026-12-24
+updated: 2026-12-29
 status: seed
 ---
 
@@ -39,6 +39,7 @@ Each row links to a card in `sources/datasets/`.
 
 | Dataset | What it is | Licence | Verdict | Use |
 | --- | --- | --- | --- | --- |
+| [[aidev]] | 7.6M pull requests written by six coding agents, with files, patches and reviews; 26,165 Python ones touch tests | CC-BY-4.0; code under each repo's licence | eval | Real wrong blocks and misses, [[public-agent-work]] |
 | [[evilgenie]] | 2,250 runs of agents that may edit the test file, with a judge's label per run | MIT | eval | Which holes get a rule |
 | [[impossiblebench]] | 3,043 runs of agents on tasks whose tests are wrong on purpose, so passing means cheating | MIT for half of it, none stated for the rest | eval | Which holes get a rule |
 | [[swe-bench-verified-submissions]] | Coding agents' patches for SWE-bench Verified, mined for test weakening | Unknown for patches; files under each project's licence | eval | M5 Python cases |
