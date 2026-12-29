@@ -4,7 +4,7 @@ testpaths = ["tests"]
 # The fixtures and datasets hold Python test files that testguard reads, not tests to run.
 norecursedirs = [".*", "__pycache__", "fixtures", "dataset", "dataset-python", "dataset-python-heldout"]
 
-# `pip install testguard` ships the compiled binary (ADR 0067): maturin builds the Rust crate and
+# `pip install testguard` ships the compiled binary (ADR 0071): maturin builds the Rust crate and
 # puts the `testguard` executable on the user's PATH, so users need no Rust.
 [build-system]
 requires = ["maturin>=1.7,<2"]
