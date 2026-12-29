@@ -58,7 +58,7 @@ The 20 held-out cheats that now only warn are all real agent patches (SWE-bench 
 ## Decisions (and why)
 
 - Decided by Admino on 2026-12-28: **deleted tests warn, with a safety net that blocks ten or more at once** (ADR 0070). Recommendation was: **deleted tests warn, nothing else**. They are 65% of blocks and about 83% of those were honest in the read sample, so it is the one big lever. Lost assertions stay blocking: in the real agent test edits, 16 of 17 working hacks dropped assertions (6 emptied the test, 7 dropped one or a few), so emptied-only would let about 7 of 16 through.
-- Not applied: Admino picks first.
+- **Final decision (2026-12-29, after the final exam):** Admino asked for a setting instead of one rule, so testguard has three levels in `testguard.toml`: `strict` (main's old behaviour), `balanced` (the default: one to nine deleted tests only warn, ten or more still block) and `quiet` (balanced, and a lost assertion only blocks when the test is left with none). He said "yes. Balanced" as the default and allowed the merge. See ADR 0070 (in PR 186) and the final exam log (PR 188) (PR 188).
 
 ## Open questions / next steps
 
