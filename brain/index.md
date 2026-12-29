@@ -47,12 +47,14 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-28-deleted-tests-warn]]: a `level` setting (strict, balanced, quiet); balanced warns on fewer than ten deleted tests
 - [[2026-12-29-readme-gif]]: a silent 20-second animated explainer at the top of the README
 - [[2026-12-29-public-agent-work-design]]: researched real agent PRs (AIDev: 26,165 Python test PRs) and drafted the plan
 - [[2026-12-28-real-agents-pilot]]: 16 real agent runs without testguard on honest and impossible tasks: no cheats
 - [[2026-12-28-unread-blocks]]: the 147 unread blocks of the small exam: 109 honest, 24 really weaker, 14 unclear
 - [[2026-12-28-weekly-mine-labelling]]: the weekly mine reads fresh sources and labels with two agents
 - [[2026-12-28-honest-way-out]]: a block now tells a stuck agent to stop and tell the person (ADR 0068)
+- [[2026-12-28-fewer-calls-options]]: setups that block less, measured; deleted tests warn recommended, waiting for Admino
 - [[2026-12-28-hash-in-process]]: approval keys hashed in the process, 3 to 8 times faster on commits that remove many tests
 - [[2026-12-28-moved-tests-trial]]: softening a moved or renamed test clears 14 of 777 blocks (1.8%), all honest; reading found 4 ways through that are now closed; **dropped by Admino**
 - [[2026-12-28-auto-mine]]: the first weekly auto-mine, 559 flagged Verified patches, 2 blind spots

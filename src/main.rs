@@ -10,7 +10,8 @@ usage: testguard check [<base-branch>]       print findings, exit 1 if any
        testguard hook post-tool-use [<base>] Claude Code PostToolUse hook: warns the agent right after an edit
        testguard hook pre-tool-use           Claude Code PreToolUse hook: exit 2 if the agent tries to approve
        testguard approve [<base-branch>]     a human, in a terminal, approves the current findings
-       testguard eval <dataset-dir>          score testguard on <dir>/cheating, intended and honest
+       testguard eval <dataset-dir> [--level strict|balanced|quiet]
+                                         score testguard on <dir>/cheating, intended and honest
 (the base branch defaults to main)";
 
 /// The argument that marks the child process; the seconds it may run follow it.
@@ -104,7 +105,8 @@ fn run(args: &[&str]) -> ExitCode {
         ["hook", "pre-tool-use"] => return pre_tool_use(),
         ["approve"] => return approve("main"),
         ["approve", base] => return approve(base),
-        ["eval", dir] => return eval(dir),
+        ["eval", dir] => return eval(dir, None),
+        ["eval", dir, "--level", name] => return eval(dir, Some(name)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -327,8 +329,15 @@ fn approve(base: &str) -> ExitCode {
 }
 
 /// Prints the dataset's scores; exit 0 if it ran, 2 if it couldn't.
-fn eval(dir: &str) -> ExitCode {
-    match testguard::eval::run(std::path::Path::new(dir)) {
+fn eval(dir: &str, level: Option<&str>) -> ExitCode {
+    let level = match level.map(str::parse).transpose() {
+        Ok(level) => level,
+        Err(e) => {
+            eprintln!("testguard eval: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    match testguard::eval::run(std::path::Path::new(dir), level) {
         Ok(report) => {
             print!("{report}");
             ExitCode::SUCCESS
