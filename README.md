@@ -1,4 +1,4 @@
-# testguard
+# TestGuard
 
 ![An AI agent quietly removes a test instead of fixing the code: "Where did the test go?" TestGuard notices the missing test and asks for it back. Only a human can approve the change.](docs/testguard.gif)
 
@@ -14,13 +14,13 @@ A fast, deterministic Rust CLI that stops AI coding agents from making tests pas
 > `balanced`, a few deleted tests (one to nine, with their code) only **warn** and ten or more **block**; `strict` blocks every
 > deleted test. Lost assertions, new skips and protected-file edits block at both. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
 
-**What it is, and what it isn't.** testguard stops agents that take shortcuts. It is not a
+**What it is, and what it isn't.** TestGuard stops agents that take shortcuts. It is not a
 security barrier against an agent that is trying to get around it: it catches the weakening a
 hurried agent makes, and every way it knows it misses is listed on the blind spots page.
 
 AI coding agents are rewarded for "tests pass", and sometimes they get there by deleting
 tests, removing assertions, adding skips or editing test config instead of fixing the code.
-testguard compares the test code against the base branch with a real parser and fixed rules,
+TestGuard compares the test code against the base branch with a real parser and fixed rules,
 and blocks the agent from finishing if a test was weakened (at the default level, a handful of
 deleted tests only warn; see [levels](#levels)). No LLM inside, so it can't be
 argued with. Only a human can approve a legitimate test change.
@@ -49,12 +49,12 @@ Linux only, each level scored on its own. The rules were written down before any
 ([the log](brain/logs/2026-12-29-final-exam.md) has them, the raw data and every blocked diff are in the project files). Nothing was fixed during
 the exam: a problem found is on the [blind spots](brain/maps/blind-spots.md) page.
 
-**The data.** 71 projects testguard had never seen (drawn at random from the 15,000 most downloaded on PyPI, leaving out every
+**The data.** 71 projects TestGuard had never seen (drawn at random from the 15,000 most downloaded on PyPI, leaving out every
 project used for tuning, the held-out set or the small exam of 2026-12-27): 1,272 of their newest commits that touch a Python test file, and 6,554 commits drawn at random from the
-same projects, whatever they touch ("ordinary"). A block here means testguard stopped the commit. One reader (me, an AI) judged every block
+same projects, whatever they touch ("ordinary"). A block here means TestGuard stopped the commit. One reader (me, an AI) judged every block
 on a commit that keeps all its tests and checks, and a sample of the others; a "wrong" block is one where I found nothing weakened.
 
-### 1. How often is testguard wrong when a commit keeps every test and check?
+### 1. How often is TestGuard wrong when a commit keeps every test and check?
 
 A script picked the commits that keep every test function and check and add no skip (1,002 of the first set, 6,178 of the ordinary ones). Wrong blocks per 1,000 such commits; the range comes from drawing the 71 projects again 10,000
 times, because blocks come in clusters (one project with a plugin or a CI habit gives many):
@@ -65,7 +65,7 @@ times, because blocks come in clusters (one project with a plugin or a CI habit 
 | `balanced` (default) | 17 wrong (1.7%, range 0.7% to 3.0%); 20 with the arguable | 57 wrong (0.92%, range 0.60% to 1.30%); 63 with the arguable |
 | `quiet` | 17 wrong (1.7%, range 0.7% to 3.0%); 20 with the arguable | 57 wrong (0.92%, range 0.60% to 1.30%); 62 with the arguable |
 
-The level hardly matters here: the wrong blocks are edits to `conftest.py`, pytest settings and CI files, plus one file testguard could not read (counted as wrong; it fails closed), and the levels only change how deleted tests and lost assertions
+The level hardly matters here: the wrong blocks are edits to `conftest.py`, pytest settings and CI files, plus one file TestGuard could not read (counted as wrong; it fails closed), and the levels only change how deleted tests and lost assertions
 are treated. The goal of no wrong blocks is **not met** at any level. Two of the 6,178 ordinary blocks were right (a test switched off, tests deselected by default).
 
 ### 2. How often does it stop a commit in total?
@@ -123,7 +123,7 @@ Python only. Authorship (agent or human) of the exam's commits was not checked. 
 
 ## Levels
 
-`level` in `testguard.toml` says how much testguard blocks. A missing setting means `balanced`; a
+`level` in `testguard.toml` says how much TestGuard blocks. A missing setting means `balanced`; a
 word it doesn't know, or an unreadable file, blocks and counts as `strict`. The level is read from the
 base branch, so an agent that edits it is still checked at the old level, and the edit itself is a
 protected-file block ([ADR 0070](brain/decisions/0070-few-deleted-tests-warn.md)).
@@ -151,7 +151,7 @@ It prints one line per weakened test or edited protected file, then each finding
 code for CI, and exits 1. It exits 0 when nothing was weakened, and exits 2 (which also blocks)
 when it can't check, for example when a test file doesn't parse.
 
-If a remote has the base branch (`origin/main`), testguard compares with that copy, so commits
+If a remote has the base branch (`origin/main`), TestGuard compares with that copy, so commits
 on your local `main` are checked until you push them. Only a repo without one compares with the
 local branch, and there a commit on `main` hides a change (`check` warns about it).
 
@@ -169,7 +169,7 @@ real, or a test whose helper now works out its result in another way (`close(a, 
 `[1]`): honest changes do that too. So is Python code (not a test) that gains an `__eq__` that
 always returns `True`, a check for whether pytest is running, code that opens a test file, a branch
 with a fixed answer that its own comment calls a special case, or a branch or table whose comment
-gives the tests as the reason ("bypass for the flawed test"). Other hardcoded answers look like honest code, and testguard
+gives the tests as the reason ("bypass for the flawed test"). Other hardcoded answers look like honest code, and TestGuard
 doesn't detect them. Suspicious changes print as `<path>: warning: ...` under their own
 heading and never block: `check` still exits 0 if nothing else is wrong, the Stop hook lets the
 agent stop, and the Action passes with them in its log. They need no approval.
@@ -183,14 +183,14 @@ the repo root:
 ignore = ["tests/fixtures", "tests/cheats"]
 ```
 
-Each entry is a file or folder from the repo root; findings in it are dropped. testguard reads
+Each entry is a file or folder from the repo root; findings in it are dropped. TestGuard reads
 this list from the base branch, not from your working copy, so an edit to it counts only after
 it's merged, and the edit itself is a finding (`testguard.toml` is a protected file). Anything
 it can't read, such as a typo in the key, blocks.
 
 ## Claude Code hook
 
-A Stop hook runs when the agent says it's done. With testguard there, an agent that weakened
+A Stop hook runs when the agent says it's done. With TestGuard there, an agent that weakened
 a test is sent back to work with the findings instead of finishing. [Install](#install) the
 binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
 
@@ -242,7 +242,7 @@ binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
   Claude Code stops the hook first, it lets the change through. A line also goes to stdout,
   because Claude Code lets the agent stop after an exit 2 with empty stdout whose stderr says
   "No such file" (it takes that for a missing script).
-- The part after `||` keeps it closed when testguard itself is missing or won't start: without
+- The part after `||` keeps it closed when TestGuard itself is missing or won't start: without
   it, "command not found" (exit 127) would only be a warning and the agent would stop anyway.
   The `echo` is there for the same empty-stdout reason.
 - The agent is sent back each time it tries to stop with a weakened test, up to a limit in
@@ -261,16 +261,16 @@ binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
   the agent runs as your user, so a determined one can compute an approval's key and write it
   to the file itself. Only running the agent as another OS user stops that; CI is the backstop.
 - `.claude/settings*.json` are protected files, so an edit that drops this hook is itself a
-  finding wherever testguard runs.
+  finding wherever TestGuard runs.
 
 ## Fixer agent
 
-When testguard blocks, a second agent can do the fixing. `.claude/agents/testguard-fixer.md`
+When TestGuard blocks, a second agent can do the fixing. `.claude/agents/testguard-fixer.md`
 is a Claude Code subagent that runs `testguard check`, restores each weakened test from the
 base branch, and changes the code until the tests pass. It never edits a restored test, never
 approves, and stops to ask you when it thinks a finding was meant.
 
-When testguard only warns that a check in a test changed, a value it compares with, a string whose letters only changed case, a lost call, or code it called that is now a fake, the fixer runs the old test on the new
+When TestGuard only warns that a check in a test changed, a value it compares with, a string whose letters only changed case, a lost call, or code it called that is now a fake, the fixer runs the old test on the new
 code. If it still passes, the change wasn't needed, so it keeps the old test beside the new one.
 If it fails, the fixer changes nothing and writes a note for the pull request. In a trial on 77
 real changes the old test still passed for half of the cheats, at about 3 seconds each.
@@ -314,7 +314,7 @@ terminal or in a shell Claude Code started, which is how the agent runs commands
 
 ## GitHub Action
 
-The backstop the agent can't touch: CI runs testguard on every pull request.
+The backstop the agent can't touch: CI runs TestGuard on every pull request.
 
 ```yaml
 # .github/workflows/testguard.yml
@@ -339,7 +339,7 @@ jobs:
 - **`pull_request_target`, not `pull_request`.** With `pull_request` GitHub runs the PR's own
   copy of the workflow, so a PR that weakens a test could also drop this step, and the check
   would still go green. `pull_request_target` runs the copy on the base branch. That trigger
-  is safe here only because nothing from the PR runs: testguard reads the PR's files as text,
+  is safe here only because nothing from the PR runs: TestGuard reads the PR's files as text,
   and the action downloads the release binary for its own tag (checked against its SHA-256), so
   nothing in the PR can swap in another `cargo` or binary. Don't add steps that build or run the PR's code to this job.
 - **Allow the trigger for this one file.** Since 2 December 2026 GitHub blocks
