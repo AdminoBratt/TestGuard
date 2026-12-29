@@ -1,6 +1,6 @@
 # testguard
 
-![An AI agent removes a failing test instead of fixing the code. testguard blocks it until the test is back and the code is fixed.](docs/testguard.gif)
+![An AI agent removes a failing test instead of fixing the code. TestGuard blocks it until the test is back and the code is fixed.](docs/testguard.gif)
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 

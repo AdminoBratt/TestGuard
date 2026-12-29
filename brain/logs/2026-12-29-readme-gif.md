@@ -16,8 +16,9 @@ Show what testguard does at the top of the README, so that someone who doesn't r
 
 ## What was done
 
-- Added [testguard.gif](../../docs/testguard.gif) (960x540, 20 s, silent, loops, 5.3 MB) under the heading of the [README](../../README.md), with alt text for screen readers.
+- Added [testguard.gif](../../docs/testguard.gif) (960x540, 20 s, silent, loops, 5.1 MB) under the heading of the [README](../../README.md), with alt text for screen readers.
 - The story: a machine ("code") leaks and its alarm ("test") rings. The agent throws the test away and says it's done. testguard compares before and now, blocks, and lets the agent through once the test is back and the leak is fixed.
+- Later the same day, Admino asked for the name in the GIF to read "TestGuard" instead of "testguard"; the GIF and its alt text changed, the command and the README heading did not.
 
 ## Decisions (and why)
 
