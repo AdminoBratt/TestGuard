@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [plan, milestones]
 created: 2026-12-14
-updated: 2026-12-28
+updated: 2026-12-29
 status: seed
 ---
 
@@ -136,7 +136,8 @@ backstop. Serves capability 10. **Done when:** a recorded run shows the fixer re
 weakened test and testguard pass its result. **Done 2026-12-20:** a Claude Code subagent,
 `.claude/agents/testguard-fixer.md`, and its run by `scripts/fixer_demo.sh` restored a
 commented-out assertion, fixed the code, and `testguard check` passed ([[0032-fixer-agent]],
-[[2026-12-20-fixer-agent]]). Left: a demo GIF for the README, on my PC.
+[[2026-12-20-fixer-agent]]). The README opens with an
+animated explainer since 2026-12-29 ([[2026-12-29-readme-gif]]). Left: a recording of a real run, on my PC.
 
 **Block-and-warn ticket** (added 2026-12-17, Admino's request): every finding gets a tier.
 The looser rule blocks as today; the stricter side of each trade-off on [[blind-spots]] that's
