@@ -136,7 +136,8 @@ backstop. Serves capability 10. **Done when:** a recorded run shows the fixer re
 weakened test and testguard pass its result. **Done 2026-12-20:** a Claude Code subagent,
 `.claude/agents/testguard-fixer.md`, and its run by `scripts/fixer_demo.sh` restored a
 commented-out assertion, fixed the code, and `testguard check` passed ([[0032-fixer-agent]],
-[[2026-12-20-fixer-agent]]). Left: a demo GIF for the README, on my PC.
+[[2026-12-20-fixer-agent]]). The README opens with an
+animated explainer since 2026-12-29 ([[2026-12-29-readme-gif]]). Left: a recording of a real run, on my PC.
 
 **Block-and-warn ticket** (added 2026-12-17, Admino's request): every finding gets a tier.
 The looser rule blocks as today; the stricter side of each trade-off on [[blind-spots]] that's
@@ -389,6 +390,8 @@ The method is on [[improvement-loop]]. One thread and one PR per fix:
 3. Remove Go completely. **Built** ([[2026-12-27-remove-go]], [[0066-python-only]]): Python verdicts don't change.
 4. **Done (2026-12-27, [[2026-12-27-readme-for-release]])**: update the README, after I decide on the judge trial: the exam's numbers, Python only, that testguard stops agents that take shortcuts but isn't a security barrier against one trying to get around it, and the judge decision.
 5. A small new exam on unused Python projects, with new cheats. **Scored** ([[2026-12-27-small-exam]]): 22 of 1,012 honest commits are blocked wrongly (round 9: 46 of 1,000), 29 of 35 new cheats that must block do, a typical change takes 51 ms on Linux; 29% of honest commits get a warning. Step 4 comes next, with these numbers. Then we assess the first release. **Counting which tests really run was tried and dropped, in both versions** ([[2026-12-27-count-what-runs]]): it adds too little for the setup and run time (Admino, 2026-12-27). **Softening a test deleted with its code was tried and dropped too** ([[2026-12-27-deleted-with-code-trial]]): it clears 22 of 777 blocks (Admino, 2026-12-27). Next trial, after this one: tests that were moved or renamed.
+
+6. **After the release (approved 2026-12-29, not started):** a first round of 400 real agent PRs that edit existing Python tests, run on my PC, every stop and warning read plus 100 passes; first real numbers on wrong blocks and misses. Plan: [[public-agent-work]]. The weekly mine is paused until it is done.
 
 **A "removed check" in the goal** means: the check is deleted, or edited so that it plainly never runs or can't fail. That blocks. Everything else that weakens it warns or is listed ([[0064-what-counts-as-a-removed-check]]).
 **Go is removed (2026-12-27):** the first release is Python only ([[0066-python-only]]). This replaces what I chose earlier that day, to keep Go in and mark it experimental.
