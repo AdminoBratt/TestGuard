@@ -40,6 +40,7 @@ crates.io needs Rust to install, the name `testguard` is taken there, and the cr
 
 - Publishing to PyPI: needs Admino's PyPI account and a trusted publisher for the repo, and a
   change to the protected `release.yml` (a job that builds the wheels on the four targets and
-  uploads them on a `v*` tag). Whether it ships with v0.1.0 is his call.
+  uploads them on a `v*` tag). Decided 2026-12-29: v0.1.0 ships on GitHub first, pip follows as
+  v0.1.1 (a PyPI version number can never be reused, so the first real release run goes first).
 - The name `testguard` on PyPI looked free on 2026-12-29, but PyPI can refuse a free-looking
   name; only the first upload shows.

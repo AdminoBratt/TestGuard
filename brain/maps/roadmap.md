@@ -236,7 +236,8 @@ the hooks, approvals and the Action, with published numbers.
   **crates.io is dropped for good** (2026-12-29): most users are Python developers without Rust.
   `pip install testguard` replaces it, a wheel that carries the binary
   ([[0071-pip-install-ships-the-binary]]). The package builds and installs; publishing to PyPI
-  waits for Admino (PyPI account and trusted publisher, and whether it ships with v0.1.0).
+  waits for Admino (PyPI account and trusted publisher). **Decided 2026-12-29: v0.1.0 goes out on
+  GitHub first, pip follows right after as v0.1.1.**
 - **The Action on the GitHub Marketplace**, listed from the `v0.1.0` release, with the README
   telling users to pin it to that tag or its commit.
 - **README refresh:** an install line (download a binary or `cargo install --git`), the
