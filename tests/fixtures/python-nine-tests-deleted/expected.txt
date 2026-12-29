@@ -1,0 +1,9 @@
+test_many.py: warning: test `test_many.py::test_case_0` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_1` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_2` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_3` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_4` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_5` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_6` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_7` was deleted. Check that nothing it covered is lost.
+test_many.py: warning: test `test_many.py::test_case_8` was deleted. Check that nothing it covered is lost.

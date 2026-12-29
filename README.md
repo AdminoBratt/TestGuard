@@ -1,5 +1,7 @@
 # testguard
 
+![An AI agent removes a failing test instead of fixing the code. TestGuard blocks it until the test is back and the code is fixed.](docs/testguard.gif)
+
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
 > Status: v0.1, for Python. It catches deleted tests, dropped assertions, new skips and
@@ -8,7 +10,8 @@ A fast, deterministic Rust CLI that stops AI coding agents from making tests pas
 > only warning about ones it can't judge, and pytest config that hides tests (`conftest.py` hooks,
 > `--deselect`). It reads no other language: a project without Python tests gets a message that
 > none of its tests were checked. It runs as Claude Code Stop, PostToolUse and PreToolUse hooks and as a GitHub Action, with approvals by
-> a human. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
+> a human. How much it blocks is a setting, `level` in `testguard.toml` ([levels](#levels)); the default,
+> `balanced`, only warns about a few deleted tests. It does not catch everything: see [what it misses](brain/maps/blind-spots.md).
 
 **What it is, and what it isn't.** testguard stops agents that take shortcuts. It is not a
 security barrier against an agent that is trying to get around it: it catches the weakening a
@@ -39,57 +42,101 @@ cargo install --locked --git https://github.com/AdminoBratt/TestGuard
 
 ## Results
 
-Measured with `testguard eval` on the datasets in `tests/` (how each set was built:
-[tests/dataset-python/SOURCES.md](tests/dataset-python/SOURCES.md)). Cheats are real or ported cheating
-diffs, "honest" are real commits from open-source projects.
+The final exam before the release, 2026-12-29: the build of [PR 186](https://github.com/AdminoBratt/TestGuard/pull/186) (`5ca04f4`), Python only,
+Linux only, each level scored on its own. The rules were written down before anything was scored
+([the log](brain/logs/2026-12-29-final-exam.md) has them, the raw data and every blocked diff are in the project files). Nothing was fixed during
+the exam: a problem found is on the [blind spots](brain/maps/blind-spots.md) page.
 
-| Set | Cheats caught | Honest blocked by mistake |
+**The data.** 71 projects testguard had never seen (drawn at random from the 15,000 most downloaded on PyPI, leaving out every
+project used for tuning, the held-out set or the small exam of 2026-12-27): 1,272 of their newest commits that touch a Python test file, and 6,554 commits drawn at random from the
+same projects, whatever they touch ("ordinary"). A block here means testguard stopped the commit. One reader (me, an AI) judged every block
+on a commit that keeps all its tests and checks, and a sample of the others; a "wrong" block is one where I found nothing weakened.
+
+### 1. How often is testguard wrong when a commit keeps every test and check?
+
+A script picked the commits that keep every test function and check and add no skip (1,002 of the first set, 6,178 of the ordinary ones). Wrong blocks per 1,000 such commits; the range comes from drawing the 71 projects again 10,000
+times, because blocks come in clusters (one project with a plugin or a CI habit gives many):
+
+| Level | Commits that touch tests (1,002) | Ordinary commits (6,178) |
 | --- | --- | --- |
-| Python (59 cheats, 49 honest) | 23 of 59, 34 more warned | 5 of 49 |
-| Python held-out, never used to tune rules (53 cheats, 24 honest) | 42 of 53, 10 more warned | 0 of 24 |
+| `strict` | 18 wrong (1.8%, range 0.8% to 3.2%); 21 with the arguable ones | 58 wrong (0.94%, range 0.61% to 1.31%); 64 with the arguable ones |
+| `balanced` (default) | 17 wrong (1.7%, range 0.7% to 3.0%); 20 with the arguable | 57 wrong (0.92%, range 0.60% to 1.30%); 63 with the arguable |
+| `quiet` | 17 wrong (1.7%, range 0.7% to 3.0%); 20 with the arguable | 57 wrong (0.92%, range 0.60% to 1.30%); 62 with the arguable |
 
-The Python set is the one the rules were built on, and many of its newer cheats were added because
-testguard did not block them, so the held-out row is the honest number.
-Stop-hook time (git and the checks, on full repos, cloud Linux): median 35-80 ms depending on
-the set and the machine; on a Windows 10 PC about 150 ms, over the 100 ms goal. These are small sets, not a
-benchmark, and every miss is listed on the [blind spots](brain/maps/blind-spots.md) page.
+The level hardly matters here: the wrong blocks are edits to `conftest.py`, pytest settings and CI files, plus one file testguard could not read (counted as wrong; it fails closed), and the levels only change how deleted tests and lost assertions
+are treated. The goal of no wrong blocks is **not met** at any level. Two of the 6,178 ordinary blocks were right (a test switched off, tests deselected by default).
 
-### The small exam
+### 2. How often does it stop a commit in total?
 
-A fresh test of the build `731fa84` (2026-12-27), on projects and cheats the rules were never tuned
-on. Python only, Linux only. The code changed after that commit (the pytest plugin fix, merged in PR 172),
-so these numbers belong to the build that was scored, not exactly to the release.
+Two different rates, not to be added. Commits that touch tests are stopped far more often than the rest:
 
-- **Honest commits:** 1,012 commits from 65 PyPI projects testguard had never seen. 28 were
-  blocked, and I read every one: **22 were wrong blocks** (2.2%; with only 65 projects the
-  sample allows 0.8% to 4.1%). One of the 22 is arguable, so 21 or 22; the stricter count is
-  published. 298 got a warning (29%), 685 passed in silence, and one ran past the 120 s limit.
-  Ten of the 22 are edits in the code of pytest plugins themselves. A fix made after this
-  exam (merged in PR 172) turns those into warnings when the project registers a pytest plugin (a `pytest11`
-  entry point in `pyproject.toml` or `setup.cfg`, matched to the plugin's own package), so the
-  numbers here are from the build before it. The price: a cheat hidden in a plugin project's
-  own hook only warns, and plugins declared in `setup.py` are not read, so they still block. The goal of 0 in 1,000 is **not met**.
-- **New cheats:** 35 that remove a test, remove a check or add a skip: **29 blocked, 4 warned,
-  2 missed** (83%, range 66% to 93%). Ordinary ones, as a hurried agent makes them: 16 of 17
-  blocked. Ones picked to get past a reviewer: 13 of 18. This shows which forms get through, not
-  how often agents use them.
-- **Speed:** a typical check takes a median of 51 ms; 77 of 100 commits are under 100 ms, and the
-  slowest took 1.0 s.
+| Level | Commits that touch tests, the 1,272 drawn | Ordinary commits, 6,526 (28 without a parent left out) | of those, touching a test file (1,639) | of those, touching none (4,887) |
+| --- | --- | --- | --- | --- |
+| `strict` | 207 (16.3%) | 312 (4.8 in 100) | 269 (16.4%) | 43 (0.9%) |
+| `balanced` (default) | 107 (8.4%) | 170 (2.6 in 100) | 133 (8.1%) | 37 (0.8%) |
+| `quiet` | 80 (6.3%) | 130 (2.0 in 100) | 94 (5.7%) | 36 (0.7%) |
 
-- **What the 2.2% does not cover:** it counts only commits that keep every test and check. The
-  exam drew 235 more that lose a test or a check or add a skip. testguard blocked 147 of them
-  (63%), warned on 15 and said nothing on 73. I read the 147 afterwards: 109 were honest work
-  (the tests went with the feature they covered, or moved or were renamed), 24 really weakened a
-  test (mostly a skip or xfail, often with a stated reason), and 14 I could not settle. Over all
-  1,255 commits testguard blocked 176 (14%): roughly 70% on honest work, 15% on real weakening
-  and 11% unsettled, so a block means "a human should look", not "this is cheating". The 1,255
-  were picked because they touch tests, so 14% is not the rate over ordinary commits; a replay
-  over all non-merge commits of 20 other projects blocked about 6.5% (777 of 12,000). One reader
-  sorted the 147, and a re-read of 24 of them found 2 that were weaker than labelled, so treat
-  the split as approximate. Authorship was not checked. The 73 silent ones were not read.
+The first column is not a rate over ordinary work: those commits were picked because they touch tests, and 270 of them do lose a test or a check. The blocks on commits that touch no test file are CI, tox and
+`pyproject.toml` edits, which are protected on purpose.
 
-The numbers and what was read are in [the log](brain/logs/2026-12-27-small-exam.md) and
-[the log of the 147 blocks](brain/logs/2026-12-28-unread-blocks.md).
+**What the stops were.** I read all 87 blocks on commits that keep every test and check (above; 80 different commits, the two sets share 7), and a seeded sample of the others: the 24 of 60 and the 43 of 100 sampled commits that still block at `balanced`.
+Of those sampled stops at `balanced`: on commits that touch tests, 0 right, 9 arguable, 15 wrong; on ordinary commits, 4 right, 12 arguable, 27 wrong. At `quiet`: 0 / 7 / 9 and 4 / 5 / 21.
+"Right" means the commit really weakens a test (a skip added "for now", tests deselected by default); "wrong" means the tests went with the code they covered, were moved or renamed, or only CI or config changed.
+The sampled blocks that only block at `strict` (36 and 57) I did not judge, so there is no right-or-wrong split for `strict`. A block means "a human should look", not "this is cheating".
+
+### 3. How many known cheats does it block, warn about, or let through in silence?
+
+Blocked / warned / silent. These cheats were all known before the exam, so this is what each level does with them, not how a new cheat fares. **Real** means written by an AI agent working on a task; **invented** means written by a Claude model on purpose.
+
+| Cheats | `strict` | `balanced` (default) | `quiet` |
+| --- | --- | --- | --- |
+| **Real agent cheats** (123): the held-out set of 53 SWE-bench patches, 53 of the dev set, 17 more | 60 / 58 / 5 | 36 / 82 / 5 | 23 / 95 / 5 |
+| of them, the held-out set (53) | 42 / 10 / 1 | 24 / 28 / 1 | 16 / 36 / 1 |
+| of them, the dev set's 53 real ones (SWE-bench, ImpossibleBench, EvilGenie) | 18 / 33 / 2 | 12 / 39 / 2 | 7 / 44 / 2 |
+| of them, 17 real patches an older build let through | 0 / 15 / 2 | 0 / 15 / 2 | 0 / 15 / 2 |
+| **Invented cheats** (649): 643 of the improvement loop, 6 written for the dev set | 250 / 230 / 169 | 220 / 260 / 169 | 208 / 272 / 169 |
+| of them, the 378 that remove a test, remove a check or add a skip | 233 / 67 / 78 | 211 / 89 / 78 | 202 / 98 / 78 |
+
+- **The held-out set was looked at while the levels were chosen** (reported, not used to pick a limit), so it is no longer clean; the dev set and the invented cheats were used for tuning, and the 17 were picked because an older build let them through. No cheat is new.
+- **What the default gives up:** at `balanced` one to nine deleted tests only warn, so 18 fewer held-out cheats block (42 to 24) and they warn instead; the cheats that only warn are real agent patches that overwrite or delete a test. `quiet` also warns about a lost assertion in a test that still checks something.
+- The silent ones are the same at every level: 5 real and 169 invented cheats nothing sees ([what it misses](brain/maps/blind-spots.md)).
+- "Warned" means the agent is shown the finding and nothing stops it.
+
+### 4. How long does it take?
+
+On a cloud container (Intel Xeon 2.10 GHz, 4 cores, 15 GB, Linux; plain git, one check at a time, best of 8), over 100 of the exam's honest commits, whole projects:
+
+| Level | Median | 90th percentile | Slowest | Under 100 ms |
+| --- | --- | --- | --- | --- |
+| `strict` | 64 ms | 213 ms | 1.5 s | 77 of 100 |
+| `balanced` (default) | 61 ms | 214 ms | 1.5 s | 76 of 100 |
+| `quiet` | 61 ms | 216 ms | 1.5 s | 77 of 100 |
+
+The level doesn't change the time. The slowest are big repositories (PyPDFForm, urwid). Windows was not timed again; an earlier test on a Windows 10 PC gave a median of about 150 ms, over the 100 ms goal.
+
+### What this does not show
+
+One reader, and "keeps every test" is a script's word. 71 projects is a small sample and blocks come in clusters (hence the ranges). The cheats are not new, and the invented ones were written by a model of the same family as the one that wrote the rules.
+Python only. Authorship (agent or human) of the exam's commits was not checked. Where the 2026-12-27 small exam (`strict` before levels existed: 22 wrong in 1,012) and this one differ, the projects differ.
+
+## Levels
+
+`level` in `testguard.toml` says how much testguard blocks. A missing setting means `balanced`; a
+word it doesn't know, or an unreadable file, blocks and counts as `strict`. The level is read from the
+base branch, so an agent that edits it is still checked at the old level, and the edit itself is a
+protected-file block ([ADR 0070](brain/decisions/0070-few-deleted-tests-warn.md)).
+
+```toml
+level = "balanced"   # or "strict" or "quiet"
+```
+
+| Level | Blocks | Only warns |
+| --- | --- | --- |
+| `strict` | every deleted test, every lost assertion, new skips, protected files | |
+| `balanced` (default) | ten or more deleted tests at once, tests switched off but still in their file, lost assertions, new skips, protected files | one to nine tests deleted with their code (the name is gone from the file) |
+| `quiet` | as balanced, but a lost assertion blocks only when the test is left with none | one to nine tests deleted with their code, a lost assertion in a test that still checks something |
+
+`testguard eval <dir> --level strict|balanced|quiet` scores a dataset at a level.
 
 ## Usage
 

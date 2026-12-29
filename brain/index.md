@@ -3,7 +3,7 @@ title: Brain index
 type: map
 tags: [note, knowledge-management]
 created: 2026-12-14
-updated: 2026-12-28
+updated: 2026-12-29
 status: growing
 ---
 
@@ -47,6 +47,9 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-29-final-exam]]: the final exam of the three levels on 71 new projects: wrong blocks 17 to 18 in 1,000 at every level, stops 8.4% of test-touching and 2.6 in 100 ordinary commits at balanced
+- [[2026-12-28-deleted-tests-warn]]: a `level` setting (strict, balanced, quiet); balanced warns on fewer than ten deleted tests
+- [[2026-12-29-readme-gif]]: a silent 20-second animated explainer at the top of the README
 - [[2026-12-29-public-agent-work-design]]: researched real agent PRs (AIDev: 26,165 Python test PRs) and drafted the plan
 - [[2026-12-28-real-agents-pilot]]: 16 real agent runs without testguard on honest and impossible tasks: no cheats
 - [[2026-12-28-unread-blocks]]: the 147 unread blocks of the small exam: 109 honest, 24 really weaker, 14 unclear

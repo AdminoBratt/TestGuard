@@ -1,20 +1,62 @@
-//! Reads `testguard.toml`, the repo's config for testguard. Its only key so far is `ignore`:
-//! paths whose findings are dropped (ADR 0015).
+//! Reads `testguard.toml`, the repo's config for testguard. Its keys are `ignore`, paths whose
+//! findings are dropped (ADR 0015), and `level`, how much testguard blocks (ADR 0070).
 
 /// The config file, at the repo root only.
 pub const PATH: &str = "testguard.toml";
 
-/// The `ignore` entries of a `testguard.toml`, each a path from the repo root with no slash at
-/// either end. Anything else in the file is an error, so a typo like `ignored = [...]` blocks
-/// instead of silently ignoring nothing.
-pub fn ignored(text: &str) -> Result<Vec<String>, String> {
+/// How much testguard blocks. `Strict` blocks every deleted test and every lost assertion.
+/// `Balanced` (the default) only warns about a few deleted tests; `Quiet` also only warns about
+/// a lost assertion in a test that still checks something (ADR 0070).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Strictness {
+    Strict,
+    #[default]
+    Balanced,
+    Quiet,
+}
+
+impl std::str::FromStr for Strictness {
+    type Err = String;
+    fn from_str(name: &str) -> Result<Self, String> {
+        match name {
+            "strict" => Ok(Self::Strict),
+            "balanced" => Ok(Self::Balanced),
+            "quiet" => Ok(Self::Quiet),
+            _ => Err(format!(
+                "unknown level \"{name}\" (use \"strict\", \"balanced\" or \"quiet\")"
+            )),
+        }
+    }
+}
+
+/// What a `testguard.toml` says.
+#[derive(Default)]
+pub struct Config {
+    /// Paths from the repo root with no slash at either end.
+    pub ignore: Vec<String>,
+    /// `Balanced` when the file doesn't say.
+    pub level: Strictness,
+}
+
+/// Reads a `testguard.toml`. Anything unexpected is an error, so a typo like
+/// `ignored = [...]` or `level = "quite"` blocks instead of silently loosening anything.
+pub fn read(text: &str) -> Result<Config, String> {
     let table: toml::Table = text
         .parse()
         .map_err(|e| format!("it isn't valid TOML: {e}"))?;
-    let mut paths = Vec::new();
+    let mut config = Config::default();
     for (key, value) in &table {
+        if key == "level" {
+            let Some(name) = value.as_str() else {
+                return Err("`level` must be a word in quotes".to_string());
+            };
+            config.level = name.parse()?;
+            continue;
+        }
         if key != "ignore" {
-            return Err(format!("unknown key `{key}` (the only key is `ignore`)"));
+            return Err(format!(
+                "unknown key `{key}` (the keys are `ignore` and `level`)"
+            ));
         }
         let Some(entries) = value.as_array() else {
             return Err("`ignore` must be a list of paths".to_string());
@@ -37,10 +79,10 @@ pub fn ignored(text: &str) -> Result<Vec<String>, String> {
                     "`ignore` entry \"{path}\" isn't a path from the repo root"
                 ));
             }
-            paths.push(trimmed.to_string());
+            config.ignore.push(trimmed.to_string());
         }
     }
-    Ok(paths)
+    Ok(config)
 }
 
 /// Whether `path` is an ignored entry or lies under one.
@@ -55,7 +97,11 @@ pub fn is_ignored(path: &str, ignored: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ignored, is_ignored};
+    use super::{Strictness, is_ignored, read};
+
+    fn ignored(text: &str) -> Result<Vec<String>, String> {
+        read(text).map(|c| c.ignore)
+    }
 
     #[test]
     fn reads_the_ignore_list() {
@@ -83,8 +129,25 @@ mod tests {
             "ignore = [\"../x\"]",
             "ignore = [\"a//b\"]",
             "[ignore]",
+            "level = \"quite\"",
+            "level = 1",
+            "level = [\"quiet\"]",
+            "Level = \"quiet\"",
         ] {
             assert!(ignored(text).is_err(), "{text} should be an error");
+        }
+    }
+
+    #[test]
+    fn the_level_defaults_to_balanced() {
+        assert_eq!(read("").unwrap().level, Strictness::Balanced);
+        assert_eq!(read("ignore = []").unwrap().level, Strictness::Balanced);
+        for (word, level) in [
+            ("strict", Strictness::Strict),
+            ("balanced", Strictness::Balanced),
+            ("quiet", Strictness::Quiet),
+        ] {
+            assert_eq!(read(&format!("level = \"{word}\"")).unwrap().level, level);
         }
     }
 }
