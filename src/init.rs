@@ -78,7 +78,8 @@ mod tests {
 
     #[test]
     fn the_hooks_are_the_readmes() {
-        let readme = include_str!("../README.md");
+        // A Windows checkout may turn the README's line ends into CRLF.
+        let readme = include_str!("../README.md").replace("\r\n", "\n");
         let block = readme.split("## Claude Code hook").nth(1).unwrap();
         let block = block
             .split("```json\n")
