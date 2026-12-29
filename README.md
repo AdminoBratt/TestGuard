@@ -4,7 +4,9 @@
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
-> Status: v0.1, for Python. It catches deleted tests, dropped assertions, new skips and
+> Status: v0.1, for Python, published as a **pre-release: not production ready yet**. The numbers
+> below come from one exam on public Python projects, and no one has used it on their own code
+> yet, so expect some wrong stops and misses until there is more data. It catches deleted tests, dropped assertions, new skips and
 > edits to protected files (CI, test runner config, Claude Code settings, `testguard.toml`),
 > letting config edits through that can't affect the tests, like a newer action version, and
 > only warning about ones it can't judge, and pytest config that hides tests (`conftest.py` hooks,
@@ -34,7 +36,7 @@ argued with. Only a human can approve a legitimate test change.
 ## Install
 
 Download the archive for your system from the
-[latest release](https://github.com/AdminoBratt/TestGuard/releases/latest) (Linux x86-64, macOS
+[newest release](https://github.com/AdminoBratt/TestGuard/releases) (Linux x86-64, macOS
 Intel or Apple silicon, Windows x86-64), check it against the `.sha256` file next to it, and put
 `testguard` on your `PATH`. Or build from source with Rust:
 
