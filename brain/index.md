@@ -3,7 +3,7 @@ title: Brain index
 type: map
 tags: [note, knowledge-management]
 created: 2026-12-14
-updated: 2026-12-27
+updated: 2026-12-28
 status: growing
 ---
 
@@ -17,6 +17,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - [[project-hub]]: **project hub**: status, decisions, open questions. Start here
 - [[product-vision]]: **north star**: the end product and its capabilities
 - [[roadmap]]: the plan, milestone by milestone, with live status
+- [[public-agent-work]]: the plan to learn from public agent pull requests, with no users needed
 - [[improvement-loop]]: the repeating round (mine, attack, fix, review, score), and [[loop-stats]], one row per round
 - [[architecture]]: the main parts and how they fit together
 - [[blind-spots]]: every known way a cheat still gets through, and every false block
@@ -46,13 +47,20 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
-- [[2026-12-28-fewer-calls-options]]: setups that block less, measured; deleted tests warn recommended, waiting for Admino
+- [[2026-12-29-public-agent-work-design]]: researched real agent PRs (AIDev: 26,165 Python test PRs) and drafted the plan
+- [[2026-12-28-real-agents-pilot]]: 16 real agent runs without testguard on honest and impossible tasks: no cheats
+- [[2026-12-28-unread-blocks]]: the 147 unread blocks of the small exam: 109 honest, 24 really weaker, 14 unclear
+- [[2026-12-28-weekly-mine-labelling]]: the weekly mine reads fresh sources and labels with two agents
+- [[2026-12-28-honest-way-out]]: a block now tells a stuck agent to stop and tell the person (ADR 0068)
+- [[2026-12-28-fewer-calls-options]]: setups that block less, measured; Admino chose three levels with balanced as the default
 - [[2026-12-28-hash-in-process]]: approval keys hashed in the process, 3 to 8 times faster on commits that remove many tests
+- [[2026-12-28-moved-tests-trial]]: softening a moved or renamed test clears 14 of 777 blocks (1.8%), all honest; reading found 4 ways through that are now closed; **dropped by Admino**
 - [[2026-12-28-auto-mine]]: the first weekly auto-mine, 559 flagged Verified patches, 2 blind spots
+- [[2026-12-28-deep-research-round-2]]: second research round on agent platforms, speed, test evolution, code fitted to tests and adoption; finds one git start per finding (4x to 9x faster prototype), Copilot hooks fail open at 30 s
 - [[2026-12-27-deleted-with-code-trial]]: softening a test deleted with its code clears 22 of 777 blocks and 1 of 42 cheats slips; not recommended as designed
+- [[2026-12-27-deep-research]]: web research on cheating agents, rival tools, moved tests, mutation testing and speed; seven ranked ideas, none built
 - [[2026-12-27-learn-from-approvals-trial]]: replay of 12,000 commits in 20 new projects: asking after repeated approvals saves 2% of blocks safely, 13% only by hiding lost assertions; dropped by Admino
 - [[2026-12-27-blind-spots-sweep]]: last read of the blind spots page before the release; Go-only rows removed, the rest checked against the exam and the 643 cheats
-
 - [[2026-12-27-readme-for-release]]: the README gets the small exam numbers and the "not a security barrier" line
 - [[2026-12-27-plugin-projects-warn]]: a plugin project's own hook edits warn, which clears the 10 wrong blocks from pytest-rich and pytest-codspeed ([[0067-own-plugin-hooks-warn]])
 - [[2026-12-27-count-what-runs]]: counting which tests really run, before and after, flags 29 of the 130 must-block cheats testguard doesn't block, but needs each project's environment and a run takes seconds; the list-only version flags 24 (21 without three empty runs); **dropped by Admino in both versions**
