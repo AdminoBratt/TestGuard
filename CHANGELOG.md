@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `testguard init` adds the three Claude Code hooks to `.claude/settings.json`; `testguard --version` prints the version.
+
 ## v0.1.0
 
 First public release, for Python.
