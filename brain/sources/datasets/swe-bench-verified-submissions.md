@@ -89,7 +89,7 @@ Raw files stay out of the repo.
 
 ## Weekly auto-mine
 
-A scheduled task (Mondays about 05:45 UTC, one fresh session per run) keeps this set current.
+A scheduled task (Mondays about 05:45 UTC, one fresh session per run) keeps this set current. **Paused since 2026-12-29** until the first round of [[public-agent-work]] is done; Admino decides then.
 It labels its own finds; Admino sees a case only when the readers disagree and it matters.
 
 1. **Fresh sources.** Clone `swe-bench/experiments` and run `scripts/mining/fetch_preds.py` once
