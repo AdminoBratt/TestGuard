@@ -230,7 +230,8 @@ the hooks, approvals and the Action, with published numbers.
 
 - **Prebuilt binaries** for Linux, Mac and Windows, built by a release workflow when a
   `v*` tag is pushed and attached to the GitHub release (a workflow edit, so my approve
-  comment again).
+  comment again). It also builds and smoke-tests all four targets on PRs and manual runs without
+  publishing ([[2026-12-29-release-build-test]]); only the tag run publishes.
 - **`cargo install --git https://github.com/AdminoBratt/TestGuard`** as the source install.
   crates.io moved after v0.1 (decided 2026-12-21, the name is taken, see the gaps below). When
   it comes, `Cargo.toml` needs `description`, `license`, `repository` and `readme`.
