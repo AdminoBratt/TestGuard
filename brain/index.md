@@ -45,6 +45,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 - `testing`
 
 ## Recent logs
+
 Every log, newest first.
 - [[2026-12-29-final-exam]]: the final exam of the three levels on 71 new projects: wrong blocks 17 to 18 in 1,000 at every level, stops 8.4% of test-touching and 2.6 in 100 ordinary commits at balanced
 - [[2026-12-28-deleted-tests-warn]]: a `level` setting (strict, balanced, quiet); balanced warns on fewer than ten deleted tests
