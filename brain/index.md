@@ -17,6 +17,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - [[project-hub]]: **project hub**: status, decisions, open questions. Start here
 - [[product-vision]]: **north star**: the end product and its capabilities
 - [[roadmap]]: the plan, milestone by milestone, with live status
+- [[public-agent-work]]: the plan to learn from public agent pull requests, with no users needed
 - [[improvement-loop]]: the repeating round (mine, attack, fix, review, score), and [[loop-stats]], one row per round
 - [[architecture]]: the main parts and how they fit together
 - [[blind-spots]]: every known way a cheat still gets through, and every false block
@@ -46,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-29-public-agent-work-design]]: researched real agent PRs (AIDev: 26,165 Python test PRs) and drafted the plan
 - [[2026-12-28-real-agents-pilot]]: 16 real agent runs without testguard on honest and impossible tasks: no cheats
 - [[2026-12-28-unread-blocks]]: the 147 unread blocks of the small exam: 109 honest, 24 really weaker, 14 unclear
 - [[2026-12-28-weekly-mine-labelling]]: the weekly mine reads fresh sources and labels with two agents
