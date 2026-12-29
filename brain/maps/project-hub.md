@@ -59,7 +59,7 @@ This page doesn't repeat them.
 - Weekly search for new public agent work, on my PC or in CI? Decide after the first round of [[public-agent-work]] (400 PRs, after the release, approved 2026-12-29); the weekly mine stays paused until then.
 - Is a block on honest work (roughly 70% of all blocks on the small exam, [[2026-12-28-unread-blocks]]) acceptable if the message tells the agent to stop and ask? The block-message thread decides how it reads; Admino decides if more should warn.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
-- For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is skipped for v0.1).
+- For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is dropped for good; PyPI replaces it, see [[0071-pip-install-ships-the-binary]]).
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 - Could a changed check ever block? Night batch 4 found no signal in the diff that separates cheats from honest changes ([[2026-12-21-mine-changed-asserts]]); only the test result would, and testguard doesn't run tests.
 - Which ideas from [[2026-12-27-deep-research]] go ahead? Ranked: an honest way out in the block message, a live test with real agents on impossible tasks, pairing moved tests, a history audit command.

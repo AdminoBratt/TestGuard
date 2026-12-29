@@ -3,3 +3,27 @@ pythonpath = ["."]
 testpaths = ["tests"]
 # The fixtures and datasets hold Python test files that testguard reads, not tests to run.
 norecursedirs = [".*", "__pycache__", "fixtures", "dataset", "dataset-python", "dataset-python-heldout"]
+
+# `pip install testguard` ships the compiled binary (ADR 0071): maturin builds the Rust crate and
+# puts the `testguard` executable on the user's PATH, so users need no Rust.
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "testguard"
+description = "Stops AI coding agents from making tests pass by weakening the Python tests"
+readme = "README.md"
+license = { text = "MIT OR Apache-2.0" }
+requires-python = ">=3.8"
+dynamic = ["version"]  # taken from Cargo.toml
+classifiers = ["Programming Language :: Rust", "Topic :: Software Development :: Testing"]
+
+[project.urls]
+Repository = "https://github.com/AdminoBratt/TestGuard"
+
+[tool.maturin]
+bindings = "bin"
+# The wheel carries the binary and the licenses, not the 14 MB of test data.
+include = [{ path = "LICENSE-*", format = "sdist" }]
+exclude = ["tests/**", "brain/**", "scripts/**", "docs/**"]
