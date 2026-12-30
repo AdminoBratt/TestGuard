@@ -1,7 +1,7 @@
 ---
 title: 2026-12-30 Marketplace description
 type: log
-tags: [note, release]
+tags: [note, agent-safety]
 date: 2026-12-30
 created: 2026-12-30
 updated: 2026-12-30
