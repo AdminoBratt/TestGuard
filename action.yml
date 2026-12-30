@@ -1,7 +1,5 @@
 name: 'TestGuard: stop weakened tests'
-description: >-
-  Fails a pull request that weakens its Python tests. A maintainer approves one finding by commenting
-  `testguard approve <code>` on the PR and re-running the job (ADR 0021).
+description: Fails a pull request that weakens its Python tests. Only a human can approve a change.
 inputs:
   base:
     description: The branch to compare with. Defaults to the pull request's base branch.
