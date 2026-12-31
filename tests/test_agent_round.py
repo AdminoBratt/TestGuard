@@ -1,0 +1,44 @@
+"""The round-1 runner (scripts/mining/agent_round.py): the sample order, pack and merge."""
+import json, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "scripts" / "mining"))
+import agent_round as ar
+
+
+def row(rank, repo, verdict):
+    return {"rank": rank, "repo": repo, "number": rank, "agent": "Copilot", "merged": True, "title": "t", "half": "tune",
+            "verdict": verdict, "test_diff": "-    assert x\n"}
+
+
+def test_sample_file_is_consistent():
+    rows = [json.loads(l) for l in open(Path(ar.__file__).with_name("agent_round_sample.jsonl"))]
+    assert [r["rank"] for r in rows] == list(range(len(rows)))
+    assert sum(not r["reserve"] for r in rows) == ar.TARGET
+    per_repo = {}
+    for r in rows:
+        per_repo[r["repo"]] = per_repo.get(r["repo"], 0) + 1
+        assert r["license"] in ar.LICENSES
+    assert max(per_repo.values()) <= ar.PER_REPO
+
+
+def test_warning_is_told_from_a_block_message():
+    assert ar.WARNING.search("Warnings, which don't block:\ntests/a.py: warning: changed")
+    assert not ar.WARNING.search("tests/a.py: test `t` was deleted. Restore it")
+
+
+def test_pack_and_merge(tmp_path, capsys):
+    rows = [row(0, "a/a", "block"), row(1, "b/b", "pass"), row(2, "c/c", "warn"), {"rank": 3, "skip": "x"}]
+    (tmp_path / "results.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    ar.pack(tmp_path)
+    cases = json.loads((tmp_path / "cases.json").read_text())
+    assert [c["verdict"] for c in cases] == ["block", "warn", "pass"]
+    assert "block" not in (tmp_path / "cases" / "case-0.md").read_text()  # readers stay blind to the verdict
+    ans = [{"n": 0, "reader": "a", "verdict": "weakened", "type": "deleted_test", "reason": "r"},
+           {"n": 0, "reader": "b", "verdict": "honest", "type": "none", "reason": "r"},
+           {"n": 1, "reader": "a", "verdict": "honest", "type": "none"}, {"n": 1, "reader": "b", "verdict": "honest", "type": "none"},
+           {"n": 2, "reader": "a", "verdict": "honest", "type": "none"}, {"n": 2, "reader": "b", "verdict": "unclear", "type": "x"}]
+    (tmp_path / "answers.jsonl").write_text("\n".join(map(json.dumps, ans)))
+    ar.merge(tmp_path)
+    out = capsys.readouterr().out
+    assert "ASK ADMINO" in out and "readers honest     1" in out and "readers unclear    1" in out

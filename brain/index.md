@@ -18,6 +18,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - [[product-vision]]: **north star**: the end product and its capabilities
 - [[roadmap]]: the plan, milestone by milestone, with live status
 - [[public-agent-work]]: the plan to learn from public agent pull requests, with no users needed
+- [[agent-round-1]]: the first 400 agent PRs: sample, run, labelling rules and predictions, fixed before scoring
 - [[improvement-loop]]: the repeating round (mine, attack, fix, review, score), and [[loop-stats]], one row per round
 - [[architecture]]: the main parts and how they fit together
 - [[blind-spots]]: every known way a cheat still gets through, and every false block
@@ -47,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-31-agent-round-1-ready]]: scripts, sample and rules for the 400-PR round; the demo GIF and the Rattle spike dropped
 - [[2026-12-30-marketplace-description]]: action.yml description cut to 86 characters so the Marketplace form accepts it
 - [[2026-12-29-init-command]]: `testguard init` sets up the Claude Code hooks; `--version`
 - [[2026-12-29-release-build-test]]: release.yml now builds and smoke-tests all four targets on PRs without publishing; publish only on a v* tag

@@ -59,7 +59,7 @@ signs off its own work.
   protected file.
 - Only Claude Code for now. Other agents (Cursor, Codex) would need their own prompt file; add
   one when a user asks.
-- A demo GIF of the run for the README needs a real terminal recording (Admino's PC).
+- A demo GIF of the run for the README: dropped on 2026-12-31 (the README already has a GIF).
 
 ## In short
 
