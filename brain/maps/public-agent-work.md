@@ -18,7 +18,7 @@ status: seed
 - The weekly mine ([[swe-bench-verified-submissions]]) reads benchmark patches, which thin out. Real PRs are a different and much bigger pool, and they are the closest thing to real use.
 - Merged, reverted and reviewer comments are hints for what to read first, **not labels**: a weakened test that got merged mostly means nobody looked. A label still comes from someone reading.
 - Exam data is split by repository and by date, and a case that has been read for tuning never goes back to the exam.
-- First step (approved, after the release): 400 PRs on Admino's PC, about a day of work, nearly no tokens until the reading.
+- First step (approved, after the release): 400 PRs on Admino's PC, about a day of work, nearly no tokens until the reading. Scripts, sample and rules are ready: [[agent-round-1]].
 
 ## What exists (checked 2026-12-29)
 

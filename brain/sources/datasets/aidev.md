@@ -53,7 +53,7 @@ The closest public stand-in for real use. Serves the evidence for wrong blocks a
 
 ## How it enters the pipeline
 
-Read the tables over `hf://datasets/hao-li/AIDev@v5/` (anonymous calls are rate-limited, 429 after about 500 in 5 minutes), pick the sample, clone on Admino's PC, run `testguard check`. Raw data stays out of the repo.
+`scripts/mining/agent_round.py pick` reads `pull_request`, `repository` and only four columns of `pr_commit_details` (about 250 MB, the `patch` column is never read) and writes the ranked sample; the PC fetches each PR and runs `testguard check` ([[agent-round-1]]). Raw data stays out of the repo; the sample file holds only ids, titles and commit hashes.
 
 ## Connections
 
