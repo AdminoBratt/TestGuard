@@ -75,6 +75,15 @@ jobs:
           extra=""
           if [ "$RUNNER_OS" = Linux ]; then extra="--zig --compatibility manylinux2014"; fi
           maturin build --release --locked --target "$TARGET" $extra --out wheels
+      - name: Smoke test the wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          # unpacked, not installed: the Intel Mac wheel does not fit the Apple silicon runner's Python
+          python -m zipfile -e wheels/*.whl unpacked
+          out=$(unpacked/testguard-*.data/scripts/testguard* --version)
+          echo "$out"
+          grep -qx "testguard $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" <<<"$out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wheel-${{ matrix.target }}

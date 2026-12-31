@@ -14,6 +14,7 @@ pub mod diff;
 pub mod eval;
 mod expected;
 mod fakes;
+pub mod init;
 mod letters;
 mod makefile;
 mod noxfile;

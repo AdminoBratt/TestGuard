@@ -9,6 +9,7 @@ usage: testguard check [<base-branch>]       print findings, exit 1 if any
        testguard hook stop [<base-branch>]   Claude Code Stop hook: findings on stderr, exit 2
        testguard hook post-tool-use [<base>] Claude Code PostToolUse hook: warns the agent right after an edit
        testguard hook pre-tool-use           Claude Code PreToolUse hook: exit 2 if the agent tries to approve
+       testguard init                        add the three Claude Code hooks to .claude/settings.json
        testguard approve [<base-branch>]     a human, in a terminal, approves the current findings
        testguard eval <dataset-dir> [--level strict|balanced|quiet]
                                          score testguard on <dir>/cheating, intended and honest
@@ -103,6 +104,11 @@ fn run(args: &[&str]) -> ExitCode {
         ["hook", mode @ ("stop" | "post-tool-use")] => (*mode, "main"),
         ["hook", mode @ ("stop" | "post-tool-use"), base] => (*mode, *base),
         ["hook", "pre-tool-use"] => return pre_tool_use(),
+        ["--version" | "-V"] => {
+            println!("testguard {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        ["init"] => return init(),
         ["approve"] => return approve("main"),
         ["approve", base] => return approve(base),
         ["eval", dir] => return eval(dir, None),
@@ -323,6 +329,23 @@ fn approve(base: &str) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("testguard approve: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Adds the hooks to this folder's `.claude/settings.json`; exit 2 and no change if it can't.
+fn init() -> ExitCode {
+    let done = std::env::current_dir()
+        .map_err(|e| e.to_string())
+        .and_then(|dir| testguard::init::run(&dir));
+    match done {
+        Ok(text) => {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("testguard init: {e}\nNothing was changed.");
             ExitCode::from(2)
         }
     }

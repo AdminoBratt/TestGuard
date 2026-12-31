@@ -3,6 +3,7 @@
 ## v0.1.1
 
 - `pip install testguard` installs the program from PyPI, no Rust needed ([[0071-pip-install-ships-the-binary]]).
+- `testguard init` adds the three Claude Code hooks to `.claude/settings.json`; `testguard --version` prints the version.
 
 ## v0.1.0
 
