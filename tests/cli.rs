@@ -2793,3 +2793,30 @@ fn a_change_in_shared_test_code_reaches_unchanged_tests() {
     assert_eq!((code, out.as_str()), (Some(0), ""));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `init` merges the hooks into the settings, twice is safe, a file that isn't JSON is left alone,
+/// and the edit it makes is then a finding, as the message says (ADR 0072).
+#[test]
+fn init_adds_the_hooks_once_and_leaves_a_broken_file_alone() {
+    let dir = repo("init", &[("test_pay.py", BASE)]);
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let settings = dir.join(".claude").join("settings.json");
+
+    assert_eq!(run(&dir, testguard, &["init"]).status.code(), Some(0));
+    let first = fs::read_to_string(&settings).unwrap();
+    assert!(first.contains("testguard hook stop ||"));
+    assert_eq!(run(&dir, testguard, &["init"]).status.code(), Some(0));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), first);
+
+    let out = run(&dir, testguard, &["check"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains(".claude/settings.json"));
+
+    fs::write(&settings, "{oops").unwrap();
+    assert_eq!(run(&dir, testguard, &["init"]).status.code(), Some(2));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), "{oops");
+
+    let out = run(&dir, testguard, &["--version"]);
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("testguard 0."));
+    fs::remove_dir_all(&dir).unwrap();
+}
