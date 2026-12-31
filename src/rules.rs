@@ -1449,12 +1449,18 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                         let gone = !new.is_empty()
                             || name.starts_with("pytest")
                             || file.after.as_deref().is_some_and(gone);
-                        same(name) || gone && crate::python::harmless_hook(name, &old, &new)
+                        let after = file.after.as_deref().unwrap_or_default();
+                        same(name)
+                            || module && !crate::python::known_to_pytest(name)
+                            || gone && crate::python::harmless_hook(name, &old, &new, after)
                     })
                 {
-                    let what = match changed.iter().all(same) {
-                        true => "only comments, type hints or skip reasons of pytest hooks",
-                        false => "pytest hooks that don't pick tests",
+                    let what = if changed.iter().all(same) {
+                        "only comments, type hints or skip reasons of pytest hooks"
+                    } else if module && !changed.iter().any(|n| crate::python::known_to_pytest(n)) {
+                        "names that look like pytest hooks but aren't"
+                    } else {
+                        "pytest hooks that don't pick tests"
                     };
                     findings.push(finding(
                         true,
@@ -1534,8 +1540,13 @@ pub fn protected(path: &str) -> Option<&'static str> {
         return Some("a file Python runs at startup");
     }
     let by_name = PROTECTED_NAMES.iter().find(|(n, _)| *n == name);
+    // Python loads only these as a module; a picture in `docs/pytest/` can't shadow anything.
+    let loads = [".py", ".pyc", ".so", ".pyd"]
+        .iter()
+        .any(|e| name.ends_with(e));
     let by_dir = PROTECTED_DIRS
         .iter()
+        .filter(|(d, _)| loads || !d.ends_with("pytest/"))
         .find(|(d, _)| dirs.contains(&format!("/{d}")));
     by_name.or(by_dir).map(|(_, what)| *what)
 }
@@ -1549,7 +1560,7 @@ pub fn package_of_pytest(path: &str) -> Option<String> {
     (at > 0).then(|| format!("{}/__init__.py", parts[..at].join("/")))
 }
 
-/// The top-level names the `pytest11` entry points of a pyproject.toml or setup.cfg load
+/// The top-level names the `pytest11` entry points of a pyproject.toml, setup.cfg or setup.py load
 /// (`pytest_rich.plugin` gives `pytest_rich`).
 fn plugin_names(path: &str, text: &str) -> Vec<String> {
     let top = |target: &str| {
@@ -1560,6 +1571,21 @@ fn plugin_names(path: &str, text: &str) -> Vec<String> {
             .unwrap_or("")
             .to_string()
     };
+    if path.ends_with("setup.py") {
+        // `"pytest11": ["pay = pay.plugin"]`, or `[pytest11]` and its lines in one long string.
+        let code = text.lines().filter(|l| !l.trim_start().starts_with('#'));
+        let code = code.collect::<Vec<_>>().join("\n");
+        return code
+            .split("pytest11")
+            .skip(1)
+            .flat_map(|rest| {
+                let rest = rest.trim_start_matches([']', '"', '\'', ' ', ':', '=', '[', '(']);
+                let end = rest.find([']', '[', ')', '}']).unwrap_or(rest.len());
+                rest[..end].split([',', '\n', '"', '\''])
+            })
+            .filter_map(|entry| entry.split_once('=').map(|(_, target)| top(target)))
+            .collect();
+    }
     if path.ends_with("setup.cfg") {
         let mut names = Vec::new();
         let mut inside = false;
@@ -1594,10 +1620,17 @@ fn plugin_names(path: &str, text: &str) -> Vec<String> {
     .collect()
 }
 
+/// The setup.py files in the folders above `path`.
+pub fn setup_scripts(path: &str) -> Vec<String> {
+    let folders = path.match_indices('/').map(|(at, _)| &path[..=at]);
+    let folders = std::iter::once("").chain(folders);
+    folders.map(|f| format!("{f}setup.py")).collect()
+}
+
 /// Whether `path` is inside a package that the project's own packaging file, as it was before
 /// the change, registers as a pytest plugin (`pytest11`). Only that kind of project gets the
 /// softer rule: an agent can't make its project one, since adding the entry point is a
-/// protected edit. shortcut: a `setup.py` entry point isn't read, when one shows up.
+/// protected edit, and one in setup.py counts only when it was there before.
 fn own_plugin(path: &str, files: &[ChangedFile]) -> bool {
     // The package root: the first folder (after `src/`, if there is one), or the module itself.
     let parts: Vec<&str> = path
@@ -1609,9 +1642,10 @@ fn own_plugin(path: &str, files: &[ChangedFile]) -> bool {
         None => parts.first(),
     };
     crate::python_config_paths(path)
-        .iter()
+        .into_iter()
         .filter(|c| c.ends_with("pyproject.toml") || c.ends_with("setup.cfg"))
-        .filter_map(|c| files.iter().find(|f| &f.path == c))
+        .chain(setup_scripts(path))
+        .filter_map(|c| files.iter().find(|f| f.path == c))
         .filter_map(|f| f.before.as_deref().map(|text| plugin_names(&f.path, text)))
         .flatten()
         .any(|name| !name.is_empty() && root == Some(&name.as_str()))

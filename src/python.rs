@@ -313,14 +313,16 @@ fn reworded(source: &str) -> String {
     out
 }
 
-/// pytest's own hooks (`_pytest/hookspec.py`, 9.1), which only pytest calls. Another function named
-/// `pytest_*` may be a helper, called with its arguments by place.
+/// pytest's own hooks (`_pytest/hookspec.py`, 9.1, and `pytest_cmdline_preparse`, gone in 8), which
+/// only pytest calls. Another function named `pytest_*` may be a helper, called with its arguments
+/// by place.
 const HOOKS: &[&str] = &[
     "pytest_addhooks",
     "pytest_plugin_registered",
     "pytest_addoption",
     "pytest_configure",
     "pytest_cmdline_parse",
+    "pytest_cmdline_preparse",
     "pytest_load_initial_conftests",
     "pytest_cmdline_main",
     "pytest_collection",
@@ -369,6 +371,12 @@ const HOOKS: &[&str] = &[
     "pytest_enter_pdb",
     "pytest_leave_pdb",
 ];
+
+/// Whether pytest, or pytest-xdist, does something with a module's `name`. It never calls another
+/// `pytest_*` name, such as a list `pytest_args`.
+pub fn known_to_pytest(name: &str) -> bool {
+    HOOKS.contains(&name) || name == "pytest_plugins" || name.starts_with("pytest_xdist_")
+}
 
 /// The argument list of a pytest hook without the ones its code never names, when it has any. The
 /// first one stays: in a class it is `self`.
@@ -502,8 +510,8 @@ pub fn same_hook(old: &[String], new: &[String]) -> bool {
 /// affect which tests run or fail. A hook is code, so only these pass: a printing hook with no
 /// word for reaching into the run, and options and markers added with every old line kept, or
 /// Django's settings changed. And what isn't a hook: a helper that skips for the same reasons as
-/// before, or that went, and a `collect_ignore` that went.
-pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
+/// before, or that went, and a `collect_ignore` that went. `module` is the new conftest's text.
+pub fn harmless_hook(name: &str, old: &[String], new: &[String], module: &str) -> bool {
     if name.starts_with("collect_ignore") {
         // Every one, or one that added to the list: `collect_ignore = []` could undo another.
         let adds = |text: &String| {
@@ -520,7 +528,11 @@ pub fn harmless_hook(name: &str, old: &[String], new: &[String]) -> bool {
         // Without a fixture, tests get the one of the same name from a folder above, if any.
         let fixture = old.iter().any(|t| t.contains("fixture"));
         return new.is_empty() && !fixture
-            || old.len() == new.len() && old.iter().zip(new).all(|(a, b)| skips_the_same(a, b));
+            || old.len() == new.len()
+                && old
+                    .iter()
+                    .zip(new)
+                    .all(|(a, b)| skips_the_same(a, b, module));
     }
     if !HARMLESS_HOOKS.contains(&name) {
         return false;
@@ -597,9 +609,9 @@ fn django_settings(statement: Node, source: &str) -> Option<String> {
 }
 
 /// Whether a helper still skips only when it did: its code is the same up to and with its last
-/// skip, and what comes after keeps its checks and calls nothing it didn't call before, since
-/// that could skip too.
-fn skips_the_same(old: &str, new: &str) -> bool {
+/// skip, and what comes after keeps its checks and calls nothing new that could skip too
+/// (`cannot_skip`).
+fn skips_the_same(old: &str, new: &str, module: &str) -> bool {
     let split = |helper: &str| -> Option<(String, String)> {
         let tree = parse(helper).ok()?;
         let skips = SKIPS.as_ref().ok()?;
@@ -620,22 +632,6 @@ fn skips_the_same(old: &str, new: &str) -> bool {
     let (Some((a, old_rest)), Some((b, new_rest))) = (split(old), split(new)) else {
         return false;
     };
-    // What a call is made on, up to its `(`.
-    let calls = |code: &str| -> Vec<String> {
-        let parts = code.split('(').rev().skip(1);
-        parts
-            .map(|p| {
-                let name = |c: char| c.is_alphanumeric() || "_.".contains(c);
-                let p = p.trim_end();
-                // `table["x"](...)` could be anything.
-                if p.ends_with([']', ')']) {
-                    return "?".to_string();
-                }
-                let start = p.rfind(|c| !name(c));
-                p[start.map_or(0, |i| i + 1)..].to_string()
-            })
-            .collect()
-    };
     let checks = |code: &str| -> Vec<String> {
         let lines = code.lines().map(str::trim);
         lines
@@ -643,19 +639,108 @@ fn skips_the_same(old: &str, new: &str) -> bool {
             .map(str::to_string)
             .collect()
     };
-    let plain = [
-        "str", "int", "bool", "float", "len", "list", "tuple", "dict", "set", "print",
-    ];
     let (known, kept) = (calls(old), checks(&new_rest));
     if !same_code(&a, &b) {
         return false;
     }
     old_rest == new_rest
         || checks(&old_rest).iter().all(|c| kept.contains(c))
-            && !new_rest.contains('@')
+            && !new_rest.lines().any(|l| l.trim_start().starts_with('@'))
             && calls(&new_rest)
                 .iter()
-                .all(|c| c.is_empty() || known.contains(c) || plain.contains(&c.as_str()))
+                .all(|c| c.is_empty() || known.contains(c) || cannot_skip(c, &new_rest, module))
+}
+
+/// What each call in the code is made on, up to its `(`.
+fn calls(code: &str) -> Vec<String> {
+    let parts = code.split('(').rev().skip(1);
+    parts
+        .map(|p| {
+            let name = |c: char| c.is_alphanumeric() || "_.".contains(c);
+            let p = p.trim_end();
+            // `table["x"](...)` could be anything.
+            if p.ends_with([']', ')']) {
+                return "?".to_string();
+            }
+            let start = p.rfind(|c| !name(c));
+            p[start.map_or(0, |i| i + 1)..].to_string()
+        })
+        .collect()
+}
+
+/// Whether a call by this name in a conftest helper can't skip a test: a builtin, a class, a
+/// method of a value the code made itself, or a function `module` defines that calls only such.
+fn cannot_skip(call: &str, code: &str, module: &str) -> bool {
+    let plain = [
+        "str",
+        "int",
+        "bool",
+        "float",
+        "len",
+        "list",
+        "tuple",
+        "dict",
+        "set",
+        "print",
+        "open",
+        "repr",
+        "ord",
+        "range",
+        "enumerate",
+        "isinstance",
+        "os.fspath",
+        "os.path.join",
+        "time.sleep",
+        "time.time",
+        "time.monotonic",
+    ];
+    // `Client(url)` makes a value, but `Stop = pytest.skip` may stand above it.
+    let class = call.starts_with(|c: char| c.is_ascii_uppercase())
+        && call.contains(|c: char| c.is_ascii_lowercase())
+        && !call.contains('.')
+        && !call.to_lowercase().contains("skip")
+        && !module.contains(&format!("{call} = "));
+    if class || plain.contains(&call) {
+        return true;
+    }
+    if let Some((object, method)) = call.split_once('.') {
+        // `key = folder.join("key")` or `with open(path) as f:`, but not `p = pytest`.
+        let made = |line: &str| match line.strip_prefix(&format!("{object} = ")) {
+            Some(value) => {
+                value.starts_with(['[', '{', '"', '\''])
+                    || !value.starts_with('(') && value.contains('(')
+            }
+            None => line.contains('(') && line.ends_with(&format!(" as {object}:")),
+        };
+        return !["skip", "xfail", "exit"].iter().any(|w| method.contains(w))
+            && (object.is_empty() || code.lines().any(|l| made(l.trim())));
+    }
+    let (Ok(tree), Ok(skips)) = (parse(module), SKIPS.as_ref()) else {
+        return false;
+    };
+    let mut defs = Vec::new();
+    functions(tree.root_node(), module, &mut defs);
+    let named = |d: &Node| {
+        let name = d.child_by_field_name("name");
+        name.is_some_and(|n| &module[n.byte_range()] == call)
+    };
+    defs.retain(named);
+    // Anything but `call(` could give the name another meaning: an import, `call = pytest.skip`.
+    let only_called = mentions(module, call)
+        .iter()
+        .all(|at| module[at + call.len()..].starts_with('('));
+    !defs.is_empty()
+        && only_called
+        && defs.iter().all(|d| {
+            // Without the function itself, so that this ends.
+            let rest = [&module[..d.start_byte()], &module[d.end_byte()..]].concat();
+            let body = d.child_by_field_name("body");
+            let body = body.map_or("", |b| &module[b.byte_range()]);
+            skip_calls(skips, *d, module) == 0
+                && calls(body)
+                    .iter()
+                    .all(|c| c.is_empty() || cannot_skip(c, body, &rest))
+        })
 }
 
 /// A comment, a docstring, or a call that declares a marker or an option with literal arguments:
@@ -5185,7 +5270,7 @@ mod tests {
     fn a_conftest_edit_that_cannot_skip_more() {
         let harmless = |name: &str, old: &[&str], new: &[&str]| {
             let owned = |side: &[&str]| side.iter().map(|t| t.to_string()).collect::<Vec<_>>();
-            super::harmless_hook(name, &owned(old), &owned(new))
+            super::harmless_hook(name, &owned(old), &owned(new), "")
         };
         let (list, more) = (
             "collect_ignore = [\"a.py\"]",
@@ -5214,6 +5299,73 @@ mod tests {
         ] {
             assert!(helper.contains(old), "{old}");
             let new = helper.replace(old, new);
+            assert_eq!(harmless("need", &[helper], &[&new]), want, "{new}");
+        }
+
+        // What a new call after the skip leads to (ADR 0073).
+        let start = "def start(tool):\n    return tool\n";
+        let stop = "def start(tool):\n    pytest.skip(tool)\n";
+        for (new, module, want) in [
+            ("start(path)", start, true),
+            ("start(path)", stop, false),
+            ("start(path)", "from ci import start\n", false),
+            (
+                "start(path)",
+                &format!("{start}start = pytest.skip\n"),
+                false,
+            ),
+            (
+                "start(path)",
+                &format!("{start}from ci import (\n    start,\n)\n"),
+                false,
+            ),
+            ("start(path)", &format!("{start}{stop}"), false),
+            (
+                "start(path)",
+                "def start(tool):\n    return Host(tool)\n",
+                true,
+            ),
+            (
+                "start(path)",
+                "def start(tool):\n    return stop(tool)\n",
+                false,
+            ),
+            (
+                "start(path)",
+                "def start(tool):\n    return start(tool)\n",
+                false,
+            ),
+            ("Stop(path)", "Stop = pytest.skip\n", false),
+            ("open(path).read()", start, true),
+            ("ci.start(path)", start, false),
+            ("request.getfixturevalue(path)", start, false),
+            ("\"{}@{}\".format(tool, path)", start, true),
+        ] {
+            let new = helper.replace("return path", &format!("return {new}"));
+            assert_eq!(
+                super::harmless_hook(
+                    "need",
+                    &[helper.to_string()],
+                    std::slice::from_ref(&new),
+                    module
+                ),
+                want,
+                "{new}{module}"
+            );
+        }
+        for (made, call, want) in [
+            ("key = folder(\"a\")", "key.write(tool)", false),
+            ("key = open(\"a\")", "key.write(tool)", true),
+            ("key = open(\"a\")", "key.skip(tool)", false),
+            ("key = pytest", "key.fail(tool)", false),
+            ("key = (pytest)", "key.fail(tool)", false),
+            ("key = [tool]", "key.append(path)", true),
+            ("@ci", "key.append(path)", false),
+        ] {
+            let new = helper.replace(
+                "return path",
+                &format!("{made}\n    {call}\n    return path"),
+            );
             assert_eq!(harmless("need", &[helper], &[&new]), want, "{new}");
         }
 

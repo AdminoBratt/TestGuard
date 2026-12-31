@@ -821,6 +821,24 @@ pub fn changed_files(
             files.push(load(path)?);
         }
     }
+    // A setup.py may say that a changed module with hooks is the project's own plugin.
+    let hooks = |f: &&ChangedFile| {
+        let sides = [&f.before, &f.after];
+        let hook = |text: &String| text.contains("pytest_");
+        f.path.ends_with(".py") && sides.into_iter().flatten().any(hook)
+    };
+    let scripts: BTreeSet<String> = files
+        .iter()
+        .filter(hooks)
+        .flat_map(|f| crate::rules::setup_scripts(&f.path))
+        .collect();
+    for script in scripts {
+        if !files.iter().any(|f| f.path == script)
+            && let Some(file) = load_if_present(&script)
+        {
+            files.push(file?);
+        }
+    }
     // Python test files whose imports may hold skips: the changed ones, and those that import a
     // changed module that mentions a skip (a helper, a skip mark), found by name first, since
     // their tests can gain its skips unchanged.

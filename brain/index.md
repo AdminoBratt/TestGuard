@@ -3,7 +3,7 @@ title: Brain index
 type: map
 tags: [note, knowledge-management]
 created: 2026-12-14
-updated: 2026-12-29
+updated: 2026-12-31
 status: growing
 ---
 
@@ -47,6 +47,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-31-exam-wrong-stops]]: first batch of the final exam's wrong stops: hooks, plugins and a `pytest/` folder, 79 stops to 64 on the exam's own commits
 - [[2026-12-30-marketplace-description]]: action.yml description cut to 86 characters so the Marketplace form accepts it
 - [[2026-12-29-init-command]]: `testguard init` sets up the Claude Code hooks; `--version`
 - [[2026-12-29-release-build-test]]: release.yml now builds and smoke-tests all four targets on PRs without publishing; publish only on a v* tag

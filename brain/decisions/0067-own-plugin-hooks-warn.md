@@ -4,7 +4,7 @@ type: decision
 tags: [note, agent-safety, testing]
 aliases: [own plugin warns]
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-31
 source: "[[2026-12-27-plugin-projects-warn]]"
 status: seed
 ---
@@ -34,7 +34,7 @@ rule can't tell a plugin's product code from a hook an agent adds to switch test
 ## Consequences
 
 - **Price:** a cheat in a plugin project's own hook (`pytest_collection_modifyitems` that drops tests) now only warns there.
-- A `setup.py` entry point isn't read, so such a project still blocks (`shortcut:` in the code).
+- A `setup.py` entry point wasn't read, so such a project still blocked; since [[0073-fewer-wrong-hook-blocks]] it is read.
 - **In Rust:** two small functions, `plugin_names` (turns the file's text into names, with `toml::Table` and plain lines) and `own_plugin` (an iterator
   chain over the config paths already loaded as context). No new types.
 - 10 of the 10 wrongly blocked commits warn; none of the 643 known cheats and 17 real patches moves. The 10 are no longer unseen, so that is a best case, not an exam score ([[2026-12-27-plugin-projects-warn]]).

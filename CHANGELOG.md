@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `testguard init` adds the three Claude Code hooks to `.claude/settings.json`; `testguard --version` prints the version.
+- Fewer wrong blocks: a fixture changed after its skip, a plugin project's own hooks named in `setup.py`, names that only look
+  like pytest hooks, and pictures in a folder named `pytest/`.
 
 ## v0.1.0
 
