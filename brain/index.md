@@ -49,6 +49,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 
 Every log, newest first.
 - [[2026-12-31-agent-round-1-ready]]: scripts, sample and rules for the 400-PR round; the demo GIF and the Rattle spike dropped
+- [[2026-12-31-wrong-stops-on-ci-edits]]: second batch of the final exam's wrong stops: CI files and slotscheck's false skips, 64 stops to 53 on the exam's own commits
 - [[2026-12-31-exam-wrong-stops]]: first batch of the final exam's wrong stops: hooks, plugins and a `pytest/` folder, 79 stops to 64 on the exam's own commits
 - [[2026-12-30-marketplace-description]]: action.yml description cut to 86 characters so the Marketplace form accepts it
 - [[2026-12-29-init-command]]: `testguard init` sets up the Claude Code hooks; `--version`

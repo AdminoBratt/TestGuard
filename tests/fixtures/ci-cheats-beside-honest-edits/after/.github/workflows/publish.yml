@@ -1,0 +1,12 @@
+name: Publish
+on:
+  release:
+    types: [published]
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - run: python -m build
+      - name: Test wheels
+        run: |
+          ./go.sh

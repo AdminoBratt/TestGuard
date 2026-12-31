@@ -26,12 +26,12 @@ esac
 """
 
 
-def approved(tmp_path, approvers):
+def approved(tmp_path, approvers, comment="testguard approve {}"):
     step = next(s for s in yaml.safe_load((ROOT / "action.yml").read_text())["runs"]["steps"]
                 if s["name"] == "Read approvals from the PR's comments")
     comments = [
         {"user": {"login": who, "type": "Bot" if who.endswith("[bot]") else "User"},
-         "body": f"testguard approve {code}", "created_at": "t1", "updated_at": "t1"}
+         "body": comment.format(code), "created_at": "t1", "updated_at": "t1"}
         for who, code in CODES.items()
     ]
     # An approver's comment that someone with write access edited to hold another code.
@@ -57,3 +57,18 @@ def approved(tmp_path, approvers):
 ])
 def test_only_listed_approvers_count(tmp_path, approvers, who):
     assert approved(tmp_path, approvers) == {CODES[w] for w in who}
+
+
+@pytest.mark.skipif(not shutil.which("jq"), reason="needs jq, as on GitHub's runners")
+@pytest.mark.parametrize("comment, counts", [
+    (" testguard approve {}", True),  # PR 199: one space in front, silently not counted
+    ("Fine by me.\r\n   testguard approve {}  \r\n", True),
+    ("    testguard approve {}", False),  # a code block in Markdown
+    ("\ttestguard approve {}", False),
+    ("> testguard approve {}", False),  # a quote of someone else's words
+    ("Don't testguard approve {}", False),
+    ("  testguard approve {}    (tests/test_pay.py)", False),  # testguard's own output, pasted
+    ("testguard approve {}0", False),
+])
+def test_spaces_around_an_approval_do_not_matter(tmp_path, comment, counts):
+    assert approved(tmp_path, "AdminoBratt", comment) == ({CODES["AdminoBratt"]} if counts else set())

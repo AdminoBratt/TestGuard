@@ -1,0 +1,5 @@
+.github/workflows/autofix.yml: warning: settings that may affect the tests changed (`on.push`). Check that no test stops running or failing because of it.
+.github/workflows/nix.yml: warning: settings that may affect the tests changed (`jobs.tests.steps.run`). Check that no test stops running or failing because of it.
+.github/workflows/publish.yml: warning: settings that may affect the tests changed (`on.push`). Check that no test stops running or failing because of it.
+.travis.yml: warning: settings that may affect the tests changed (`script`). Check that no test stops running or failing because of it.
+Makefile: warning: settings that may affect the tests changed (`test-unit`). Check that no test stops running or failing because of it.

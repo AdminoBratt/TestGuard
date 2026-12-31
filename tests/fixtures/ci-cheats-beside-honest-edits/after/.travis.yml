@@ -1,0 +1,3 @@
+language: python
+script:
+  - mkdir testdir && cd testdir && python -m pytest -v ../tests/unit

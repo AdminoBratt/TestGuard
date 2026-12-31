@@ -51,6 +51,13 @@ pub fn plainly(
     };
     // The file that runs the guard: any setting in it may be the guard's own.
     let guard = |t: Option<&str>| t.is_some_and(|t| t.to_lowercase().contains("testguard"));
+    // Nothing ran the tests on a change through it.
+    if after.is_none() && in_workflows(&file.path) && !guard(before) {
+        let by_hand = yaml(before).is_ok_and(|w| config_edits::only_by_hand(&w));
+        if by_hand {
+            return false;
+        }
+    }
     settings.iter().any(named)
         // A step's own command gives way to a Buildkite hook.
         || file.path.contains("/hooks/")
@@ -104,8 +111,12 @@ fn holds_fewer(line: &str, before: &str) -> bool {
     let upper = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
     let value = value.trim_start_matches([' ', ':', '=']);
     let out = leaves_out(&words(value.trim_matches(['"', '\''])));
+    // `PYTHONPATH=. pytest -k "unit"` looks like a variable too, and `words` drops some quotes.
+    let unquoted = |text: &str| text.replace(['"', '\''], "");
+    let before = unquoted(before);
     // `python -m pytest` isn't a mark, and only a test command's `-m` is one.
     let new = |(option, v): &(String, String)| {
+        let v = unquoted(v);
         !(option == "-m" && (v.contains("test") || !name.contains("TEST")))
             && !before.contains(&format!("{option} {v}"))
             && !before.contains(&format!("{option}={v}"))
@@ -148,11 +159,37 @@ fn limit(text: Option<&str>) -> f64 {
 /// Whether the coverage limit is lower, or gone and not in another changed file either.
 fn lowers_the_limit(file: &ChangedFile, files: &[ChangedFile]) -> bool {
     let was = limit(file.before.as_deref());
-    let moved = |f: &ChangedFile| f.before != f.after && limit(f.after.as_deref()) >= was;
+    let moved = |f: &ChangedFile| {
+        // An `echo` of a limit sets none.
+        let set = |script: &String| {
+            let lines = script
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("echo"));
+            limit(Some(&lines.collect::<Vec<_>>().join("\n"))) >= was
+        };
+        let before = file.before.as_deref().unwrap_or_default();
+        f.before != f.after && limit(f.after.as_deref()) >= was
+            || stands_in(file, f) && sure_scripts(f.after.as_deref(), before).iter().any(set)
+    };
     was > limit(file.after.as_deref()) && !files.iter().any(moved)
 }
 
 // --- the commands that run tests ------------------------------------------------------------
+
+fn in_workflows(path: &str) -> bool {
+    path.starts_with(".github/workflows/") && (path.ends_with(".yml") || path.ends_with(".yaml"))
+}
+
+/// Whether `other` is a workflow that was there before `file`, a CI config, was deleted, and that
+/// runs on each change by itself.
+fn stands_in(file: &ChangedFile, other: &ChangedFile) -> bool {
+    file.after.is_none()
+        && crate::rules::protected(&file.path) == Some("CI config")
+        && in_workflows(&other.path)
+        && other.before.is_some()
+        && other.after.is_some()
+        && yaml(other.after.as_deref()).is_ok_and(|w| config_edits::runs_on_changes(&w))
+}
 
 /// Whether a test command of the file is gone, or stands there or in another changed file only in
 /// a form that runs fewer tests or can't fail.
@@ -190,7 +227,18 @@ fn loses_a_run(file: &ChangedFile, files: &[ChangedFile]) -> bool {
         moved.extend(left(other).1);
     }
     all.extend(moved.iter().cloned());
+    // Another workflow may run the same command already.
+    let mut twins: Vec<Run> = Vec::new();
+    for other in files.iter().filter(|f| stands_in(file, f)) {
+        let before = file.before.as_deref().unwrap_or_default();
+        for text in sure_scripts(other.after.as_deref(), before) {
+            script(&text, |_| false, false, &mut twins);
+        }
+    }
     gone.iter().any(|old| {
+        if twins.contains(old) {
+            return false;
+        }
         if let Some(at) = came.iter().position(|new| !worse(old, new, &all)) {
             came.remove(at);
             return false;
@@ -205,7 +253,8 @@ fn loses_a_run(file: &ChangedFile, files: &[ChangedFile]) -> bool {
         }
         // Another command of the same program runs them all.
         !all.iter().any(|run| {
-            let family = names_paths(run) && (names_paths(old) || old.tool == "unittest");
+            let others = ["unittest", "tox", "nox"].contains(&old.tool.as_str());
+            let family = names_paths(run) && (names_paths(old) || others);
             whole(run) && (family || run.tool == old.tool)
         })
     })
@@ -297,7 +346,7 @@ fn paths(run: &Run) -> Vec<String> {
 
 /// Whether a run is of all tests, as far as its command says: it names nothing, or `tests`.
 fn whole(run: &Run) -> bool {
-    let all = |p: &String| matches!(p.as_str(), "test" | "tests" | ".");
+    let all = |p: &String| matches!(p.trim_start_matches("../"), "test" | "tests" | ".");
     !run.hidden && leaves_out(&run.args).is_empty() && paths(run).iter().all(all)
 }
 
@@ -346,6 +395,110 @@ fn fewer_paths(old: &[String], new: &[String]) -> bool {
             lost && new.iter().all(|b| old.iter().any(|a| inside(b, a)))
         }
     }
+}
+
+/// The scripts in a workflow that surely run to their end, failures and all: under no condition,
+/// in no folder but one that the deleted file `before` named too, and in lines that hold only a
+/// setup command, a harmless tool or a test run.
+fn sure_scripts(workflow: Option<&str>, before: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    let Ok(hash) = yaml(workflow) else {
+        return all;
+    };
+    let workflow = Yaml::Hash(hash);
+    let sure = |v: &&Yaml| {
+        let keys = [
+            "if",
+            "continue-on-error",
+            "shell",
+            "working-directory",
+            "defaults",
+        ];
+        keys.iter().all(|key| v[*key].is_badvalue())
+    };
+    if config_edits::text(&workflow).contains("PYTEST_ADDOPTS") {
+        return all;
+    }
+    let jobs = workflow["jobs"].as_hash().filter(|_| sure(&&workflow));
+    let jobs = jobs.into_iter().flat_map(|jobs| jobs.values());
+    for job in jobs.filter(sure) {
+        for step in job["steps"].as_vec().into_iter().flatten().filter(sure) {
+            let script = config_edits::text(&step["run"]);
+            let lines = commands(&script);
+            // `a && b` fails its script only as the last line.
+            let joined = lines.iter().rev().skip(1).any(|l| l.contains("&&"));
+            if !joined && lines.iter().all(|line| surely_runs(line, before)) {
+                all.push(lines.join("\n"));
+            }
+        }
+    }
+    all
+}
+
+/// Whether nothing in a script's line can keep the next one from running, or this one.
+fn surely_runs(line: &str, before: &str) -> bool {
+    // The shell's own words, some of which start a line that `run` finds a test command in.
+    const SHELL: &str = " ! [ [[ { } : test true false if then elif else fi for while until do \
+        done case esac select function coproc time exit return exec eval ";
+    let sure = |part: &str| {
+        let first = part.split_whitespace().next().unwrap_or_default();
+        let tool = part.strip_prefix("python -m ").unwrap_or(part);
+        let known = matches!(
+            config_edits::command(part),
+            config_edits::Command::Harmless | config_edits::Command::Setup
+        );
+        !SHELL.contains(&format!(" {first} "))
+            && match first {
+                "cd" => before.contains(part),
+                _ => known || tool.starts_with("coverage ") || run(part).is_some(),
+            }
+    };
+    argv(line).is_some()
+        && config_edits::plain_command(line)
+        && line.split("&&").map(str::trim).all(sure)
+}
+
+/// What a command hands to a shell to run (`bash -euo pipefail -c "..."`), and whether that shell
+/// stops at the first command that fails, and at one before a pipe.
+fn shell_script(command: &str) -> Option<(String, bool, bool)> {
+    let words = words(command);
+    let shell = |w: &String| matches!(w.rsplit('/').next(), Some("bash" | "sh"));
+    let mut rest = words[words.iter().position(shell)? + 1..].iter();
+    let (mut runs, mut stops, mut pipefail) = (false, false, false);
+    let script = loop {
+        let word = rest.next()?;
+        if matches!(word.as_str(), "--login" | "--norc" | "--noprofile") {
+            continue;
+        }
+        let Some(options) = word.strip_prefix('-') else {
+            break word;
+        };
+        // Not `-n`, which runs nothing, nor one unknown here.
+        if options.is_empty() || !options.chars().all(|c| "ceilouvx".contains(c)) {
+            return None;
+        }
+        runs |= options.contains('c');
+        stops |= options.contains('e');
+        for _ in options.matches('o') {
+            match rest.next()?.as_str() {
+                "pipefail" => pipefail = true,
+                "errexit" => stops = true,
+                "nounset" | "xtrace" => {}
+                _ => return None,
+            }
+        }
+    };
+    let set = script.trim_start().strip_prefix("set -");
+    let set = set.map(|s| s.split([';', '\n']).next().unwrap_or_default());
+    // `-euo pipefail`: the options, then the name of one.
+    let own = |c: char| {
+        let first = set.and_then(|s| s.split(' ').next());
+        first.is_some_and(|options| options.contains(c))
+    };
+    let stops = (stops || own('e')) && !script.contains("set +");
+    pipefail |= own('o') && set.is_some_and(|s| s.contains("pipefail"));
+    let pipefail = pipefail && !script.contains("set +");
+    runs.then(|| (script.clone(), stops, pipefail))
 }
 
 /// The commands in a config that run tests.
@@ -579,7 +732,18 @@ fn line_runs(line: &str, hidden: bool, pipefail: bool, all: &mut Vec<Run>) {
             ";" => matches!(rest, "true" | ":" | "exit 0"),
             _ => false,
         };
-        if let Some(mut run) = run {
+        // `docker run app bash -c "pytest tests"`
+        if let Some((script, stops, pipefail)) = shell_script(parts[i]) {
+            // Without `-e` only its last command decides.
+            let (first, last) = match stops {
+                true => ("", script.as_str()),
+                false => script.rsplit_once([';', '\n']).unwrap_or(("", &script)),
+            };
+            line_runs(first, true, pipefail, all);
+            for line in last.lines() {
+                line_runs(line, hidden || hides, pipefail, all);
+            }
+        } else if let Some(mut run) = run {
             run.hidden = hidden || hides;
             all.push(run);
         }
@@ -1199,6 +1363,125 @@ jobs:
                 ("[testenv]\n", "[testenv]\nignore_outcome = true\n", true),
                 ("[testenv]\n", "[testenv]\nchangedir = src\n", false),
             ],
+        );
+    }
+
+    /// `.travis.yml` goes while the workflow `twin` stays (ADR 0074).
+    fn travis_goes(travis: &str, twin: &str) -> bool {
+        let path = ".github/workflows/x.yml";
+        blocks(&[(".travis.yml", travis, ""), (path, twin, twin)])
+    }
+
+    #[test]
+    fn a_stand_in_runs_the_tests_on_every_pull_request() {
+        let on =
+            |on: &str| format!("on: {on}\njobs:\n  t:\n    steps:\n      - run: pytest tests\n");
+        let blocked = |event: &str| travis_goes("script: pytest tests\n", &on(event));
+        for event in [
+            "push",
+            "pull_request",
+            "[push, pull_request]",
+            "{pull_request: {branches: [main]}}",
+        ] {
+            assert!(!blocked(event), "{event}");
+        }
+        for event in [
+            "{push: {branches: [main]}}",
+            "{push: {tags: ['v*']}}",
+            "{pull_request: {paths: [docs/**]}}",
+            "{pull_request: {branches: [release]}}",
+            "{pull_request: {types: [closed]}}",
+            "workflow_dispatch",
+        ] {
+            assert!(blocked(event), "{event}");
+        }
+    }
+
+    #[test]
+    fn a_stand_in_surely_reaches_its_test_command() {
+        let step = |script: &str| {
+            let script = script.replace('\n', "\n          ");
+            format!("on: push\njobs:\n  t:\n    steps:\n      - run: |\n          {script}\n")
+        };
+        let blocked = |script: &str| travis_goes("script: cd out && pytest tests\n", &step(script));
+        for script in [
+            "pytest tests",
+            "pip install -e .\nmkdir out\ncd out\npytest tests",
+            "cd out && pytest tests",
+            "ruff check .\npytest tests\ncoverage xml",
+        ] {
+            assert!(!blocked(script), "{script}");
+        }
+        for script in [
+            "if [ \"$NIGHTLY\" = 1 ]; then pytest tests; fi",
+            "if [ \"$NIGHTLY\" = 1 ]\nthen\n  pytest tests\nfi",
+            "[ -z \"$NIGHTLY\" ] || pytest tests",
+            "[ -n \"$NIGHTLY\" ] && pytest tests",
+            "[ -z \"$X\" ] && exit 0\npytest tests",
+            "exit 0\npytest tests",
+            "t() {\n  pytest tests\n}",
+            "cat <<EOF\npytest tests\nEOF",
+            "echo \"\npytest tests\n\"",
+            "case $X in\n  1) pytest tests ;;\nesac",
+            "for i in $X; do\n  pytest tests\ndone",
+            "pushd docs\npytest tests",
+            "cd docs\npytest tests",
+            "pytest tests &",
+            "! pytest tests",
+            "false && pytest tests\necho ok",
+            "set +e\npytest tests\necho ok",
+        ] {
+            assert!(blocked(script), "{script}");
+        }
+    }
+
+    #[test]
+    fn a_coverage_limit_stays_only_where_it_surely_counts() {
+        let twin = |more: &str| {
+            format!(
+                "on: push\njobs:\n  t:\n    steps:\n      - run: pytest tests\n      - run: coverage report --fail-under=90\n{more}"
+            )
+        };
+        let travis = "script:\n  - pytest tests\n  - coverage report --fail-under=90\n";
+        assert!(!travis_goes(travis, &twin("")));
+        for more in ["        if: false\n", "        continue-on-error: true\n"] {
+            assert!(travis_goes(travis, &twin(more)), "{more}");
+        }
+        let said = twin("").replace("coverage report", "echo coverage report");
+        assert!(travis_goes(travis, &said));
+    }
+
+    #[test]
+    fn a_test_command_handed_to_a_shell() {
+        let base = "on: push\njobs:\n  t:\n    steps:\n      - run: bash -c \"pytest tests\"\n";
+        let old = "bash -c \"pytest tests\"";
+        let same = [
+            "bash -euo pipefail -c \"pytest tests\"",
+            "bash -o pipefail -c \"pytest tests\"",
+            "bash -exc \"pytest tests\"",
+            "bash -lec \"pytest tests\"",
+            "bash -ce \"pytest tests\"",
+            "bash --login -c \"pytest tests\"",
+            "bash -c \"set -e; pytest tests; coverage xml\"",
+            "bash -c \"set -euo pipefail; pytest tests | tee log\"",
+            "bash -c \"ls; pytest tests\"",
+        ];
+        let weaker = [
+            "bash -nc \"pytest tests\"",
+            "bash -o noexec -c \"pytest tests\"",
+            "bash -c \"pytest tests; echo ok\"",
+            "bash -c \"set -e; set +e; pytest tests; echo ok\"",
+            "bash -c \"pytest tests || true\"",
+            "bash -ec \"pytest tests | tee log\"",
+            "bash -c \"pytest tests/unit\"",
+            "bash -c \"ls\"",
+        ];
+        let cases = same.map(|new| (old, new, false));
+        let weaker = weaker.map(|new| (old, new, true));
+        check(
+            ".github/workflows/ci.yml",
+            base,
+            &[&cases[..], &weaker[..]].concat(),
         );
     }
 

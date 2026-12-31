@@ -1,0 +1,13 @@
+name: Publish
+on:
+  release:
+    types: [published]
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - run: python -m build
+      - name: Test wheels
+        run: |
+          cd dist && python -m pip install *.whl
+          python -m twine check *
