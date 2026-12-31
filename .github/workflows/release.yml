@@ -1,7 +1,8 @@
 # Builds testguard for Linux, Mac and Windows when a v* tag is pushed and attaches the archives
 # and their SHA-256 files to the GitHub release (ADR 0036). The Action downloads these.
-# Pull requests and manual runs build and smoke-test the same binaries but never publish:
-# only a v* tag reaches the publish job.
+# The same run builds the pip wheels (ADR 0071) and uploads them to PyPI with trusted publishing.
+# Pull requests and manual runs build and smoke-test the same binaries and wheels but never
+# publish: only a v* tag reaches the publish and pypi jobs.
 name: release
 on:
   push:
@@ -28,6 +29,12 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install  # the version pinned in rust-toolchain.toml
       - run: rustup target add ${{ matrix.target }}
+      - name: The tag must match the version in Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: grep -qx "version = \"${TAG#v}\"" Cargo.toml || { echo "tag $TAG does not match Cargo.toml"; exit 1; }
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package and checksum
         shell: bash
@@ -57,6 +64,31 @@ jobs:
         with:
           name: ${{ matrix.target }}
           path: testguard-*.tar.gz*
+      - name: Build the pip wheel
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python -m pip install "maturin[zig]>=1.7,<2"
+          # Linux wheels are built with zig against old glibc, so they install on older systems
+          extra=""
+          if [ "$RUNNER_OS" = Linux ]; then extra="--zig --compatibility manylinux2014"; fi
+          maturin build --release --locked --target "$TARGET" $extra --out wheels
+      - name: Smoke test the wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          # unpacked, not installed: the Intel Mac wheel does not fit the Apple silicon runner's Python
+          python -m zipfile -e wheels/*.whl unpacked
+          chmod +x unpacked/testguard-*.data/scripts/testguard*  # zip extraction drops the executable bit
+          out=$(unpacked/testguard-*.data/scripts/testguard* --version)
+          echo "$out"
+          grep -qx "testguard $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" <<<"$out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wheel-${{ matrix.target }}
+          path: wheels/*.whl
 
   publish:
     needs: build
@@ -68,9 +100,31 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
+          pattern: "!wheel-*"
           merge-multiple: true
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --prerelease  # shortcut: every release is a pre-release, drop the flag when Admino calls one production ready
+
+  # Uploads the wheels to PyPI after the GitHub release exists: a PyPI version can never be
+  # reused, so the release goes first. No token is stored: PyPI trusts this workflow (owner
+  # AdminoBratt, repository TestGuard, workflow release.yml, environment pypi).
+  pypi:
+    needs: [build, publish]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # the trusted-publishing token PyPI checks
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          pattern: wheel-*
+          merge-multiple: true
+      - run: ls dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true   # a re-run after a partial upload must not fail on files already there

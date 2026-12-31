@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.1.1
 
+- `pip install testguard` installs the program from PyPI, no Rust needed ([[0071-pip-install-ships-the-binary]]).
 - `testguard init` adds the three Claude Code hooks to `.claude/settings.json`; `testguard --version` prints the version.
 - Fewer wrong blocks: a fixture changed after its skip, a plugin project's own hooks named in `setup.py`, names that only look
   like pytest hooks, and pictures in a folder named `pytest/`.
@@ -23,4 +24,4 @@ First public release, for Python.
 - A GitHub Action that downloads the release binary, checks its SHA-256, and takes approvals
   from `testguard approve <code>` PR comments by listed approvers only.
 - Prebuilt binaries for Linux x86-64, macOS (Intel and Apple silicon) and Windows x86-64.
-- Not on crates.io (dropped for good, [[0071-pip-install-ships-the-binary]]); install with `pip install testguard` once it is on PyPI, or `cargo install --locked --git`.
+- Not on crates.io (dropped for good, [[0071-pip-install-ships-the-binary]]); install from the release archives or `cargo install --locked --git` (`pip install testguard` comes with v0.1.1).

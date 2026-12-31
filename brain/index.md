@@ -55,6 +55,7 @@ Every log, newest first.
 - [[2026-12-28-deleted-tests-warn]]: a `level` setting (strict, balanced, quiet); balanced warns on fewer than ten deleted tests
 - [[2026-12-31-v0-1-0-released]]: v0.1.0 tagged and released as a pre-release; what is next
 - [[2026-12-29-release-scan]]: the scan before v0.1.0: ready, no blocker; tag rules, a release.yml dry run and the README first screen at the default level
+- [[2026-12-31-v0-1-1-pip]]: v0.1.1 prepared: wheels built on four targets, PyPI upload job, version bump
 - [[2026-12-29-pre-release]]: v0.1.0 goes out as a pre-release; README link and status line
 - [[2026-12-29-readme-gif]]: a silent 20-second animated explainer at the top of the README
 - [[2026-12-29-public-agent-work-design]]: researched real agent PRs (AIDev: 26,165 Python test PRs) and drafted the plan
