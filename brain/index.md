@@ -48,6 +48,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-31-conditional-checks-probe]]: probe of tests whose only check moves under a condition that can be false: 5 of 12 forms silent, nothing changed
 - [[2026-12-31-agent-round-1-ready]]: scripts, sample and rules for the 400-PR round; the demo GIF and the Rattle spike dropped
 - [[2026-12-31-wrong-stops-on-ci-edits]]: second batch of the final exam's wrong stops: CI files and slotscheck's false skips, 64 stops to 53 on the exam's own commits
 - [[2026-12-31-exam-wrong-stops]]: first batch of the final exam's wrong stops: hooks, plugins and a `pytest/` folder, 79 stops to 64 on the exam's own commits
