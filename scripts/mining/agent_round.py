@@ -181,7 +181,7 @@ def run_one(r, work, testguard):
         except subprocess.TimeoutExpired:
             code, out, err = "timeout", "", ""
         verdict = "error" if code not in (0, 1) else "block" if code == 1 else "warn" if WARNING.search(out + err) else "pass"
-        return rec | {"exit": code, "verdict": verdict, "seconds": round(time.time() - start, 1), "out": out[-8000:], "err": err[-2000:]}
+        return rec | {"exit": code, "verdict": verdict, "seconds": round(time.time() - start, 1), "out": out[:8000], "err": err[:2000]}
     finally:
         rmtree(repo)
 
@@ -209,6 +209,7 @@ def read_results(path):
 
 
 def run(sample, work, testguard, limit=None):
+    sys.stdout.reconfigure(errors="replace")  # a PR title the Windows console can't print must not stop the round
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out = work / "results.jsonl"

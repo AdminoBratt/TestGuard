@@ -10,7 +10,7 @@ status: seed
 
 # Agent round 1: 400 public agent PRs
 
-**The first run of testguard on real pull requests that AI agents wrote in public, with the rules for the sample and for every label fixed before anything is scored.** Plan and reasons: [[public-agent-work]]. Approved by Admino on 2026-12-29. Not started: it waits for the `v0.1.1` tag. Nothing below may change after the first result is read; if something has to, the change is written here with its date and the reason.
+**The first run of testguard on real pull requests that AI agents wrote in public, with the rules for the sample and for every label fixed before anything is scored.** Plan and reasons: [[public-agent-work]]. Approved by Admino on 2026-12-29. Run on 2026-12-31: results in [[2026-12-31-agent-round-1-results]] (32 stopped, 19 of them honest; 0 weakened in the 100 passes read). Nothing below may change after the first result is read; if something has to, the change is written here with its date and the reason.
 
 ## In short
 
@@ -93,6 +93,10 @@ cd C:\tg-round1\repo
 git checkout <the PR branch until it is merged>
 py scripts\mining\agent_round.py run scripts\mining\agent_round_sample.jsonl C:\tg-round1\work C:\tg-round1\testguard.exe
 ```
+
+## Result and how it differed
+
+[[2026-12-31-agent-round-1-results]]. Two things differed from the rules above: the readers were Sonnet subagents with the Read tool on one case file each (not "no tools"), and the runner kept only the last 8,000 characters of a result, so 8 stop outputs lost their first finding (fixed: the head is kept now).
 
 ## Connections
 
