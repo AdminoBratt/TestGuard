@@ -1,6 +1,6 @@
 # TestGuard
 
-![An AI agent quietly removes a test instead of fixing the code: "Where did the test go?" TestGuard notices the missing test and asks for it back. Only a human can approve the change.](docs/testguard.gif)
+![An AI agent quietly removes a test instead of fixing the code: "Where did the test go?" TestGuard notices the missing test and asks for it back. Only a human can approve the change.](https://raw.githubusercontent.com/AdminoBratt/TestGuard/main/docs/testguard.gif)
 
 A fast, deterministic Rust CLI that stops AI coding agents from making tests pass by weakening the tests.
 
@@ -40,7 +40,7 @@ pip install testguard
 ```
 
 This installs the finished program, no Rust needed (Linux, macOS and Windows on x86-64, and
-macOS on Apple silicon). Or download the archive for your system from the
+macOS on Apple silicon; other systems such as Linux arm64 or musl have no wheel, use `cargo install` below). Or download the archive for your system from the
 [newest release](https://github.com/AdminoBratt/TestGuard/releases) (Linux x86-64, macOS
 Intel or Apple silicon, Windows x86-64), check it against the `.sha256` file next to it, and put
 `testguard` on your `PATH`. Or build from source with Rust:

@@ -242,8 +242,7 @@ the hooks, approvals and the Action, with published numbers.
 - **The Action on the GitHub Marketplace**, listed from the `v0.1.0` release, with the README
   telling users to pin it to that tag or its commit.
 - **Released as a pre-release (decided 2026-12-29):** v0.1.0 is marked "pre-release, not production
-  ready" until there is more data. `release.yml` still creates a normal release; I tick "Set as a
-  pre-release" by hand when editing it. GitHub's "latest" skips pre-releases, so the README links
+  ready" until there is more data. `release.yml` creates every release with `--prerelease` (from v0.1.1; v0.1.0 was ticked by hand). GitHub's "latest" skips pre-releases, so the README links
   to the releases list, not `/releases/latest`; the Action downloads a fixed tag and is unaffected.
 - **README refresh:** an install line (download a binary or `cargo install --git`), the
   recorded demo ([[2026-12-16-recorded-stop-hook-session]]), and the measured Python

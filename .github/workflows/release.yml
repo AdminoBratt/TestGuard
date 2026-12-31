@@ -106,7 +106,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --prerelease  # shortcut: every release is a pre-release, drop the flag when Admino calls one production ready
 
   # Uploads the wheels to PyPI after the GitHub release exists: a PyPI version can never be
   # reused, so the release goes first. No token is stored: PyPI trusts this workflow (owner
@@ -126,3 +126,5 @@ jobs:
           merge-multiple: true
       - run: ls dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true   # a re-run after a partial upload must not fail on files already there
