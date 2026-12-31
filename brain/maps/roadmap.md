@@ -233,10 +233,17 @@ the hooks, approvals and the Action, with published numbers.
   comment again). It also builds and smoke-tests all four targets on PRs and manual runs without
   publishing ([[2026-12-29-release-build-test]]); only the tag run publishes.
 - **`cargo install --git https://github.com/AdminoBratt/TestGuard`** as the source install.
-  crates.io moved after v0.1 (decided 2026-12-21, the name is taken, see the gaps below). When
-  it comes, `Cargo.toml` needs `description`, `license`, `repository` and `readme`.
+  **crates.io is dropped for good** (2026-12-29): most users are Python developers without Rust.
+  `pip install testguard` replaces it, a wheel that carries the binary
+  ([[0071-pip-install-ships-the-binary]]). The package builds and installs; publishing to PyPI
+  waits for Admino (PyPI account and trusted publisher). **Decided 2026-12-29: v0.1.0 goes out on
+  GitHub first, pip follows right after as v0.1.1.**
 - **The Action on the GitHub Marketplace**, listed from the `v0.1.0` release, with the README
   telling users to pin it to that tag or its commit.
+- **Released as a pre-release (decided 2026-12-29):** v0.1.0 is marked "pre-release, not production
+  ready" until there is more data. `release.yml` still creates a normal release; I tick "Set as a
+  pre-release" by hand when editing it. GitHub's "latest" skips pre-releases, so the README links
+  to the releases list, not `/releases/latest`; the Action downloads a fixed tag and is unaffected.
 - **README refresh:** an install line (download a binary or `cargo install --git`), the
   recorded demo ([[2026-12-16-recorded-stop-hook-session]]), and the measured Python
   numbers with how they were measured.
@@ -247,10 +254,7 @@ the hooks, approvals and the Action, with published numbers.
   since 2026-11-22). Either publish as `testguard-cli` with the binary still named
   `testguard`, or skip crates.io for v0.1: `cargo install --git
   https://github.com/AdminoBratt/TestGuard` works today.
-  **Decided 2026-12-21: skip crates.io for v0.1**; it comes after, under another name.
-- **The packaged crate would be too big:** the tracked files outside `brain/` and `docs/` are
-  about 16.5 MB (14 MB of it `tests/`), over crates.io's 10 MB limit. When we publish after
-  v0.1, `Cargo.toml` needs an `include` list (`src/`, `queries/`, licences, README).
+  Decided 2026-12-21: skip crates.io for v0.1; on 2026-12-29 dropped for good (see above).
 - **(Fixed in the release PR, [[0036-release-binaries-and-action-download]].) The Action compiled testguard from source on every run** (`cargo install` in
   `action.yml`, with rustup fetching the pinned 1.100.1 toolchain): minutes per PR for every
   user. Once release binaries exist it should download the binary for the tag it's pinned to,

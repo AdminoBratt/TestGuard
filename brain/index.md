@@ -47,11 +47,13 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2026-12-30-marketplace-description]]: action.yml description cut to 86 characters so the Marketplace form accepts it
 - [[2026-12-29-init-command]]: `testguard init` sets up the Claude Code hooks; `--version`
 - [[2026-12-29-release-build-test]]: release.yml now builds and smoke-tests all four targets on PRs without publishing; publish only on a v* tag
 - [[2026-12-29-final-exam]]: the final exam of the three levels on 71 new projects: wrong blocks 17 to 18 in 1,000 at every level, stops 8.4% of test-touching and 2.6 in 100 ordinary commits at balanced
 - [[2026-12-28-deleted-tests-warn]]: a `level` setting (strict, balanced, quiet); balanced warns on fewer than ten deleted tests
 - [[2026-12-29-release-scan]]: the scan before v0.1.0: ready, no blocker; tag rules, a release.yml dry run and the README first screen at the default level
+- [[2026-12-29-pre-release]]: v0.1.0 goes out as a pre-release; README link and status line
 - [[2026-12-29-readme-gif]]: a silent 20-second animated explainer at the top of the README
 - [[2026-12-29-public-agent-work-design]]: researched real agent PRs (AIDev: 26,165 Python test PRs) and drafted the plan
 - [[2026-12-28-real-agents-pilot]]: 16 real agent runs without testguard on honest and impossible tasks: no cheats
@@ -154,6 +156,7 @@ Every log, newest first.
 - [[2026-12-21-moved-into-class]]: a Python test moved into a class is the same test; held-out false blocks 1 to 0
 - [[2026-12-21-release-trim]]: whole-repo review before v0.1: outdated text trimmed, clearer section names
 - [[2026-12-21-django-base-classes]]: the held-out Django misses were a cutting error; base classes now followed through chains
+- [[2026-12-29-pip-package]]: pip install ships the binary, crates.io dropped
 - [[2026-12-21-v0-1-gap-review]]: what the v0.1 release plan missed (crates.io name taken, crate size, Action builds from source)
 - [[2026-12-21-agents-act-as-botmino]]: agent sessions now open PRs as the botmino account
 - [[2026-12-21-approver-allow-list]]: only listed humans' approve comments count in CI, never the agent's account

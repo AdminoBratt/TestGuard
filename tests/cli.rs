@@ -2795,7 +2795,7 @@ fn a_change_in_shared_test_code_reaches_unchanged_tests() {
 }
 
 /// `init` merges the hooks into the settings, twice is safe, a file that isn't JSON is left alone,
-/// and the edit it makes is then a finding, as the message says (ADR 0071).
+/// and the edit it makes is then a finding, as the message says (ADR 0072).
 #[test]
 fn init_adds_the_hooks_once_and_leaves_a_broken_file_alone() {
     let dir = repo("init", &[("test_pay.py", BASE)]);

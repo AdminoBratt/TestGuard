@@ -1,5 +1,5 @@
 ---
-title: "ADR 0071: testguard init adds the hooks"
+title: "ADR 0072: testguard init adds the hooks"
 type: decision
 tags: [note, agent-safety]
 aliases: [init, setup command]
@@ -9,7 +9,7 @@ source: "[[2026-12-29-init-command]]"
 status: seed
 ---
 
-# ADR 0071: testguard init adds the hooks
+# ADR 0072: testguard init adds the hooks
 
 Status: accepted (the coordinator's reading of Admino's "close the gap", 2026-12-29; he can veto).
 

@@ -16,7 +16,7 @@ The gap Admino asked to close: nothing set up the Claude Code hooks, so pip and 
 
 ## What was done
 
-- `testguard init` and `testguard --version` ([[0071-init-command]]); unit tests for the merge and a CLI test that runs `init` twice, on a broken file, and then `check`.
+- `testguard init` and `testguard --version` ([[0072-init-command]]); unit tests for the merge and a CLI test that runs `init` twice, on a broken file, and then `check`.
 - README, CHANGELOG (Unreleased), architecture page updated.
 
 ## Open questions / next steps
