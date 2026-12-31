@@ -2829,7 +2829,20 @@ fn a_setup_py_in_another_encoding_is_read() {
     let latin = b"# caf\xe9\nfrom setuptools import setup\nsetup(name=\"x\")\n";
     fs::write(dir.join("setup.py"), latin).unwrap();
     git(&dir, &["add", "."]);
-    git(&dir, &["commit", "-q", "-m", "setup"]);
+    git(
+        &dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "setup",
+        ],
+    );
     git(&dir, &["checkout", "-q", "-b", "work"]);
     fs::write(
         dir.join("tests/test_a.py"),
