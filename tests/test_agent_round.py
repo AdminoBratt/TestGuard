@@ -66,3 +66,9 @@ def test_a_reader_cannot_answer_twice(tmp_path):
 def test_wilson_is_wide_for_small_samples():
     lo, hi = ar.wilson(0, 100)
     assert lo == 0 and 0.03 < hi < 0.05
+
+
+def test_only_a_lost_connection_is_a_network_error():
+    assert ar.is_network_error("fatal: unable to access 'https://github.com/x/': Could not resolve host: github.com")
+    assert not ar.is_network_error("error: object abc: zeroPaddedFilemode: contains zero-padded file modes\nfatal: fsck error in packed object")
+    assert not ar.is_network_error("fatal: couldn't find remote ref refs/pull/9/head")

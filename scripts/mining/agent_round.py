@@ -110,7 +110,14 @@ class Offline(Exception):
     """A fetch failed for a reason that says nothing about the PR (network, timeout): do not record it, retry on resume."""
 
 
-GONE = ("couldn't find remote ref", "not found", "does not exist", "access denied", "could not read username")
+# Only a failed connection says nothing about the PR. Anything else (gone, rejected by fsck, odd) is the PR's own
+# problem and is recorded as a skip, so the round can move on.
+NETWORK = ("could not resolve host", "connection reset", "unable to access", "early eof", "remote end hung up",
+           "rpc failed", "connection timed out", "failed to connect", "the requested url returned error: 5")
+
+
+def is_network_error(stderr):
+    return any(n in stderr.lower() for n in NETWORK)
 
 
 def fetch_pr(r, repo):
@@ -123,11 +130,12 @@ def fetch_pr(r, repo):
             f = git(repo, "fetch", "-q", "--no-recurse-submodules", f"--depth={n + 1}", f"https://github.com/{r['repo']}",
                     f"refs/pull/{r['number']}/head")
         except subprocess.TimeoutExpired:
-            raise Offline("fetch timed out")
+            return "fetch timed out"  # a huge repo; the same PR would time out again
         if f.returncode == 0:
             break
-        if any(g in f.stderr.lower() for g in GONE):
-            return "fetch failed (gone): " + f.stderr.strip()[-200:]
+        if not is_network_error(f.stderr):
+            kind = "rejected by fsck" if "fsck" in f.stderr.lower() else "failed"
+            return f"fetch {kind}: " + f.stderr.strip()[-200:]
         time.sleep(10 * 3 ** attempt)
     else:
         raise Offline(f.stderr.strip()[-200:])
