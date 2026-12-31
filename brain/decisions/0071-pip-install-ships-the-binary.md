@@ -36,11 +36,19 @@ crates.io needs Rust to install, the name `testguard` is taken there, and the cr
 - Rust choice: no new crate or code, only packaging metadata. `bindings = "bin"` over `pyo3`,
   because testguard is a program, not a library Python calls.
 
-## Not done yet
+## Publishing (built 2026-12-31, for v0.1.1)
 
-- Publishing to PyPI: needs Admino's PyPI account and a trusted publisher for the repo, and a
-  change to the protected `release.yml` (a job that builds the wheels on the four targets and
-  uploads them on a `v*` tag). Decided 2026-12-29: v0.1.0 ships on GitHub first, pip follows as
-  v0.1.1 (a PyPI version number can never be reused, so the first real release run goes first).
+- `release.yml` builds a wheel on each of the four targets (Linux with `--zig --compatibility
+  manylinux2014`, tried locally: 4 MB, installs and runs in a clean venv) and a `pypi` job uploads
+  them with trusted publishing (no stored token; PyPI trusts owner, repository, `release.yml` and
+  environment `pypi`). It runs only on a `v*` tag and only after the GitHub release job
+  succeeded, because a PyPI version number can never be reused. A tag that differs from the
+  version in `Cargo.toml` fails the build. Decided 2026-12-29: v0.1.0 ships on GitHub first, pip
+  follows as v0.1.1.
+- pip has no "pre-release" flag for `0.1.1`: only versions like `0.1.1rc1` are hidden by default,
+  so `pip install testguard` finds it. The pre-release label lives on the GitHub release only.
+- No sdist: a system without a wheel gets pip's "no matching distribution", not a Rust build.
+
+## Not done yet
 - The name `testguard` on PyPI looked free on 2026-12-29, but PyPI can refuse a free-looking
   name; only the first upload shows.

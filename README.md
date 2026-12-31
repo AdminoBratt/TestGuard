@@ -35,7 +35,12 @@ argued with. Only a human can approve a legitimate test change.
 
 ## Install
 
-Download the archive for your system from the
+```bash
+pip install testguard
+```
+
+This installs the finished program, no Rust needed (Linux, macOS and Windows on x86-64, and
+macOS on Apple silicon). Or download the archive for your system from the
 [newest release](https://github.com/AdminoBratt/TestGuard/releases) (Linux x86-64, macOS
 Intel or Apple silicon, Windows x86-64), check it against the `.sha256` file next to it, and put
 `testguard` on your `PATH`. Or build from source with Rust:
@@ -335,7 +340,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0              # testguard needs the merge base
           persist-credentials: false
-      - uses: AdminoBratt/TestGuard@v0.1.0   # pin the tag, or better its commit SHA, never ./
+      - uses: AdminoBratt/TestGuard@v0.1.1   # pin the tag, or better its commit SHA, never ./
 ```
 
 - **`pull_request_target`, not `pull_request`.** With `pull_request` GitHub runs the PR's own
@@ -360,7 +365,7 @@ through GitHub's API; a failed lookup fails the job), never a bot's. If your age
 their own GitHub account, leave it off the list, so an agent can't approve its own change:
 
 ```yaml
-      - uses: AdminoBratt/TestGuard@v0.1.0
+      - uses: AdminoBratt/TestGuard@v0.1.1
         with:
           approvers: alice, bob   # humans only, never the agent's account
 ```
