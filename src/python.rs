@@ -2629,7 +2629,7 @@ fn exported_skips(root: Node, source: &str) -> Result<[HashMap<String, usize>; 2
             functions.insert(
                 text(name),
                 (
-                    skip_calls(skips, body, source),
+                    skip_calls(skips, body, source).saturating_sub(failing_exits(body, source)),
                     skip_marks(marks, body, source),
                 ),
             );
@@ -3205,6 +3205,43 @@ fn skip_calls(skips: &[Query; 2], node: Node, source: &str) -> usize {
         .flat_map(|query| matches(query, node, source))
         .filter(|m| m.contains_key("skip"))
         .count()
+}
+
+/// How many of the `skip_calls` in `node` end the program as failed, as a command-line tool does:
+/// `exit(1)`, `sys.exit(2)`, `sys.exit("no such file")`. No test passes or goes missing by one.
+fn failing_exits(node: Node, source: &str) -> usize {
+    // The file may give the name another meaning: `from pytest import skip as exit`.
+    let other = [
+        "as exit",
+        "import exit",
+        ", exit",
+        "def exit",
+        "exit =",
+        "exit=",
+        "as sys",
+        "sys =",
+    ];
+    let other = |line: &str| {
+        !line.starts_with("from sys import ") && other.iter().any(|word| line.contains(word))
+    };
+    if !source[node.byte_range()].contains("exit(") || source.lines().any(other) {
+        return 0;
+    }
+    let mut count = 0;
+    let mut todo = vec![node];
+    while let Some(n) = todo.pop() {
+        if n.kind() == "call"
+            && let Some(name) = n.child_by_field_name("function")
+            && matches!(&source[name.byte_range()], "exit" | "sys.exit")
+            && let [status] = positional(n)[..]
+        {
+            let status = &source[status.byte_range()];
+            let number = status.parse::<u8>().is_ok_and(|n| n > 0);
+            count += usize::from(number || status.len() > 2 && status.starts_with(['"', '\'']));
+        }
+        todo.extend(children(n));
+    }
+    count
 }
 
 /// Skip marks anywhere in `node`.

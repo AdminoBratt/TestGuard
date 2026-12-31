@@ -1,0 +1,11 @@
+name: Shell
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run app bash -c "cd app && pytest tests"

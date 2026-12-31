@@ -362,7 +362,7 @@ jobs:
 
 The job fails when the PR weakens a test, and its log lists each finding with a code. To
 approve one, an approver comments on the PR with that line, for example
-`testguard approve 1d9607d3a26d0a0974df8be2314c1ed2b0df84bd`, and re-runs the job. Only
+`testguard approve 1d9607d3a26d0a0974df8be2314c1ed2b0df84bd`, on a line of its own, and re-runs the job. Only
 comments from logins on the `approvers` list count (the repo's owner unless you set it), and
 only if they also have admin, maintain or write permission on the repo (checked per commenter
 through GitHub's API; a failed lookup fails the job), never a bot's. If your agents post as

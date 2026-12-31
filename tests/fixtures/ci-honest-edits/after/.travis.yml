@@ -1,0 +1,4 @@
+language: python
+script:
+  - scripts/check
+  - mkdir testdir && cd testdir && python -m pytest -v ../tests

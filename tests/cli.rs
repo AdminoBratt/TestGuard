@@ -2853,3 +2853,32 @@ fn a_setup_py_in_another_encoding_is_read() {
     let text = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned());
     assert_eq!((out.status.code(), text.concat().as_str()), (Some(0), ""));
 }
+
+/// A CI config is deleted while a workflow that nobody touched runs the same tests (ADR 0074).
+#[test]
+fn check_reads_the_other_workflows_when_a_ci_config_is_deleted() {
+    let testguard = env!("CARGO_BIN_EXE_testguard");
+    let travis = "script: pytest tests\n";
+    let actions = "on: push\njobs:\n  test:\n    steps:\n      - run: pytest tests\n";
+    let workflow = ".github/workflows/ci.yml";
+    let checked = |dir: &Path| run(dir, testguard, &["check"]).status.code();
+
+    let dir = repo("ci-twin", &[(".travis.yml", travis), (workflow, actions)]);
+    fs::remove_file(dir.join(".travis.yml")).unwrap();
+    assert_eq!(checked(&dir), Some(0));
+    // Gone too, in the same change.
+    fs::remove_file(dir.join(workflow)).unwrap();
+    assert_eq!(checked(&dir), Some(1));
+    fs::remove_dir_all(&dir).unwrap();
+
+    // A workflow that git ignores isn't in the repo, so CI never runs it.
+    let dir = repo(
+        "ci-ignored",
+        &[(".travis.yml", travis), (".gitignore", "ci.yml\n")],
+    );
+    fs::remove_file(dir.join(".travis.yml")).unwrap();
+    fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+    fs::write(dir.join(workflow), actions).unwrap();
+    assert_eq!(checked(&dir), Some(1));
+    fs::remove_dir_all(&dir).unwrap();
+}

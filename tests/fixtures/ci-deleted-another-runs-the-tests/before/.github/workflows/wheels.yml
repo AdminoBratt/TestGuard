@@ -1,0 +1,10 @@
+name: Wheels
+on:
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-wheels.sh
+      - run: pytest tests/wheels

@@ -769,6 +769,23 @@ pub fn changed_files(
                 .to_string(),
         );
     }
+    // And what still runs the tests when a CI config is deleted (ADR 0074).
+    let gone = |(path, kind): (&String, &String)| {
+        kind == "D" && protected(path).is_some_and(|what| what == "CI config")
+    };
+    if changed.iter().any(gone)
+        && let Ok(workflows) = std::fs::read_dir(root.join(".github/workflows"))
+    {
+        for file in workflows.flatten() {
+            let path = format!(".github/workflows/{}", file.file_name().to_string_lossy());
+            // One that git ignores was never in the base, so CI doesn't have it. And this only
+            // ever clears an edit, so one that can't be read is left out.
+            let yaml = path.ends_with(".yml") || path.ends_with(".yaml");
+            if yaml && !changed.contains_key(&path) && blobs.borrow_mut().text(&path).is_ok() {
+                beside.insert(path);
+            }
+        }
+    }
     for path in beside {
         if !files.iter().any(|f| f.path == path)
             // A changed tox.toml is read below, with the watched files.

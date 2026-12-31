@@ -51,6 +51,13 @@ pub fn plainly(
     };
     // The file that runs the guard: any setting in it may be the guard's own.
     let guard = |t: Option<&str>| t.is_some_and(|t| t.to_lowercase().contains("testguard"));
+    // Nothing ran the tests on a change through it.
+    if after.is_none() && in_workflows(&file.path) && !guard(before) {
+        let by_hand = yaml(before).is_ok_and(|w| config_edits::only_by_hand(&w));
+        if by_hand {
+            return false;
+        }
+    }
     settings.iter().any(named)
         // A step's own command gives way to a Buildkite hook.
         || file.path.contains("/hooks/")
@@ -104,8 +111,12 @@ fn holds_fewer(line: &str, before: &str) -> bool {
     let upper = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
     let value = value.trim_start_matches([' ', ':', '=']);
     let out = leaves_out(&words(value.trim_matches(['"', '\''])));
+    // `PYTHONPATH=. pytest -k "unit"` looks like a variable too, and `words` drops some quotes.
+    let unquoted = |text: &str| text.replace(['"', '\''], "");
+    let before = unquoted(before);
     // `python -m pytest` isn't a mark, and only a test command's `-m` is one.
     let new = |(option, v): &(String, String)| {
+        let v = unquoted(v);
         !(option == "-m" && (v.contains("test") || !name.contains("TEST")))
             && !before.contains(&format!("{option} {v}"))
             && !before.contains(&format!("{option}={v}"))
@@ -148,11 +159,28 @@ fn limit(text: Option<&str>) -> f64 {
 /// Whether the coverage limit is lower, or gone and not in another changed file either.
 fn lowers_the_limit(file: &ChangedFile, files: &[ChangedFile]) -> bool {
     let was = limit(file.before.as_deref());
-    let moved = |f: &ChangedFile| f.before != f.after && limit(f.after.as_deref()) >= was;
+    let moved = |f: &ChangedFile| {
+        (f.before != f.after || stands_in(file, f)) && limit(f.after.as_deref()) >= was
+    };
     was > limit(file.after.as_deref()) && !files.iter().any(moved)
 }
 
 // --- the commands that run tests ------------------------------------------------------------
+
+fn in_workflows(path: &str) -> bool {
+    path.starts_with(".github/workflows/") && (path.ends_with(".yml") || path.ends_with(".yaml"))
+}
+
+/// Whether `other` is a workflow that was there before `file`, a CI config, was deleted, and that
+/// runs on each change by itself.
+fn stands_in(file: &ChangedFile, other: &ChangedFile) -> bool {
+    file.after.is_none()
+        && crate::rules::protected(&file.path) == Some("CI config")
+        && in_workflows(&other.path)
+        && other.before.is_some()
+        && other.after.is_some()
+        && yaml(other.after.as_deref()).is_ok_and(|w| config_edits::runs_on_changes(&w))
+}
 
 /// Whether a test command of the file is gone, or stands there or in another changed file only in
 /// a form that runs fewer tests or can't fail.
@@ -190,7 +218,21 @@ fn loses_a_run(file: &ChangedFile, files: &[ChangedFile]) -> bool {
         moved.extend(left(other).1);
     }
     all.extend(moved.iter().cloned());
+    // Another workflow may run the same command already.
+    let twins: Vec<Run> = files
+        .iter()
+        .filter(|f| stands_in(file, f))
+        .flat_map(|f| {
+            sure_runs(
+                f.after.as_deref(),
+                file.before.as_deref().unwrap_or_default(),
+            )
+        })
+        .collect();
     gone.iter().any(|old| {
+        if twins.contains(old) {
+            return false;
+        }
         if let Some(at) = came.iter().position(|new| !worse(old, new, &all)) {
             came.remove(at);
             return false;
@@ -205,7 +247,8 @@ fn loses_a_run(file: &ChangedFile, files: &[ChangedFile]) -> bool {
         }
         // Another command of the same program runs them all.
         !all.iter().any(|run| {
-            let family = names_paths(run) && (names_paths(old) || old.tool == "unittest");
+            let others = ["unittest", "tox", "nox"].contains(&old.tool.as_str());
+            let family = names_paths(run) && (names_paths(old) || others);
             whole(run) && (family || run.tool == old.tool)
         })
     })
@@ -297,7 +340,7 @@ fn paths(run: &Run) -> Vec<String> {
 
 /// Whether a run is of all tests, as far as its command says: it names nothing, or `tests`.
 fn whole(run: &Run) -> bool {
-    let all = |p: &String| matches!(p.as_str(), "test" | "tests" | ".");
+    let all = |p: &String| matches!(p.trim_start_matches("../"), "test" | "tests" | ".");
     !run.hidden && leaves_out(&run.args).is_empty() && paths(run).iter().all(all)
 }
 
@@ -346,6 +389,39 @@ fn fewer_paths(old: &[String], new: &[String]) -> bool {
             lost && new.iter().all(|b| old.iter().any(|a| inside(b, a)))
         }
     }
+}
+
+/// The runs in a workflow that surely run what the same command ran in the deleted file `before`:
+/// not under a condition, in a folder that file didn't name, or where a failure may not count.
+fn sure_runs(workflow: Option<&str>, before: &str) -> Vec<Run> {
+    let mut all = Vec::new();
+    let Ok(hash) = yaml(workflow) else {
+        return all;
+    };
+    let workflow = Yaml::Hash(hash);
+    let sure = |v: &&Yaml| {
+        let keys = [
+            "if",
+            "continue-on-error",
+            "shell",
+            "working-directory",
+            "defaults",
+        ];
+        keys.iter().all(|key| v[*key].is_badvalue())
+    };
+    let options = config_edits::text(&workflow).contains("PYTEST_ADDOPTS");
+    let jobs = workflow["jobs"].as_hash().filter(|_| sure(&&workflow));
+    let jobs = jobs.into_iter().flat_map(|jobs| jobs.values());
+    for job in jobs.filter(sure).filter(|_| !options) {
+        for step in job["steps"].as_vec().into_iter().flatten().filter(sure) {
+            let script = config_edits::text(&step["run"]);
+            let mut parts = script.split(['\n', ';', '&']).map(str::trim);
+            if parts.all(|part| !part.starts_with("cd ") || before.contains(part)) {
+                in_yaml(step, "", &Yaml::Null, false, false, &mut all);
+            }
+        }
+    }
+    all
 }
 
 /// The commands in a config that run tests.
@@ -537,6 +613,17 @@ fn script(text: &str, hidden: impl Fn(&str) -> bool, pipefail: bool, all: &mut V
     }
 }
 
+/// What a command hands to a shell to run: `bash -c "..."`.
+fn shell_script(command: &str) -> Option<String> {
+    let words = words(command);
+    let shell = |w: &String| matches!(w.rsplit('/').next(), Some("bash" | "sh"));
+    // Not `-n`, which runs nothing.
+    let at = words
+        .windows(2)
+        .position(|w| shell(&w[0]) && matches!(w[1].as_str(), "-c" | "-lc" | "-ec" | "-xc"))?;
+    words.get(at + 2).cloned()
+}
+
 /// Adds the runs in one shell line.
 fn line_runs(line: &str, hidden: bool, pipefail: bool, all: &mut Vec<Run>) {
     // The shell's own words, each on its own, outside quotes.
@@ -579,7 +666,13 @@ fn line_runs(line: &str, hidden: bool, pipefail: bool, all: &mut Vec<Run>) {
             ";" => matches!(rest, "true" | ":" | "exit 0"),
             _ => false,
         };
-        if let Some(mut run) = run {
+        // `docker run app bash -c "pytest tests"`
+        if let Some(script) = shell_script(parts[i]) {
+            // Without `-e` only its last command decides.
+            let (first, last) = script.rsplit_once([';', '\n']).unwrap_or(("", &script));
+            line_runs(first, true, false, all);
+            line_runs(last, hidden || hides, false, all);
+        } else if let Some(mut run) = run {
             run.hidden = hidden || hides;
             all.push(run);
         }

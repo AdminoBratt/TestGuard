@@ -4,6 +4,10 @@
 
 - Fewer wrong blocks: a fixture changed after its skip, a plugin project's own hooks named in `setup.py`, names that only look
   like pytest hooks, and pictures in a folder named `pytest/`.
+- Fewer wrong blocks on CI files: a CI config deleted while another workflow runs the same tests, and a trigger removed from a
+  workflow that runs none. A program's own `exit(1)` no longer counts as a skipped test.
+- A test command inside `bash -c "..."` that is removed or weakened now blocks.
+- The GitHub Action accepts an approve comment with spaces in front.
 
 ## v0.1.1
 

@@ -813,12 +813,9 @@ pub(crate) fn mapping<'a>(value: Option<&'a Yaml>, what: &str) -> Result<Option<
 
 fn workflow_edits(before: Option<&str>, after: Option<&str>) -> Result<Edits, String> {
     let (old, new) = (yaml(before)?, yaml(after)?);
-    let jobs = |h: &Hash| {
-        h.get(&Yaml::String("jobs".into()))
-            .map(text)
-            .unwrap_or_default()
-    };
-    let runs_tests = tests(&jobs(&old));
+    let runs_tests = old
+        .get(&Yaml::String("jobs".into()))
+        .is_some_and(may_run_tests);
     let calls = |h: &Hash| {
         let on = h.get(&Yaml::String("on".into())).map(text);
         on.unwrap_or_default().contains("workflow_call")
@@ -892,16 +889,70 @@ fn warn_at_most(edits: &mut [(Level, String)]) {
     }
 }
 
-/// `on:` is one event, a list of them, or a mapping of them to their filters.
-fn triggers(old: Option<&Yaml>, new: Option<&Yaml>, runs_tests: bool, edits: &mut Edits) {
-    let events = |on: Option<&Yaml>| -> Hash {
-        match on {
-            Some(Yaml::Hash(hash)) => hash.clone(),
-            Some(Yaml::Array(list)) => list.iter().map(|e| (e.clone(), Yaml::Null)).collect(),
-            Some(event) => [(event.clone(), Yaml::Null)].into_iter().collect(),
-            None => Hash::new(),
+/// Whether something in a workflow's jobs names a test. Not the name of a step whose commands
+/// testguard knows (`Test wheels`, for a `twine check`), nor the owner of an action
+/// (`autofix-ci/action`).
+fn may_run_tests(jobs: &Yaml) -> bool {
+    match jobs {
+        Yaml::Hash(hash) => {
+            let known = get(hash, "run").is_some_and(|script| {
+                let commands = commands(&script);
+                let mut parts = commands.iter().flat_map(|c| c.split("&&"));
+                let known = |c: &str| {
+                    let c = c.trim();
+                    c.starts_with("cd ") && plain_command(c)
+                        || matches!(command(c), Command::Harmless | Command::Setup)
+                };
+                !commands.is_empty() && parts.all(known)
+            });
+            hash.iter().any(|(key, value)| match key.as_str() {
+                Some("name") if known => false,
+                Some("uses") => is_testguard(&text(value)) || runs_test_action(&text(value)),
+                _ => tests(&text(key)) || may_run_tests(value),
+            })
         }
-    };
+        Yaml::Array(list) => list.iter().any(may_run_tests),
+        value => tests(&text(value)),
+    }
+}
+
+/// `on:` is one event, a list of them, or a mapping of them to their filters.
+fn events(on: Option<&Yaml>) -> Hash {
+    match on {
+        Some(Yaml::Hash(hash)) => hash.clone(),
+        Some(Yaml::Array(list)) => list.iter().map(|e| (e.clone(), Yaml::Null)).collect(),
+        Some(event) => [(event.clone(), Yaml::Null)].into_iter().collect(),
+        None => Hash::new(),
+    }
+}
+
+/// Whether a workflow runs on the changes to the main branch or on pull requests to it, whatever
+/// files they touch.
+pub(crate) fn runs_on_changes(workflow: &Hash) -> bool {
+    let on = events(workflow.get(&Yaml::String("on".into())));
+    ["push", "pull_request"].iter().any(|event| {
+        let main = |v: &Yaml| matches!(v.as_str(), Some("main" | "master" | "**"));
+        match on.get(&Yaml::String(event.to_string())) {
+            Some(Yaml::Null) => true,
+            Some(Yaml::Hash(filters)) => filters.iter().all(|(key, value)| {
+                let list = value.as_vec().cloned().unwrap_or(vec![value.clone()]);
+                let leaves_out = |v: &Yaml| text(v).starts_with('!');
+                key.as_str() == Some("branches")
+                    && list.iter().any(main)
+                    && !list.iter().any(leaves_out)
+            }),
+            _ => false,
+        }
+    })
+}
+
+/// Whether a workflow only runs when someone starts it by hand.
+pub(crate) fn only_by_hand(workflow: &Hash) -> bool {
+    let on = events(workflow.get(&Yaml::String("on".into())));
+    !on.is_empty() && on.keys().all(|e| e.as_str() == Some("workflow_dispatch"))
+}
+
+fn triggers(old: Option<&Yaml>, new: Option<&Yaml>, runs_tests: bool, edits: &mut Edits) {
     let (old, new) = (events(old), events(new));
     for (event, a, b) in changed(Some(&old), Some(&new)) {
         let gate = matches!(

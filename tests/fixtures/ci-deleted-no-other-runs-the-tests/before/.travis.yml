@@ -1,0 +1,4 @@
+language: python
+install: pip install tox
+script:
+  - cd testdir && python -m pytest -v --cov=pay --cov-fail-under=93 ../tests

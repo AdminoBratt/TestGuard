@@ -72,7 +72,7 @@ runs:
           gh api "repos/$REPO/issues/$PR/comments?per_page=100" --paginate --jq '.[]
             | select(.user.type == "User" and .created_at == .updated_at) | .user.login as $who
             | .body | split("\n")[]
-            | select(test("^testguard approve [0-9a-f]{40}([0-9a-f]{24})?\\s*$"))
+            | select(test("^[ \\t]*testguard approve [0-9a-f]{40}([0-9a-f]{24})?\\s*$"))
             | "\($who) \(.)"' > "$RUNNER_TEMP/testguard-approval-comments"
           # Only listed approvers count, so an agent's own account with write access can't
           # approve its own change (ADR 0035). Logins are case-insensitive; none listed, none count.
