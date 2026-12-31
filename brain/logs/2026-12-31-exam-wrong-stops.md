@@ -52,7 +52,7 @@ What is left of the 64, for the next thread:
 2. **slotscheck, 4 commits: every test "gains a skip" when one test is added** to `tests/src/test_cli.py`. It doesn't happen with that file alone in a repo, so the cause is in another file (its `conftest.py` or an import).
 3. After those, a new exam on projects nobody has read is the only fair number.
 
-**Don't merge before Admino has pushed the v0.1.1 tag:** the tag is taken from `main`.
+Merges after the v0.1.1 tag (pushed 2026-12-31), so it is for the version after it.
 
 Scripts and results: `testguard/mining/exam-wrong-stops-2026-12-31/` in the project files.
 
