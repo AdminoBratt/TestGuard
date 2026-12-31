@@ -81,6 +81,7 @@ jobs:
           set -euo pipefail
           # unpacked, not installed: the Intel Mac wheel does not fit the Apple silicon runner's Python
           python -m zipfile -e wheels/*.whl unpacked
+          chmod +x unpacked/testguard-*.data/scripts/testguard*  # zip extraction drops the executable bit
           out=$(unpacked/testguard-*.data/scripts/testguard* --version)
           echo "$out"
           grep -qx "testguard $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" <<<"$out"
