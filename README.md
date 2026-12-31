@@ -194,7 +194,11 @@ it can't read, such as a typo in the key, blocks.
 
 A Stop hook runs when the agent says it's done. With TestGuard there, an agent that weakened
 a test is sent back to work with the findings instead of finishing. [Install](#install) the
-binary on your `PATH`, then add this to your repo's `.claude/settings.json`:
+binary on your `PATH`, then run `testguard init` in your repo. It adds the three hooks below to
+`.claude/settings.json`, keeps what is already in that file, does nothing the second time, and
+changes nothing if the file isn't valid JSON. The file is protected, so `testguard check` then
+reports that edit until you approve it (`testguard approve` in a terminal, or a maintainer's PR
+comment in CI), and the Stop hook holds an agent back until then. It writes the repo's root file, from any folder inside it. Claude Code runs these commands in a POSIX shell (Git Bash on Windows), because they use `||`. Or add this by hand:
 
 ```json
 {
