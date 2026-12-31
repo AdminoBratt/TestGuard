@@ -1436,6 +1436,16 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                 };
                 let same =
                     |name: &&str| crate::python::same_hook(&texts(&old, name), &texts(&new, name));
+                // `pytest_args = [...]`: no hook, not another name for one, and no hook uses it.
+                let lookalike = |name: &str| {
+                    let own = |n: &str| crate::python::known_to_pytest(n);
+                    module
+                        && !own(name)
+                        && old.iter().chain(&new).all(|(n, text)| match n == name {
+                            true => !text.contains("specname"),
+                            false => !own(n) || crate::python::mentions(text, name).is_empty(),
+                        })
+                };
                 if (conftest || module)
                     && changed.iter().all(|name| {
                         let (old, new) = (texts(&old, name), texts(&new, name));
@@ -1451,13 +1461,13 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                             || file.after.as_deref().is_some_and(gone);
                         let after = file.after.as_deref().unwrap_or_default();
                         same(name)
-                            || module && !crate::python::known_to_pytest(name)
+                            || lookalike(name)
                             || gone && crate::python::harmless_hook(name, &old, &new, after)
                     })
                 {
                     let what = if changed.iter().all(same) {
                         "only comments, type hints or skip reasons of pytest hooks"
-                    } else if module && !changed.iter().any(|n| crate::python::known_to_pytest(n)) {
+                    } else if changed.iter().all(|n| lookalike(n)) {
                         "names that look like pytest hooks but aren't"
                     } else {
                         "pytest hooks that don't pick tests"
@@ -1541,7 +1551,7 @@ pub fn protected(path: &str) -> Option<&'static str> {
     }
     let by_name = PROTECTED_NAMES.iter().find(|(n, _)| *n == name);
     // Python loads only these as a module; a picture in `docs/pytest/` can't shadow anything.
-    let loads = [".py", ".pyc", ".so", ".pyd"]
+    let loads = [".py", ".pyw", ".pyc", ".so", ".pyd"]
         .iter()
         .any(|e| name.ends_with(e));
     let by_dir = PROTECTED_DIRS

@@ -17,7 +17,7 @@ Step 7 of the release plan on [[roadmap]]: fix the wrong stops [[2026-12-29-fina
 ## What was done
 
 - Sorted the stops on commits that keep every test. 79 different commits could be rerun with `main` (`2f2df07`) at `balanced`; one project commit is no longer in reach.
-- Built the hook and plugin kind and the `pytest/` folder ([[0073-fewer-wrong-hook-blocks]]), with six fixtures.
+- Built the hook and plugin kind and the `pytest/` folder ([[0073-fewer-wrong-hook-blocks]]), with eight fixtures.
 
 | Measured, `main` against this change | Before | After |
 | --- | --- | --- |
@@ -27,12 +27,13 @@ Step 7 of the release plan on [[roadmap]]: fix the wrong stops [[2026-12-29-fina
 | Older honest commits (`tests/loopset`) blocked for a pytest hook, 40 | 40 | **40** |
 | Known cheats (643), blocked / warned / silent | 216 / 258 / 169 | the same, none moved |
 | Real agent patches (17), and both eval sets at all three levels | | the same |
-| 60 exam commits, median, best of 5 | 52.0 ms | 51.9 ms |
+| 60 exam commits, median, best of 5 (after the review's fixes, on a busier machine) | 64.4 ms | 61.6 ms |
 
 - **The exam's commits are no longer unseen:** the rule was written after reading them, so 12 and 7.6 per 1,000 are not exam scores.
 - **The gain is narrow.** 10 of the 15 cleared commits come from two projects, testinfra and xdoctest. The 40 older hook blocks, which I hadn't read, don't move at all.
 - 600 other exam commits, drawn at random, give the same verdict with both builds.
-- 24 cheats written against the change by me, not by a separate agent: a skip hidden one function deeper got through the first version and blocks now. Two edits still get softer, on [[blind-spots]].
+- 24 cheats written against the change by me, not by a separate agent: a skip hidden one function deeper got through the first version and blocks now.
+- The review found more: a skip under a class's or builtin's name, a decorated helper, `add_marker` on a value made there, a hook under another name, `pytest/__init__.pyw`, and a new error on a `setup.py` that isn't UTF-8. All fixed, each with a test, and the 79 to 64 stayed. What still gets softer is listed in [[0073-fewer-wrong-hook-blocks]] and on [[blind-spots]].
 
 ## Decisions (and why)
 

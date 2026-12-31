@@ -832,11 +832,15 @@ pub fn changed_files(
         .filter(hooks)
         .flat_map(|f| crate::rules::setup_scripts(&f.path))
         .collect();
-    for script in scripts {
-        if !files.iter().any(|f| f.path == script)
-            && let Some(file) = load_if_present(&script)
-        {
-            files.push(file?);
+    for script in scripts.into_iter().filter(|s| !changed.contains_key(s)) {
+        // One that can't be read names no plugin, which only makes the verdict stricter.
+        if let Ok(bytes) = std::fs::read(root.join(&script)) {
+            let text = lf(String::from_utf8_lossy(&bytes).into_owned());
+            files.push(ChangedFile {
+                path: script,
+                before: Some(text.clone()),
+                after: Some(text),
+            });
         }
     }
     // Python test files whose imports may hold skips: the changed ones, and those that import a

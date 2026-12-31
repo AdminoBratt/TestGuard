@@ -2820,3 +2820,23 @@ fn init_adds_the_hooks_once_and_leaves_a_broken_file_alone() {
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("testguard 0."));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A `setup.py` only says whose plugin a module is, so one in another encoding is no error.
+#[test]
+fn a_setup_py_in_another_encoding_is_read() {
+    let test = "import pytest_mock\n\n\ndef test_a():\n    assert 1 == 1\n";
+    let dir = repo("latin-setup", &[("tests/test_a.py", test)]);
+    let latin = b"# caf\xe9\nfrom setuptools import setup\nsetup(name=\"x\")\n";
+    fs::write(dir.join("setup.py"), latin).unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "setup"]);
+    git(&dir, &["checkout", "-q", "-b", "work"]);
+    fs::write(
+        dir.join("tests/test_a.py"),
+        format!("{test}    assert 2 == 2\n"),
+    )
+    .unwrap();
+    let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    let text = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned());
+    assert_eq!((out.status.code(), text.concat().as_str()), (Some(0), ""));
+}

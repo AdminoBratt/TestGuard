@@ -668,8 +668,25 @@ fn calls(code: &str) -> Vec<String> {
         .collect()
 }
 
+/// The lines that give `name` a meaning, other than a plain import or a `class`: `name = ...`,
+/// `a, name: T = ...`, `import skip as name`, `with open(path) as name:`, `for name in ...`, `def name`.
+fn bindings<'t>(text: &'t str, name: &str) -> Vec<&'t str> {
+    let binds = |line: &&str| {
+        mentions(line, name).iter().any(|at| {
+            let before = line[..*at].trim_end();
+            let assigned = line[*at..].contains('=') && !before.contains(['=', '(']);
+            before.ends_with(" as")
+                || before.ends_with("def")
+                || before.starts_with("for ")
+                || assigned
+        })
+    };
+    text.lines().map(str::trim).filter(binds).collect()
+}
+
 /// Whether a call by this name in a conftest helper can't skip a test: a builtin, a class, a
 /// method of a value the code made itself, or a function `module` defines that calls only such.
+/// shortcut: an imported class is trusted by its capital letter, see brain/maps/blind-spots.md
 fn cannot_skip(call: &str, code: &str, module: &str) -> bool {
     let plain = [
         "str",
@@ -694,26 +711,40 @@ fn cannot_skip(call: &str, code: &str, module: &str) -> bool {
         "time.time",
         "time.monotonic",
     ];
-    // `Client(url)` makes a value, but `Stop = pytest.skip` may stand above it.
+    // `Client(url)` makes a value.
     let class = call.starts_with(|c: char| c.is_ascii_uppercase())
         && call.contains(|c: char| c.is_ascii_lowercase())
         && !call.contains('.')
-        && !call.to_lowercase().contains("skip")
-        && !module.contains(&format!("{call} = "));
-    if class || plain.contains(&call) {
+        && !call.to_lowercase().contains("skip");
+    let root = call.split('.').next().unwrap_or_default();
+    // But not after `Client = pytest.skip`.
+    let renamed = || {
+        [code, module]
+            .iter()
+            .any(|text| !bindings(text, root).is_empty())
+    };
+    if (class || plain.contains(&call)) && !renamed() {
         return true;
     }
     if let Some((object, method)) = call.split_once('.') {
         // `key = folder.join("key")` or `with open(path) as f:`, but not `p = pytest`.
-        let made = |line: &str| match line.strip_prefix(&format!("{object} = ")) {
+        let made = |line: &&str| match line.strip_prefix(&format!("{object} = ")) {
+            Some(value) if value.starts_with(['[', '{', '"', '\'']) => {
+                !value.contains("][") && !value.contains("}[")
+            }
             Some(value) => {
-                value.starts_with(['[', '{', '"', '\''])
-                    || !value.starts_with('(') && value.contains('(')
+                !value.starts_with('(') && value.contains('(') && value.ends_with(['(', ')'])
             }
             None => line.contains('(') && line.ends_with(&format!(" as {object}:")),
         };
-        return !["skip", "xfail", "exit"].iter().any(|w| method.contains(w))
-            && (object.is_empty() || code.lines().any(|l| made(l.trim())));
+        let reaches = ["skip", "xfail", "exit", "marker", "getfixture"];
+        return !reaches.iter().any(|w| method.contains(w))
+            && (object.is_empty() || {
+                let mut bound = bindings(code, object);
+                // `args += [...]` adds to what it already was.
+                bound.retain(|line| !line.starts_with(&format!("{object} += ")));
+                !bound.is_empty() && bound.iter().all(made)
+            });
     }
     let (Ok(tree), Ok(skips)) = (parse(module), SKIPS.as_ref()) else {
         return false;
@@ -736,7 +767,10 @@ fn cannot_skip(call: &str, code: &str, module: &str) -> bool {
             let rest = [&module[..d.start_byte()], &module[d.end_byte()..]].concat();
             let body = d.child_by_field_name("body");
             let body = body.map_or("", |b| &module[b.byte_range()]);
-            skip_calls(skips, *d, module) == 0
+            // A decorator can run anything.
+            d.parent()
+                .is_none_or(|p| p.kind() != "decorated_definition")
+                && skip_calls(skips, *d, module) == 0
                 && calls(body)
                     .iter()
                     .all(|c| c.is_empty() || cannot_skip(c, body, &rest))
@@ -5336,6 +5370,16 @@ mod tests {
                 false,
             ),
             ("Stop(path)", "Stop = pytest.skip\n", false),
+            ("Stop(path)", "Stop: object = pytest.skip\n", false),
+            ("Stop(path)", "N, Stop = 1, pytest.skip\n", false),
+            ("Stop(path)", "from pytest import skip as Stop\n", false),
+            ("Stop(path)", "def Stop(tool):\n    bail(tool)\n", false),
+            ("Stop(path)", "class Stop:\n    pass\n", true),
+            ("open(path)", "open = pytest.skip\n", false),
+            ("open(path)", "from pytest import skip as open\n", false),
+            ("time.sleep(1)", "import fake as time\n", false),
+            ("time.sleep(1)", "import time\n", true),
+            ("start(path)", &format!("@guard\n{start}"), false),
             ("open(path).read()", start, true),
             ("ci.start(path)", start, false),
             ("request.getfixturevalue(path)", start, false),
@@ -5360,6 +5404,13 @@ mod tests {
             ("key = pytest", "key.fail(tool)", false),
             ("key = (pytest)", "key.fail(tool)", false),
             ("key = [tool]", "key.append(path)", true),
+            ("key = [tool]\n    key += [path]", "key.append(path)", true),
+            ("key += [path]", "key.append(path)", false),
+            ("key = [ci][0]", "key.append(path)", false),
+            ("key = len(tool) and ci", "key.append(path)", false),
+            ("key = open(\"a\")\n    key = ci", "key.append(path)", false),
+            ("key = str(tool)", "key.add_marker(tool)", false),
+            ("key = str(tool)", "key.getfixturevalue(tool)", false),
             ("@ci", "key.append(path)", false),
         ] {
             let new = helper.replace(
