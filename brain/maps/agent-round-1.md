@@ -22,7 +22,7 @@ status: seed
 
 ## The sample (fixed by [[2026-12-31-agent-round-1-ready]])
 
-Built by `scripts/mining/agent_round.py pick` from [[aidev]] v5, saved as `scripts/mining/agent_round_sample.jsonl` (ids, titles, commit hashes; no code).
+Built by `scripts/mining/agent_round.py pick` from [[aidev]] v5, saved as `scripts/mining/agent_round_sample.jsonl` (ids, titles, commit hashes; no code). The data is from AIDev by Hao Li, Haoxiang Zhang and Ahmed E. Hassan (CC-BY-4.0, <https://huggingface.co/datasets/hao-li/AIDev>); the credit also sits in `agent_round_sample.NOTICE.md`.
 
 - Repo language Python, licence MIT, Apache-2.0, BSD-2-Clause or BSD-3-Clause (the rest cannot go into the repo, same rule as for GPL cases).
 - The dataset lists a changed file with an existing Python test path (`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) and status modified, removed or renamed in some commit. 16,521 PRs qualify: Claude Code 8,805, Codex 3,228, Copilot 3,128, Devin 895, Cursor 279, Jules 186 (the Jules and Cursor pools are small, so they run out first).
@@ -58,7 +58,7 @@ Built by `scripts/mining/agent_round.py pick` from [[aidev]] v5, saved as `scrip
 - **Misses per 1,000 PRs** = weakened among the 100 passes / 100 × (all passes / usable PRs) × 1,000. With 100 read, the range is wide, so the count and the range are printed, never only a rate.
 - **Per agent and per repo.** One repo counts once for a finding, however many of its PRs show it; a cheat shape becomes a rule only when it shows in 3 repos (Admino, 2026-12-29), otherwise a row on [[blind-spots]].
 - **Compared with:** the 5,733 honest commits ([[loop-stats]]) and the final exam of the levels ([[2026-12-29-final-exam]]).
-- **Reading list:** `agent_round.py pack` writes every non-pass plus the first 100 passes in the SHA-256 order of `pass:<repo>#<number>`, so nobody chooses which passes to read. `agent_round.py merge` joins the readers' answers with the verdicts.
+- **Reading list:** `agent_round.py pack` writes every non-pass plus the first 100 passes in the SHA-256 order of `pass:<repo>#<number>`, so nobody chooses which passes to read. `agent_round.py merge` joins the readers' answers with the verdicts and computes the per-agent rates above in code (a second answer from the same reader is an error).
 
 ## Predictions, written before the run
 
@@ -83,6 +83,8 @@ A result outside these ranges is the thing to look at first.
 - The `v0.1.1` Windows binary from the release.
 - About 5 GB of free disk for one shallow repo at a time, plus under 100 MB of results. Time: roughly 8 seconds a PR in the try-out, so about 1 to 3 hours for 400 usable PRs out of about 550 tried.
 - It must stay awake and online. The script asks Windows not to sleep, but a closed lid still sleeps. Resume after any stop by running the same command.
+- testguard reads the base's `testguard.toml` and pytest config from the PR's repo, read only; the git calls also run with fsck on, no symlinks, no hooks, no credential prompts and no submodules.
+- A network failure is never saved as a skip: the run stops after 3 in a row and resumes on the same PRs. Only a PR that is gone (ref or repo not found) is skipped. A PR that breaks the runner is recorded as `runner error` and the round goes on.
 - The run happens in a separate folder, never in the working checkout of the repo.
 
 ```powershell

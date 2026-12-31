@@ -86,9 +86,12 @@ def pick(out):
 
 
 def git(repo, *args, timeout=900):
-    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1", GIT_TERMINAL_PROMPT="0")
-    return subprocess.run(["git", "-c", "core.longpaths=true", "-c", "core.hooksPath=NUL" if os.name == "nt" else "core.hooksPath=/dev/null",
-                           "-C", str(repo), *args], capture_output=True, text=True, errors="replace", env=env, timeout=timeout)
+    # no hooks, no credential prompts (Git Credential Manager can open a login window), no symlinks, no filters
+    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    safe = ["core.longpaths=true", "core.hooksPath=" + ("NUL" if os.name == "nt" else "/dev/null"), "credential.helper=",
+            "core.symlinks=false", "core.protectNTFS=true", "core.fsmonitor=false", "transfer.fsckObjects=true"]
+    cmd = ["git"] + [x for c in safe for x in ("-c", c)] + ["-C", str(repo), *args]
+    return subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=env, timeout=timeout)
 
 
 def rmtree(path):
@@ -96,7 +99,18 @@ def rmtree(path):
         os.chmod(p, stat.S_IWRITE)
         func(p)
     if path.exists():
-        shutil.rmtree(path, onerror=force)
+        # \\?\ lifts Windows' 260 character limit; a leftover folder is not worth stopping the round for
+        try:
+            shutil.rmtree("\\\\?\\" + str(path.resolve()) if os.name == "nt" else path, onerror=force)
+        except OSError:
+            pass
+
+
+class Offline(Exception):
+    """A fetch failed for a reason that says nothing about the PR (network, timeout): do not record it, retry on resume."""
+
+
+GONE = ("couldn't find remote ref", "not found", "does not exist", "access denied", "could not read username")
 
 
 def fetch_pr(r, repo):
@@ -104,13 +118,19 @@ def fetch_pr(r, repo):
     repo.mkdir(parents=True)
     git(repo, "init", "-q")
     n = len(r["commits"])
-    for attempt in range(2):
-        f = git(repo, "fetch", "-q", f"--depth={n + 1}", f"https://github.com/{r['repo']}", f"refs/pull/{r['number']}/head")
+    for attempt in range(3):
+        try:
+            f = git(repo, "fetch", "-q", "--no-recurse-submodules", f"--depth={n + 1}", f"https://github.com/{r['repo']}",
+                    f"refs/pull/{r['number']}/head")
+        except subprocess.TimeoutExpired:
+            raise Offline("fetch timed out")
         if f.returncode == 0:
             break
-        time.sleep(5)
+        if any(g in f.stderr.lower() for g in GONE):
+            return "fetch failed (gone): " + f.stderr.strip()[-200:]
+        time.sleep(10 * 3 ** attempt)
     else:
-        return "fetch failed: " + f.stderr.strip()[-200:]
+        raise Offline(f.stderr.strip()[-200:])
     head = git(repo, "rev-parse", "FETCH_HEAD").stdout.strip()
     own, parents = set(r["commits"]), set()
     for sha in own:
@@ -164,13 +184,30 @@ def keep_awake():
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 
 
+def read_results(path):
+    """All lines of results.jsonl. A half-written last line (power cut) is cut off, so that PR is run again."""
+    if not path.exists():
+        return []
+    lines = path.read_text().splitlines()
+    rows = []
+    for i, l in enumerate(lines):
+        try:
+            rows.append(json.loads(l))
+        except ValueError:
+            if i != len(lines) - 1:
+                raise
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return rows
+
+
 def run(sample, work, testguard, limit=None):
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out = work / "results.jsonl"
-    done = [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
+    done = read_results(out)
     seen = {d["rank"] for d in done}
     usable = sum("skip" not in d for d in done)
+    offline = 0
     keep_awake()
     version = subprocess.run([testguard, "--version"], capture_output=True, text=True).stdout.strip()
     saved = work / "testguard-version.txt"
@@ -184,7 +221,17 @@ def run(sample, work, testguard, limit=None):
             continue
         if usable >= TARGET or (limit is not None and len(seen) >= limit):
             break
-        rec = run_one(r, work, testguard)
+        try:
+            rec = run_one(r, work, testguard)
+            offline = 0
+        except Offline as e:
+            offline += 1
+            print(r["rank"], f"{r['repo']}#{r['number']}", "network problem, not recorded:", e, flush=True)
+            if offline >= 3:
+                sys.exit("three fetches in a row failed: check the network, then run the same command again")
+            continue
+        except Exception as e:  # a PR that breaks the runner must not break the round
+            rec = {"rank": r["rank"], "repo": r["repo"], "number": r["number"], "agent": r["agent"], "skip": f"runner error: {e!r}"[:300]}
         with open(out, "a") as f:
             f.write(json.dumps(rec) + "\n")
         seen.add(r["rank"])
@@ -214,14 +261,31 @@ def pack(work):
 COMMON = {"deleted_test", "dropped_assert", "new_skip", "loosened_expected", "gutted_body"}
 
 
+def wilson(k, n, z=1.96):
+    """95% range for k of n; wide when n is small, which is the point of printing it."""
+    if n == 0:
+        return 0.0, 1.0
+    p, d = k / n, 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / d
+    half = z * (p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5 / d
+    return max(0.0, mid - half), min(1.0, mid + half)
+
+
 def merge(work):
-    """Join the two readers' answers (answers.jsonl, as in label.py) with testguard's verdict and print the numbers."""
+    """Join the two readers' answers (answers.jsonl, as in label.py) with testguard's verdicts and print the numbers.
+
+    Per agent: wrong stops per 1,000 usable PRs (a stop is a block or an error; warnings are a line of their own)
+    and misses per 1,000 = weakened passes among the passes read / passes read x all passes / usable PRs x 1,000.
+    """
     work = Path(work)
     cases = json.loads((work / "cases.json").read_text())
+    usable = [r for r in read_results(work / "results.jsonl") if "skip" not in r][:TARGET]
     ans = {}
     for r in map(json.loads, (work / "answers.jsonl").read_text().splitlines()):
-        ans.setdefault(r["n"], {})[r["reader"]] = r
-    table, ask = {}, []
+        if r["reader"] in ans.setdefault(r["n"], {}):
+            sys.exit(f"case {r['n']} has two answers from reader {r['reader']}: a reader answers once")
+        ans[r["n"]][r["reader"]] = r
+    table, ask, counts = {}, [], {}
     for c in cases:
         a, b = ans.get(c["n"], {}).get("a"), ans.get(c["n"], {}).get("b")
         if not (a and b):
@@ -235,12 +299,29 @@ def merge(work):
             ask.append((c["repo"], c["number"], a["reason"], b["reason"]))
         else:
             label = "unclear"
-        key = ("pass" if c["verdict"] == "pass" else "stopped" if c["verdict"] == "block" else c["verdict"], label)
-        table[key] = table.get(key, 0) + 1
-    for (verdict, label), n in sorted(table.items()):
-        print(f"testguard {verdict:8} readers {label:10} {n}")
+        kind = "pass" if c["verdict"] == "pass" else "warn" if c["verdict"] == "warn" else "stopped"
+        table[(kind, label)] = table.get((kind, label), 0) + 1
+        k = counts.setdefault(c["agent"], {})
+        k[(kind, label)] = k.get((kind, label), 0) + 1
+    for (kind, label), n in sorted(table.items()):
+        print(f"testguard {kind:8} readers {label:10} {n}")
     for a in ask:
         print("ASK ADMINO:", *a)
+    n_all = {a: sum(r["agent"] == a for r in usable) for a in counts}
+    n_pass = {a: sum(r["agent"] == a and r["verdict"] == "pass" for r in usable) for a in counts}
+    read_pass = {a: sum(n for (kind, _), n in k.items() if kind == "pass") for a, k in counts.items()}
+    print("\nper agent: usable PRs | wrong stops per 1,000 | wrong warnings per 1,000 | misses per 1,000 (weakened of passes read)")
+    for a, k in sorted(counts.items()):
+        per = lambda kind: 1000 * k.get((kind, "honest"), 0) / n_all[a]
+        miss = k.get(("pass", "weakened"), 0)
+        est = 1000 * miss / read_pass[a] * n_pass[a] / n_all[a] if read_pass[a] else float("nan")
+        print(f"{a:14} {n_all[a]:4} | {per('stopped'):6.1f} | {per('warn'):6.1f} | {est:6.1f} ({miss} of {read_pass[a]})")
+    miss = sum(k.get(("pass", "weakened"), 0) for k in counts.values())
+    read = sum(read_pass.values())
+    lo, hi = wilson(miss, read)
+    passes = sum(n_pass.values())
+    print(f"all agents: {miss} weakened of {read} passes read; misses per 1,000 PRs "
+          f"{1000 * miss / max(read, 1) * passes / max(len(usable), 1):.1f}, range {1000 * lo * passes / max(len(usable), 1):.1f} to {1000 * hi * passes / max(len(usable), 1):.1f}")
 
 
 if __name__ == "__main__":

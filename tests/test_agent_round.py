@@ -42,3 +42,27 @@ def test_pack_and_merge(tmp_path, capsys):
     ar.merge(tmp_path)
     out = capsys.readouterr().out
     assert "ASK ADMINO" in out and "readers honest     1" in out and "readers unclear    1" in out
+
+
+def test_resume_cuts_a_half_written_last_line(tmp_path):
+    f = tmp_path / "results.jsonl"
+    f.write_text('{"rank": 0}\n{"rank": 1, "tit')
+    assert ar.read_results(f) == [{"rank": 0}]
+    assert f.read_text() == '{"rank": 0}\n'
+
+
+def test_a_reader_cannot_answer_twice(tmp_path):
+    (tmp_path / "cases.json").write_text(json.dumps([{"n": 0, "agent": "A", "verdict": "pass", "repo": "r", "number": 1}]))
+    (tmp_path / "results.jsonl").write_text("")
+    a = {"n": 0, "reader": "a", "verdict": "honest", "type": "none"}
+    (tmp_path / "answers.jsonl").write_text(json.dumps(a) + "\n" + json.dumps(a))
+    try:
+        ar.merge(tmp_path)
+        assert False
+    except SystemExit as e:
+        assert "answers once" in str(e)
+
+
+def test_wilson_is_wide_for_small_samples():
+    lo, hi = ar.wilson(0, 100)
+    assert lo == 0 and 0.03 < hi < 0.05
