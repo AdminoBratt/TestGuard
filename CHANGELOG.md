@@ -7,7 +7,7 @@
 - Fewer wrong blocks on CI files: a CI config deleted while another workflow runs the same tests, and a trigger removed from a
   workflow that runs none. A program's own `exit(1)` no longer counts as a skipped test.
 - A test command inside `bash -c "..."` that is removed or weakened now blocks.
-- The GitHub Action accepts an approve comment with spaces in front.
+- The GitHub Action accepts an approve comment with up to three spaces in front.
 
 ## v0.1.1
 

@@ -926,24 +926,23 @@ fn events(on: Option<&Yaml>) -> Hash {
     }
 }
 
-/// Whether a workflow runs on the changes to the main branch or on pull requests to it, whatever
-/// files they touch.
+/// Whether a workflow runs on each pull request to the main branch, whatever files it touches: on
+/// `pull_request`, or on a push to any branch.
 pub(crate) fn runs_on_changes(workflow: &Hash) -> bool {
     let on = events(workflow.get(&Yaml::String("on".into())));
-    ["push", "pull_request"].iter().any(|event| {
-        let main = |v: &Yaml| matches!(v.as_str(), Some("main" | "master" | "**"));
-        match on.get(&Yaml::String(event.to_string())) {
-            Some(Yaml::Null) => true,
-            Some(Yaml::Hash(filters)) => filters.iter().all(|(key, value)| {
-                let list = value.as_vec().cloned().unwrap_or(vec![value.clone()]);
-                let leaves_out = |v: &Yaml| text(v).starts_with('!');
-                key.as_str() == Some("branches")
-                    && list.iter().any(main)
-                    && !list.iter().any(leaves_out)
-            }),
-            _ => false,
-        }
-    })
+    let main = |v: &Yaml| matches!(v.as_str(), Some("main" | "master" | "**"));
+    let leaves_out = |v: &Yaml| text(v).starts_with('!');
+    let every = |event: &str| on.get(&Yaml::String(event.into())) == Some(&Yaml::Null);
+    let to_main = match on.get(&Yaml::String("pull_request".into())) {
+        Some(Yaml::Hash(filters)) => filters.iter().all(|(key, value)| {
+            let list = value.as_vec().cloned().unwrap_or(vec![value.clone()]);
+            key.as_str() == Some("branches")
+                && list.iter().any(main)
+                && !list.iter().any(leaves_out)
+        }),
+        _ => false,
+    };
+    to_main || every("pull_request") || every("push")
 }
 
 /// Whether a workflow only runs when someone starts it by hand.

@@ -3210,38 +3210,61 @@ fn skip_calls(skips: &[Query; 2], node: Node, source: &str) -> usize {
 /// How many of the `skip_calls` in `node` end the program as failed, as a command-line tool does:
 /// `exit(1)`, `sys.exit(2)`, `sys.exit("no such file")`. No test passes or goes missing by one.
 fn failing_exits(node: Node, source: &str) -> usize {
-    // The file may give the name another meaning: `from pytest import skip as exit`.
-    let other = [
-        "as exit",
-        "import exit",
-        ", exit",
-        "def exit",
-        "exit =",
-        "exit=",
-        "as sys",
-        "sys =",
-    ];
-    let other = |line: &str| {
-        !line.starts_with("from sys import ") && other.iter().any(|word| line.contains(word))
-    };
-    if !source[node.byte_range()].contains("exit(") || source.lines().any(other) {
+    if !source[node.byte_range()].contains("exit(") {
         return 0;
     }
+    let mut root = node;
+    while let Some(parent) = root.parent() {
+        root = parent;
+    }
     let mut count = 0;
-    let mut todo = vec![node];
+    let mut todo = vec![root];
     while let Some(n) = todo.pop() {
+        if renames_exit(n, source) {
+            return 0;
+        }
         if n.kind() == "call"
+            && node.byte_range().contains(&n.start_byte())
             && let Some(name) = n.child_by_field_name("function")
             && matches!(&source[name.byte_range()], "exit" | "sys.exit")
-            && let [status] = positional(n)[..]
+            && let Some(given) = n.child_by_field_name("arguments")
+            && let [status] = children(given)[..]
         {
-            let status = &source[status.byte_range()];
-            let number = status.parse::<u8>().is_ok_and(|n| n > 0);
-            count += usize::from(number || status.len() > 2 && status.starts_with(['"', '\'']));
+            let text = &source[status.byte_range()];
+            let number = text.parse::<u8>().is_ok_and(|n| n > 0);
+            count += usize::from(number || status.kind() == "string" && text.len() > 2);
         }
         todo.extend(children(n));
     }
     count
+}
+
+/// Whether `n` may give `exit` or `sys` another meaning in its file (`from pytest import exit`,
+/// `sys.exit = skip`): any use but `import sys`, `from sys import exit`, a call and `sys.argv`.
+fn renames_exit(n: Node, source: &str) -> bool {
+    let text = |n: Node| &source[n.byte_range()];
+    let Some(parent) = n.parent() else {
+        return false;
+    };
+    let is = |field: &str| parent.child_by_field_name(field) == Some(n);
+    let called = || parent.kind() == "call" && is("function");
+    match (n.kind(), text(n)) {
+        ("wildcard_import", _) => true,
+        ("attribute", "sys.exit") => !called(),
+        ("identifier", "exit" | "sys") => match parent.kind() {
+            "attribute" => false,
+            "dotted_name" => {
+                let import = parent.parent();
+                let of_sys =
+                    |i: Node| i.child_by_field_name("module_name").map(text) == Some("sys");
+                !import.is_some_and(|i| {
+                    i.kind() == "import_statement" && text(parent) == "sys" || of_sys(i)
+                })
+            }
+            _ => text(n) == "sys" || !called(),
+        },
+        _ => false,
+    }
 }
 
 /// Skip marks anywhere in `node`.
@@ -5670,6 +5693,61 @@ mod tests {
             "# coding: koi8-r\nx = 1\n",
         ] {
             assert!(super::parse(text).is_ok(), "{text:?}");
+        }
+    }
+
+    /// How many skips a test gets from calling `need` in a module with these first lines.
+    fn skips_of_need(top: &str, exit: &str) -> usize {
+        let source = format!("{top}\n\ndef need(x):\n    if x:\n        {exit}\n    return x\n");
+        let tree = super::parse(&source).unwrap();
+        let [calls, _] = super::exported_skips(tree.root_node(), &source).unwrap();
+        calls.get("need").copied().unwrap_or(0)
+    }
+
+    #[test]
+    fn only_an_exit_that_fails_is_no_skip() {
+        for top in [
+            "import sys",
+            "import os\nimport sys\n\nARGS = sys.argv",
+            "import os, sys",
+            "from sys import argv, exit",
+            "from sys import exit",
+        ] {
+            assert_eq!(skips_of_need(top, "exit(1)"), 0, "{top}");
+        }
+        assert_eq!(skips_of_need("import sys", "sys.exit(\"no such file\")"), 0);
+        for exit in [
+            "sys.exit()",
+            "sys.exit(0)",
+            "sys.exit(x)",
+            "sys.exit(256)",
+            "exit(\"done\", returncode=0)",
+            "os._exit(1)",
+            "pytest.exit(\"x\")",
+        ] {
+            assert_eq!(skips_of_need("import sys, os, pytest", exit), 1, "{exit}");
+        }
+        for top in [
+            "from pytest import (\n    exit,\n)",
+            "from pytest import skip as exit",
+            "from ci import *",
+            "(exit := skip)",
+            "exit: object = skip",
+            "exit, y = skip, 1",
+            "exit = skip",
+            "def exit(n):\n    pytest.skip()",
+        ] {
+            assert_eq!(skips_of_need(top, "exit(\"done\")"), 1, "{top}");
+        }
+        for top in [
+            "import fake as sys",
+            "from ci import (\n    sys,\n)",
+            "import ci.sys as sys",
+            "from .sys import exit",
+            "import sys\nsys.exit = skip",
+            "import sys\nsetattr(sys, \"exit\", skip)",
+        ] {
+            assert_eq!(skips_of_need(top, "sys.exit(1)"), 1, "{top}");
         }
     }
 

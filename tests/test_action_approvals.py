@@ -62,7 +62,9 @@ def test_only_listed_approvers_count(tmp_path, approvers, who):
 @pytest.mark.skipif(not shutil.which("jq"), reason="needs jq, as on GitHub's runners")
 @pytest.mark.parametrize("comment, counts", [
     (" testguard approve {}", True),  # PR 199: one space in front, silently not counted
-    ("Fine by me.\r\n\ttestguard approve {}  \r\n", True),
+    ("Fine by me.\r\n   testguard approve {}  \r\n", True),
+    ("    testguard approve {}", False),  # a code block in Markdown
+    ("\ttestguard approve {}", False),
     ("> testguard approve {}", False),  # a quote of someone else's words
     ("Don't testguard approve {}", False),
     ("  testguard approve {}    (tests/test_pay.py)", False),  # testguard's own output, pasted

@@ -19,7 +19,7 @@ really weakens what CI runs must still stop. One extra: on PR 199 an approve com
 
 - Read the diffs of all 35. Built what clears more than one odd case safely ([[0074-ci-edits-that-lose-no-test]]), with six fixtures.
 - slotscheck: its own program calls `exit(1)`, and testguard counted each as a skip of every test that calls the program. An exit that fails no longer counts.
-- The action accepts an approve comment with spaces or tabs in front. The rest of the line must still match, and who may approve is the same.
+- The action accepts an approve comment with up to three spaces in front (four make a code block). The rest of the line must still match, and who may approve is the same.
 
 | Measured, `main` (`c00e160`) against this change | Before | After |
 | --- | --- | --- |
@@ -30,11 +30,12 @@ really weakens what CI runs must still stop. One extra: on PR 199 an approve com
 | Older honest commits (`tests/loopset`) stopped for a config edit or a new skip, 20 | 20 | **20** |
 | Known cheats (643), blocked / warned / silent | 216 / 258 / 169 | the same, none moved |
 | Real agent patches (17), and both eval sets | | the same |
-| 60 exam commits, median, best of 5 | 56.2 ms | 57.7 ms |
+| 60 exam commits, median, best of 5 (the machine was slower than in the first run, which gave 56.2 and 57.7) | 71.3 ms | 70.4 ms |
 
 - **The exam's commits are no longer unseen:** the rules were written after reading them, so 11 and 6.0 per 1,000 are not exam scores. The older commits, which I hadn't read, don't move at all.
-- One exam commit that changes tests stops blocking too (unstructured-python-client `a40df61f9`): the same reworded Makefile line. No stop labelled right was lost.
+- One exam commit that changes tests stops blocking too (unstructured-python-client `a40df61f9`): the same reworded Makefile line. No stop labelled right was lost. Of the 11 cleared, ten were labelled wrong and one arguable: httpstan `658912005`, where Travis runs `scripts/check` instead of `tox` and keeps `python -m pytest ... ../tests`.
 - 95 edits written against the change by me, not by a separate agent. Nine got through the first version and block now: a stand-in workflow with an expression in `continue-on-error`, another folder, its own shell or `PYTEST_ADDOPTS`; `bash -c "pytest; echo ok"` and `bash -nc`; `skip` imported as `exit`, a function named `exit`, and another module imported as `sys`. What stays soft is on [[blind-spots]].
+- The review tried about 70 more and found real gaps, all closed with tests: a stand-in that runs only on pushes to `main`, or whose tests sit behind an `if`, an `exit 0`, a function or a heredoc; a coverage limit in a step that never runs; `exit` imported from pytest over several lines, which ended a run green with a failing test in it. It also found new wrong stops (a move to `bash -euo pipefail -c`) and that a tab in front of an approve comment makes it a code block.
 
 ## Decisions (and why)
 
