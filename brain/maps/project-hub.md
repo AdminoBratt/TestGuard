@@ -33,7 +33,7 @@ agent cheats are caught and speed is won back, but 3.5% of honest commits are st
 
 **The final exam of the three levels is scored** ([[2026-12-29-final-exam]]) and waits for me to read it before PR 186 or the exam's PR is merged: on 71 new projects wrong blocks on commits that keep every test are 17 to 18 in 1,000 at every level, `balanced` stops 8.4% of commits that touch tests and 2.6 in 100 ordinary commits, and the typical check is 61 ms.
 
-**Current focus:** the v0.1.1 goal, set on 2026-12-25: no wrong blocks, every removed test, check or new skip blocks, and under 100 ms
+**Current focus:** v0.1.0 is out as a pre-release ([[2026-12-31-v0-1-0-released]]); `testguard init` and `--version` are merged; next is v0.1.1 (pip install), then the first round of 400 agent PRs. Older focus: the v0.1.1 goal, set on 2026-12-25: no wrong blocks, every removed test, check or new skip blocks, and under 100 ms
 for a typical change ([[2026-12-25-v0-1-1-goal]]). Speed is there on Linux, at 84 to 93 ms
 ([[2026-12-25-ordinary-python-speed]]); Windows is not timed. Round 7 is
 scored ([[2026-12-25-score-round-7]]): 201 to 148 of 5,733 honest commits blocked, and 108 of the 148 are wrong. Round 8 is scored
@@ -59,7 +59,7 @@ This page doesn't repeat them.
 - Weekly search for new public agent work, on my PC or in CI? Decide after the first round of [[public-agent-work]] (400 PRs, after the release, approved 2026-12-29); the weekly mine stays paused until then.
 - Is a block on honest work (roughly 70% of all blocks on the small exam, [[2026-12-28-unread-blocks]]) acceptable if the message tells the agent to stop and ask? The block-message thread decides how it reads; Admino decides if more should warn.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
-- For me: before the release, two-factor auth and the Marketplace agreement (the bot account and the required check are done, crates.io is dropped for good; PyPI replaces it, see [[0071-pip-install-ships-the-binary]]).
+- For me: a PyPI account and trusted publisher for v0.1.1 (crates.io is dropped for good; PyPI replaces it, see [[0071-pip-install-ships-the-binary]]). Two-factor auth and the Marketplace agreement are done.
 - Should a rename with a small edit stay a blocking finding? Let the M2 dataset decide.
 - Could a changed check ever block? Night batch 4 found no signal in the diff that separates cheats from honest changes ([[2026-12-21-mine-changed-asserts]]); only the test result would, and testguard doesn't run tests.
 - Which ideas from [[2026-12-27-deep-research]] go ahead? Ranked: an honest way out in the block message, a live test with real agents on impossible tasks, pairing moved tests, a history audit command.
