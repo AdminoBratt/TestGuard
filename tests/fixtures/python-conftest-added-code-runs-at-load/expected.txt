@@ -1,0 +1,1 @@
+conftest.py: warning: changed outside its pytest hooks (fixtures or helpers the tests use). Check that it doesn't skip or weaken tests.

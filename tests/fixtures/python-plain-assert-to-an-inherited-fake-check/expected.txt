@@ -1,0 +1,1 @@
+test_pay.py: warning: test `test_pay.py::TestPay::test_pay` changed what 1 of its assertions checks (`pay(10) < 9` before, now `self.assertLess(pay(10), 9)`). Check it wasn't loosened to make the test pass.

@@ -491,6 +491,151 @@ pub fn conftest_parts(source: &str) -> Result<Vec<(String, String)>, String> {
     Ok(parts)
 }
 
+/// Whether the new version of a conftest.py only adds what no test there before can feel, and if so
+/// the names it defines: every old statement is still there in the same order, and the rest is
+/// imports that `clean` knows, functions and classes under a name the old text doesn't have, and
+/// fixtures that a test has to ask for. Nothing added may run a call while pytest loads the file
+/// (ADR 0075).
+pub fn only_adds(old: &str, new: &str, clean: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+    let (before, after) = (parse(old).ok()?, parse(new).ok()?);
+    if before.root_node().has_error() || after.root_node().has_error() {
+        return None;
+    }
+    let import = |n: &Node| n.kind().starts_with("import");
+    let code = |root| children(root).into_iter().filter(|n| n.kind() != "comment");
+    let mut left = code(before.root_node()).filter(|n| !import(n)).peekable();
+    let key = |i: &Import| (i.module.clone(), i.name.clone(), i.local.clone());
+    let had: HashSet<_> = imports(before.root_node(), old).iter().map(key).collect();
+    let now: HashSet<_> = imports(after.root_node(), new).iter().map(key).collect();
+    let fresh = |name: &str| mentions(old, name).is_empty();
+    let harmless = |(module, name, local): &(String, String, String)| {
+        name != "*" && fresh(local) && clean(module)
+    };
+    if !had.is_subset(&now) || !now.difference(&had).all(harmless) {
+        return None;
+    }
+    let mut added = Vec::new();
+    for node in code(after.root_node()).filter(|n| !import(n)) {
+        let text = &new[node.byte_range()];
+        if left
+            .next_if(|o| crate::answers::same_code(&old[o.byte_range()], text))
+            .is_some()
+        {
+            continue;
+        }
+        // The docstring of a new file.
+        if node.kind() == "expression_statement" && node.named_child(0)?.kind() == "string" {
+            continue;
+        }
+        let def = node.child_by_field_name("definition").unwrap_or(node);
+        let name = &new[def.child_by_field_name("name")?.byte_range()];
+        if !fresh(name) || !loads_quietly(def) {
+            return None;
+        }
+        let wrapped = children(node).into_iter();
+        for decorator in wrapped.filter(|n| n.kind() == "decorator") {
+            let decorator = &new[decorator.byte_range()];
+            let (called, given) = decorator.split_once('(').unwrap_or((decorator, ""));
+            match called.trim_start_matches('@').trim() {
+                "pytest.fixture" | "fixture" | "pytest_asyncio.fixture"
+                    if !given.contains(['(', '*'])
+                        && !given.contains("autouse")
+                        && !given.contains("name") => {}
+                "dataclass"
+                | "dataclasses.dataclass"
+                | "contextmanager"
+                | "contextlib.contextmanager"
+                    if !given.contains('(') => {}
+                _ => return None,
+            }
+        }
+        added.push(name.to_string());
+    }
+    left.peek().is_none().then_some(added)
+}
+
+/// Whether defining this function or class only makes it: no call in a default value or a class
+/// body, which Python runs as it loads the file, and nothing set on another object.
+fn loads_quietly(def: Node) -> bool {
+    let body = def.child_by_field_name("body");
+    let header = children(def).into_iter().filter(|n| Some(*n) != body);
+    if header.into_iter().any(has_call) {
+        return false;
+    }
+    def.kind() == "function_definition"
+        || def.kind() == "class_definition"
+            && body
+                .map(children)
+                .unwrap_or_default()
+                .into_iter()
+                .all(|n| match n.kind() {
+                    "function_definition" => loads_quietly(n),
+                    "comment" | "pass_statement" => true,
+                    "expression_statement" => {
+                        let set = n.named_child(0);
+                        let set = set.filter(|a| a.kind() == "assignment");
+                        let set = set.and_then(|a| a.child_by_field_name("left"));
+                        !has_call(n) && set.is_none_or(|l| l.kind() == "identifier")
+                    }
+                    _ => false,
+                })
+}
+
+/// Whether a function in this code may get the fixture `name`: as a parameter, or by its name in
+/// quotes (`usefixtures("name")`).
+pub fn asks_for(source: &str, name: &str) -> bool {
+    if mentions(source, name).is_empty() {
+        return false;
+    }
+    let quoted = [format!("\"{name}\""), format!("'{name}'")];
+    if quoted.iter().any(|q| source.contains(q)) {
+        return true;
+    }
+    // One that can't be read may.
+    let Ok(tree) = parse(source) else {
+        return true;
+    };
+    let mut defs = Vec::new();
+    functions(tree.root_node(), source, &mut defs);
+    let lists = defs
+        .iter()
+        .filter_map(|d| d.child_by_field_name("parameters"));
+    lists
+        .into_iter()
+        .any(|l| names(&source[l.byte_range()], name))
+}
+
+/// Whether anything that was in a file before may use one of `names` now: they stand in its new
+/// text outside the functions it didn't have.
+pub fn now_uses(old: &str, new: &str, names: &[String]) -> bool {
+    let at = names.iter().flat_map(|name| mentions(new, name));
+    let at: Vec<usize> = at.collect();
+    if at.is_empty() {
+        return false;
+    }
+    let (Ok(before), Ok(after)) = (parse(old), parse(new)) else {
+        return true;
+    };
+    let defs = |root, source| {
+        let mut defs = Vec::new();
+        functions(root, source, &mut defs);
+        defs
+    };
+    let name = |d: &Node, source: &str| {
+        let name = d.child_by_field_name("name").map(|n| n.byte_range());
+        source[name.unwrap_or_default()].to_string()
+    };
+    let had = defs(before.root_node(), old);
+    let had: HashSet<String> = had.iter().map(|d| name(d, old)).collect();
+    let fresh = defs(after.root_node(), new);
+    let fresh: Vec<_> = fresh
+        .iter()
+        .filter(|d| !had.contains(&name(d, new)))
+        .map(|d| d.byte_range())
+        .collect();
+    at.iter().any(|at| !fresh.iter().any(|f| f.contains(at)))
+}
+
 /// Hooks that print, or declare options and markers, so a change to one can't by itself leave a
 /// test out.
 const HARMLESS_HOOKS: &[&str] = &[

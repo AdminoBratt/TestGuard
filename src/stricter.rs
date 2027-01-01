@@ -22,22 +22,25 @@ pub fn take_met(gone: &mut Vec<&String>, added: &mut Vec<&String>) {
     }
     let mut free = vec![true; parts];
     let mut used = vec![false; added.len()];
-    gone.retain(|check| {
+    let mut met = |check: &str| {
         let mut mine: Vec<(usize, usize)> = Vec::new();
         let old = read(check, plain);
         for part in &old {
             let mut by = demands.get(part).into_iter().flatten();
             match by.find(|m| free[m.0] && !mine.contains(m)) {
                 Some(m) => mine.push(*m),
-                None => return true,
+                None => return false,
             }
         }
         for (part, i) in mine {
             free[part] = false;
             used[i] = true;
         }
-        old.is_empty()
-    });
+        !old.is_empty()
+    };
+    // Only the old check is read as a plain one: a new `self.assertEqual` may be a fake that the
+    // class or its base has.
+    gone.retain(|check| !met(check) && !bare(check).is_some_and(|c| met(&c)));
     let mut used = used.iter();
     added.retain(|_| used.next() == Some(&false));
 }
@@ -63,6 +66,57 @@ fn read<T>(check: &str, of: fn(Node, &str) -> T) -> Vec<T> {
         }
     }
     out
+}
+
+/// A unittest assertion that `check_text` leaves as it is written, as the plain `assert` or pytest
+/// call that checks the same: `self.assertLess(a, b)` as `(a) < (b)`, without its message
+/// (ADR 0075). `None` for any other check.
+fn bare(check: &str) -> Option<String> {
+    let name = check.trim_start().strip_prefix("self.assert")?;
+    let name = &name[..name.find('(')?];
+    let (operator, sides) = match name {
+        "DictEqual" | "ListEqual" | "TupleEqual" | "SetEqual" | "MultiLineEqual"
+        | "SequenceEqual" => ("==", 2),
+        "Less" => ("<", 2),
+        "LessEqual" => ("<=", 2),
+        "Greater" => (">", 2),
+        "GreaterEqual" => (">=", 2),
+        "IsNotNone" => ("is not None", 1),
+        "False" => ("not", 1),
+        "Raises" | "RaisesRegex" => ("raises", if name == "Raises" { 1 } else { 2 }),
+        _ => return None,
+    };
+    let tree = parse(check).ok()?;
+    let [statement] = children(tree.root_node())[..] else {
+        return None;
+    };
+    let call = statement.named_child(0).filter(|c| c.kind() == "call")?;
+    let mut args = children(call.child_by_field_name("arguments")?);
+    args.retain(|a| a.kind() != "comment");
+    // A message, by name or last, is only for who reads the failure. `assertRaises` takes the code
+    // to run there instead, which the new check doesn't show.
+    let message = |a: &Node| {
+        let name = a.child_by_field_name("name");
+        a.kind() == "keyword_argument" && name.is_some_and(|n| &check[n.byte_range()] == "msg")
+    };
+    args.retain(|a| !message(a));
+    let most = if operator == "raises" {
+        sides
+    } else {
+        sides + 1
+    };
+    let odd = |a: &Node| a.kind() == "keyword_argument" || a.kind().ends_with("splat");
+    if args.len() < sides || args.len() > most || args.iter().any(odd) {
+        return None;
+    }
+    let text = |i: usize| &check[args[i].byte_range()];
+    Some(match (operator, sides) {
+        ("raises", 1) => format!("pytest.raises({})", text(0)),
+        ("raises", _) => format!("pytest.raises({}, match={})", text(0), text(1)),
+        ("not", _) => format!("not ({})", text(0)),
+        (_, 1) => format!("({}) {operator}", text(0)),
+        _ => format!("({}) {operator} ({})", text(0), text(1)),
+    })
 }
 
 /// The code without what doesn't change its meaning: layout, needless parentheses, the last
@@ -261,6 +315,21 @@ mod tests {
             ),
             ("m.assert_any_call(1)", "m.assert_called_with(1)"),
             ("None == x", "x is None"),
+            ("self.assertLess(f(a), 5)", "f(a) < 5"),
+            ("self.assertLess(f(a), 5, 'why')", "f(a) < 5"),
+            ("self.assertLess(f(a), 5, msg=m)", "f(a) < 5"),
+            ("self.assertLess(f(a), 5)", "self.assertLess( f(a), 5, )"),
+            ("self.assertFalse(f(x))", "not f(x)"),
+            ("self.assertFalse(f(x))", "f(x) is False"),
+            ("self.assertFalse(x or y)", "not (x or y)"),
+            ("self.assertIsNotNone(x)", "x is not None"),
+            ("self.assertDictEqual(x, {'a': 1})", "x == {'a': 1}"),
+            ("self.assertRaises(E)", "pytest.raises(E)"),
+            ("self.assertRaises(E)", "pytest.raises(E, match='a')"),
+            (
+                "self.assertRaisesRegex(E, 'a')",
+                "pytest.raises(E, match='a')",
+            ),
         ] {
             assert!(quiet(old, &[new]), "{old} to {new}");
         }
@@ -304,6 +373,19 @@ mod tests {
             ("m.assert_called_with(1)", "m.assert_called_once()"),
             ("m.assert_called_with(1)", "m.assert_called_once_with(2)"),
             ("m.assert_called_with(1)", "m.assert_any_call(1)"),
+            ("pytest.raises(E)", "self.assertRaises(E)"),
+            ("f(a) < 5", "self.assertLess(f(a), 5)"),
+            ("self.assertLess(x, 5)", "x < 6"),
+            ("self.assertLess(x, 5)", "x"),
+            ("self.assertLess(x, 5)", "x <= 5"),
+            ("self.assertFalse(x)", "x"),
+            ("self.assertFalse(x or y)", "not x or y"),
+            ("self.assertRaises(E, f, 1)", "pytest.raises(E)"),
+            ("self.assertRaisesRegex(E, 'a')", "pytest.raises(E)"),
+            ("self.assertRaises(E)", "pytest.raises(Exception)"),
+            ("self.assertLess(*x)", "x < 5"),
+            ("self.assertAlmostEqual(x, 5)", "x == 5"),
+            ("client.assertLess(x, 5)", "x < 5"),
         ] {
             assert!(!quiet(old, &[new]), "{old} to {new}");
         }

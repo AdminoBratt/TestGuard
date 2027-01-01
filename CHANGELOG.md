@@ -7,6 +7,9 @@
 - Fewer wrong blocks on CI files: a CI config deleted while another workflow runs the same tests, and a trigger removed from a
   workflow that runs none. A program's own `exit(1)` no longer counts as a skipped test.
 - A test command inside `bash -c "..."` that is removed or weakened now blocks.
+- Fewer false alarms: fixtures that are only added to a `conftest.py`, a reformatted `conftest.py`, example env files and scripts
+  that have nothing to do with tests, unittest checks rewritten as plain asserts, and files git lists as changed when their bytes
+  are the same.
 - The GitHub Action accepts an approve comment with up to three spaces in front.
 
 ## v0.1.1

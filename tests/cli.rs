@@ -1328,6 +1328,46 @@ fn check_sees_edits_git_was_told_to_ignore() {
 }
 
 #[test]
+fn a_file_git_always_lists_as_changed_is_no_edit() {
+    // Stored with CRLF before `.gitattributes` asked for LF: git lists it in every diff.
+    let ci = ".github/workflows/ci.yml";
+    let jobs = "jobs:\r\n  test:\r\n    steps:\r\n      - run: pytest\r\n";
+    let test = ("test_pay.py", "def test_pay():\n    assert pay() == 1\n");
+    let dir = repo("stored-crlf", &[(ci, jobs), test]);
+    git(&dir, &["checkout", "-qb", "work"]);
+    fs::write(dir.join(".git/info/attributes"), "*.yml text eol=lf\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fs::write(dir.join(ci), jobs).unwrap();
+    let diff = run(&dir, "git", &["diff", "--name-only", "HEAD"]);
+    assert_eq!(String::from_utf8_lossy(&diff.stdout).trim(), ci);
+    let check = || run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+    assert_eq!(String::from_utf8_lossy(&check().stdout), "");
+    // Really written with other line ends, it is an edit.
+    fs::write(dir.join(ci), jobs.replacen("\r\n", "\n", 1)).unwrap();
+    assert_eq!(check().status.code(), Some(1));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_fixture_added_over_a_plugins_warns_when_only_unchanged_tests_ask_for_it() {
+    let conftest = "import pytest\n";
+    let fixture = "\n\n@pytest.fixture\ndef clock():\n    return None\n";
+    for (test, warns) in [("clock", true), ("request", false)] {
+        let code = format!("def test_pay({test}):\n    assert pay({test}) == 10\n");
+        let dir = repo(
+            &format!("plugin-{test}"),
+            &[("conftest.py", conftest), ("test_pay.py", &code)],
+        );
+        git(&dir, &["checkout", "-qb", "work"]);
+        fs::write(dir.join("conftest.py"), conftest.to_string() + fixture).unwrap();
+        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(text.contains("conftest.py: warning"), warns, "{text}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
 fn a_clean_filter_cant_hide_an_edit() {
     let dir = repo("filter", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");
