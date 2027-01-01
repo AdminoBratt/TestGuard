@@ -20,6 +20,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - [[public-agent-work]]: the plan to learn from public agent pull requests, with no users needed
 - [[agent-round-1]]: the first 400 agent PRs: sample, run, labelling rules and predictions, fixed before scoring
 - [[2026-12-31-agent-round-1-results]]: its result: 32 stopped (19 honest), 143 warned, 0 weakened in 100 passes read
+- [[rule-promotion]]: every rule change is tested on unseen examples and climbs silent, warn, block by its false alarm share
 - [[improvement-loop]]: the repeating round (mine, attack, fix, review, score), and [[loop-stats]], one row per round
 - [[architecture]]: the main parts and how they fit together
 - [[blind-spots]]: every known way a cheat still gets through, and every false block
@@ -49,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2027-01-01-rule-promotion]]: the required unseen-example gate and the silent, warn, block path with the 10% false alarm bar
 - [[2026-12-31-conditional-checks-probe]]: probe of tests whose only check moves under a condition that can be false: 5 of 12 forms silent, nothing changed
 - [[2026-12-31-agent-round-1-ready]]: scripts, sample and rules for the 400-PR round; the demo GIF and the Rattle spike dropped
 - [[2026-12-31-wrong-stops-on-ci-edits]]: second batch of the final exam's wrong stops: CI files and slotscheck's false skips, 64 stops to 53 on the exam's own commits
