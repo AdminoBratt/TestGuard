@@ -72,3 +72,22 @@ def test_only_a_lost_connection_is_a_network_error():
     assert ar.is_network_error("fatal: unable to access 'https://github.com/x/': Could not resolve host: github.com")
     assert not ar.is_network_error("error: object abc: zeroPaddedFilemode: contains zero-padded file modes\nfatal: fsck error in packed object")
     assert not ar.is_network_error("fatal: couldn't find remote ref refs/pull/9/head")
+
+
+def test_leveled_commits_carry_the_level(tmp_path):
+    import subprocess
+    def g(*a):
+        return subprocess.run(["git", "-C", str(tmp_path), *a], capture_output=True, text=True, check=True,
+                              env={"PATH": "/usr/bin:/bin", "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@b",
+                                   "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@b"}).stdout.strip()
+    g("init", "-q")
+    (tmp_path / "t.py").write_text("a = 1\n")
+    g("add", "."); g("commit", "-qm", "base")
+    base = g("rev-parse", "HEAD")
+    (tmp_path / "t.py").write_text("a = 2\n")
+    g("commit", "-qam", "head")
+    head = g("rev-parse", "HEAD")
+    new_base, new_head = ar.leveled(tmp_path, base, head, "quiet")
+    assert g("show", f"{new_base}:testguard.toml") == 'level = "quiet"'
+    assert g("show", f"{new_head}:t.py") == "a = 2"
+    assert g("rev-parse", f"{new_head}^") == new_base
