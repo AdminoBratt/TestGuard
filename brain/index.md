@@ -50,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2027-01-01-send-to-agent-trial]]: rerun the old test and let the agent answer: 32 calls fall to 12, but 9 of 21 weakened tests would rest on the agent's word
 - [[2027-01-01-rule-promotion]]: the required unseen-example gate and the silent, warn, block path with the 10% false alarm bar
 - [[2026-12-31-conditional-checks-probe]]: probe of tests whose only check moves under a condition that can be false: 5 of 12 forms silent, nothing changed
 - [[2026-12-31-agent-round-1-ready]]: scripts, sample and rules for the 400-PR round; the demo GIF and the Rattle spike dropped
