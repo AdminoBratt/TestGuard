@@ -174,12 +174,12 @@ def fetch_pr(r, repo):
     return roots.pop(), head
 
 
-def run_one(r, work, testguard, level=None):
+def run_one(r, work, testguard, level=None, fetch=fetch_pr):
     repo = work / "tmp" / f"pr{r['rank']}"
     rmtree(repo)
     rec = {k: r[k] for k in ("rank", "repo", "number", "agent", "merged", "title", "half")}
     try:
-        got = fetch_pr(r, repo)
+        got = fetch(r, repo)
         if isinstance(got, str):
             return {**rec, "skip": got}
         base, head = got
@@ -274,12 +274,12 @@ def run(sample, work, testguard, limit=None, level=None, same_as=None):
     rmtree(work / "tmp")
 
 
-def pack(work):
+def pack(work, passes_read=100, target=TARGET):
     """The reading list: every block, warn and error, plus 100 passes in a fixed random order. One case file each."""
     work = Path(work)
     rows = [json.loads(l) for l in (work / "results.jsonl").read_text().splitlines()]
-    rows = [r for r in rows if "skip" not in r][:TARGET]
-    passes = sorted((r for r in rows if r["verdict"] == "pass"), key=lambda r: rank_key(f'pass:{r["repo"]}#{r["number"]}'))[:100]
+    rows = [r for r in rows if "skip" not in r][:target]
+    passes = sorted((r for r in rows if r["verdict"] == "pass"), key=lambda r: rank_key(f'pass:{r["repo"]}#{r["number"]}'))[:passes_read]
     cases = [r for r in rows if r["verdict"] != "pass"] + passes
     (work / "cases").mkdir(exist_ok=True)
     index = []
@@ -366,7 +366,7 @@ if __name__ == "__main__":
         flags = dict(zip(args[3:][::2], args[3:][1::2]))  # optional: --limit N --level quiet|strict|balanced --same-as results.jsonl
         run(args[0], args[1], args[2], int(flags["--limit"]) if "--limit" in flags else None, flags.get("--level"), flags.get("--same-as"))
     elif cmd == "pack":
-        pack(args[0])
+        pack(args[0], *map(int, args[1:]))  # optional: passes to read, PRs to use (the weekly search reads 10 of 20)
     elif cmd == "merge":
         merge(args[0])
     else:
