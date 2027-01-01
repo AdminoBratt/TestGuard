@@ -4,7 +4,7 @@ type: map
 tags: [note, knowledge-management]
 aliases: [working preferences, preferences]
 created: 2026-12-14
-updated: 2026-12-20
+updated: 2027-01-01
 status: growing
 ---
 
@@ -61,6 +61,9 @@ additions go at the end of each section, dated.
   working features, still-accurate "left out / future" notes, or dated logs. (2026-12-03)
 - **Log blind spots at once, fix them when it costs nothing**, on [[blind-spots]]; a fix with
   a trade-off is written there instead of applied. (2026-12-14)
+- **Fewer false alarms, never at the price of a real cheat.** A fix that quiets testguard ships
+  only when no known cheat drops a level. Replaces "a couple more cheats may pass" of
+  2026-12-28 for this work. (2027-01-01)
 
 ## Learning
 

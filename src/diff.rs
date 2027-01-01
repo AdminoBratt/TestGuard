@@ -731,7 +731,11 @@ pub fn changed_files(
             {
                 let note = format!("\n[file mode {} -> {new}]", old.trim_start_matches(':'));
                 file.after = file.after.map(|text| text + &note);
-            } else if file.after.is_some() {
+            } else if file.after.is_some()
+                // Git lists a file as changed for ever when it is stored with CRLF and
+                // `.gitattributes` says `eol=lf`. The very same bytes are no edit.
+                && std::fs::read(root.join(path)).ok() != blobs.borrow_mut().get(path)?
+            {
                 // Or only line ends changed, which `lf` hides: a hook script with CRLF breaks
                 // under bash. Git hashes the file as it would store it, so autocrlf's own CRLF
                 // (an assume-unchanged file in a Windows checkout) isn't a change.

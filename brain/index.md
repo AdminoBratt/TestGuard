@@ -3,7 +3,7 @@ title: Brain index
 type: map
 tags: [note, knowledge-management]
 created: 2026-12-14
-updated: 2026-12-31
+updated: 2027-01-01
 status: growing
 ---
 
@@ -50,6 +50,7 @@ Add a tag here in the same change that first uses it (see [[CONVENTIONS]], secti
 ## Recent logs
 
 Every log, newest first.
+- [[2027-01-01-fewer-false-alarms]]: what 874 agent PRs show about false alarms: five fixes built, three dropped since they let cheats through, and the ranked plan for the rest
 - [[2027-01-01-rule-promotion]]: the required unseen-example gate and the silent, warn, block path with the 10% false alarm bar
 - [[2026-12-31-conditional-checks-probe]]: probe of tests whose only check moves under a condition that can be false: 5 of 12 forms silent, nothing changed
 - [[2026-12-31-agent-round-1-ready]]: scripts, sample and rules for the 400-PR round; the demo GIF and the Rattle spike dropped

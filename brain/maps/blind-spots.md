@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety, testing]
 aliases: [blind spots, known gaps, false blocks]
 created: 2026-12-14
-updated: 2026-12-31
+updated: 2027-01-01
 status: growing
 ---
 
@@ -170,7 +170,7 @@ them once approvals exist (M3).
 | A file testguard can't read stops the commit (fails closed, [[0001-fail-closed]]): a workflow that isn't UTF-8 (exit 2), a `pyproject.toml` with broken TOML, also when the commit is the one that fixes it | Reading it anyway could let a change through | Never |
 | Python: a lost assertion in a test that still checks something blocks when the removed check was always true, a repeat of another, or rewritten as a stricter one: 6 of 400 agent PRs (`skypilot#8524`, `web3-ethereum-defi#728`, `polars-bio#288`, `bitsandbytes#1864` where a few bounds loosen, `imagesorcery-mcp#6`, `robotocore#85`) ([[2026-12-31-agent-round-1-results]]) | Telling a trivial check from a real one needs reading it; `quiet` already lets this through | Run the 400 at `quiet` first |
 | Python: a test renamed in the same PR blocks as deleted: 3 of 400 agent PRs (WorkflowAI `#509`, chai `#112`, ouroboros `#134`), and a test removed together with the feature it covered (vllm `#24811`) | Pairing a deleted name with a new one needs more than the name | The next rule change |
-| Python: a test file moved to a new folder with no change to its content (100% renames, workflows-py `#201`) blocks, and a PR that only adds tests to a file whose base version doesn't parse (saga `#24`, allo `#494`) blocks. The second may be the grammar again | Not looked into; see the grammar row below | Look at both files first |
+| Python: a test file moved to a new folder with no change to its content (100% renames, workflows-py `#201`) blocks, and a PR that only adds tests to a file whose base version doesn't parse (saga `#24`, allo `#494`) blocks. The second may be the grammar again | Looked into on 2027-01-01 ([[2027-01-01-fewer-false-alarms]]): `saga#24`'s base really has a syntax error; `allo#494` is the grammar, which doesn't know `a: int32[32] @ Mem`; the moved tests are step 2 of the plan in the [[roadmap]] | That step |
 | Python: an early `return` after a `pytest.raises` in a test counts as a skip (zigpy-deconz) | Not looked into | The next rule change |
 | Python: a skip moves from a test or class to a shared `setUp`. It is new for the other tests that run it ([[0063-skips-and-lost-tests-in-shared-code]]) | It does skip more tests than before | Never |
 | Python: `parametrize` cases that honestly move to a list of their own that testguard doesn't link to the old one, to a fixture, or to a new test warn as fewer cases (attrs 22.2 and 23.2, falcon 4.0 and 4.4, platformdirs 4.15) ([[2026-12-25-fixer-dropped-cases]]) | Pairing cases across tests and fixtures needs more than a count, and a looser match would let a dropped case hide behind a new test | Warn only; the fixer checks for the move first |

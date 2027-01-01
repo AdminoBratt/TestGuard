@@ -1,6 +1,6 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
-use crate::answers::{gives_value, same_code};
+use crate::answers::{gives_value, same_but_layout, same_code};
 use crate::config::Strictness;
 use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
@@ -1524,6 +1524,7 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                     ),
                 ));
             }
+            (Ok(_), Ok(_)) if conftest && same_but_layout(&file.before, &file.after) => {}
             (Ok(_), Ok(_)) if conftest => findings.push(finding(
                 true,
                 "changed outside its pytest hooks (fixtures or helpers the tests use). Check \
