@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety, testing]
 aliases: [loop, round workflow]
 created: 2026-12-22
-updated: 2026-12-27
+updated: 2027-01-01
 status: growing
 ---
 
@@ -15,6 +15,8 @@ through the steps below. Admino changed the method on 2026-12-24 (rounds 4 to 6,
 again on 2026-12-25, from round 7 on (reasons in [[2026-12-25-v0-1-1-goal]]). The goal the rounds work toward, called v0.1.1, and
 the plan for rounds 7 to 9 are on [[roadmap]], like all status. The numbers of every round go in [[loop-stats]], and this page
 is only the method. The loop runs until Admino says stop, or until a pause Admino asked for.
+
+Every rule change, inside a round or not, also follows [[rule-promotion]]: an `Unseen:` line and a silent, warn, block path judged by the false alarm share (10% or lower).
 
 ## What a round is judged on
 
@@ -90,6 +92,7 @@ are reported apart, since they are the only fair test of that round.
 
 ## Related
 
+- [[rule-promotion]]: the required gate and the silent, warn, block path
 - [[loop-stats]]: the numbers, one row per round
 - [[roadmap]]: status and next step
 - [[2026-12-25-reflection-rounds-4-6]]: how rounds 4 to 6 went, and where the changes from round 7 on come from

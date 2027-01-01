@@ -37,6 +37,8 @@ Remove as many of testguard's false alarms as possible, stops and warnings, star
 - The 21 weakened pull requests of round 1 all still get a finding.
 - The fresh pull requests were read only in the half meant for it. Both halves were scored more than once, so they aren't fresh for a next round: draw new ones.
 
+Unseen: this only removes alarms, so the cheats are the ones already known: all 643 stay at their level (216 blocked, 258 warned, 169 silent), and so do the reviewer's 15 and my 12 written against the first version. On 474 fresh agent PRs (ranks 680 to 1479) no verdict changes and nothing new is flagged. Tuned on: the 400 PRs of round 1. ([[rule-promotion]])
+
 ## What is left, ranked
 
 Counted on the first version, so a few pull requests lower than what ships. "Alone" means it is the only kind in that pull request.
@@ -69,4 +71,4 @@ Raw results and scripts: `testguard/mining/false-alarms-2027-01-01/` in the proj
 
 ## Connections
 
-- [[0075-same-code-is-no-edit]], [[2026-12-31-agent-round-1-results]], [[blind-spots]], [[roadmap]], [[2026-12-28-moved-tests-trial]]
+- [[0075-same-code-is-no-edit]], [[rule-promotion]], [[2026-12-31-agent-round-1-results]], [[blind-spots]], [[roadmap]], [[2026-12-28-moved-tests-trial]]
