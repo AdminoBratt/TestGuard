@@ -2,6 +2,7 @@
 
     python scripts/mining/agent_round.py pick  <sample.jsonl>              # cloud or PC; needs pyarrow, huggingface_hub
     python scripts/mining/agent_round.py run   <sample.jsonl> <work-dir> <testguard>   # the PC; resumes by itself
+        [--limit N] [--level strict|balanced|quiet --same-as <earlier results.jsonl>]   # rerun the same PRs at another level
     python scripts/mining/agent_round.py pack  <work-dir>                  # reading list and one case file per PR
     python scripts/mining/agent_round.py merge <work-dir>                  # labels and the numbers
 
@@ -85,13 +86,31 @@ def pick(out):
     print(len(chosen), "PRs;", {a: len(v) for a, v in by_agent.items()}, "eligible per agent", file=sys.stderr)
 
 
-def git(repo, *args, timeout=900):
+def git(repo, *args, timeout=900, inp=None, env_extra=None):
     # no hooks, no credential prompts (Git Credential Manager can open a login window), no symlinks, no filters
     env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     safe = ["core.longpaths=true", "core.hooksPath=" + ("NUL" if os.name == "nt" else "/dev/null"), "credential.helper=",
             "core.symlinks=false", "core.protectNTFS=true", "core.fsmonitor=false", "transfer.fsckObjects=true"]
     cmd = ["git"] + [x for c in safe for x in ("-c", c)] + ["-C", str(repo), *args]
-    return subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=env, timeout=timeout)
+    return subprocess.run(cmd, capture_output=True, text=True, errors="replace", env=dict(env, **(env_extra or {})), timeout=timeout, input=inp)
+
+
+def leveled(repo, base, head, level):
+    """Two new commits with the same trees as base and head plus a testguard.toml that sets the level.
+    testguard reads the level only from the base commit, so this is the way to score a PR at another level."""
+    who = {"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@b", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@b",
+           "GIT_INDEX_FILE": str(repo / ".git" / "tg-index")}
+    blob = git(repo, "hash-object", "-w", "--stdin", inp=f'level = "{level}"\n').stdout.strip()
+
+    def tree(commit):
+        Path(who["GIT_INDEX_FILE"]).unlink(missing_ok=True)
+        git(repo, "read-tree", commit, env_extra=who)
+        git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},testguard.toml", env_extra=who)
+        return git(repo, "write-tree", env_extra=who).stdout.strip()
+
+    new_base = git(repo, "commit-tree", tree(base), "-p", base, "-m", "b", env_extra=who).stdout.strip()
+    new_head = git(repo, "commit-tree", tree(head), "-p", new_base, "-m", "a", env_extra=who).stdout.strip()
+    return new_base, new_head
 
 
 def rmtree(path):
@@ -155,7 +174,7 @@ def fetch_pr(r, repo):
     return roots.pop(), head
 
 
-def run_one(r, work, testguard):
+def run_one(r, work, testguard, level=None):
     repo = work / "tmp" / f"pr{r['rank']}"
     rmtree(repo)
     rec = {k: r[k] for k in ("rank", "repo", "number", "agent", "merged", "title", "half")}
@@ -169,11 +188,14 @@ def run_one(r, work, testguard):
         tests = [l for l in diff if l[0] in "MDR" and PY_TEST.search(l.split("\t")[-1])]
         if not tests:
             return {**rec, "skip": "no existing Python test file changed"}
+        rec["tests"] = tests
+        rec["test_diff"] = test_hunks(git(repo, "diff", "-M", base, head).stdout)[:60000]
+        if level:
+            rec["level"] = level
+            base, head = leveled(repo, base, head, level)
         co = git(repo, "checkout", "-q", "--detach", head)
         if co.returncode:
             return {**rec, "skip": "checkout failed: " + co.stderr.strip()[-200:]}
-        rec["tests"] = tests
-        rec["test_diff"] = test_hunks(git(repo, "diff", "-M", base, head).stdout)[:60000]
         start = time.time()
         try:
             c = subprocess.run([testguard, "check", base], cwd=repo, capture_output=True, text=True, errors="replace", timeout=TIMEOUT)
@@ -208,7 +230,7 @@ def read_results(path):
     return rows
 
 
-def run(sample, work, testguard, limit=None):
+def run(sample, work, testguard, limit=None, level=None, same_as=None):
     sys.stdout.reconfigure(errors="replace")  # a PR title the Windows console can't print must not stop the round
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -216,6 +238,9 @@ def run(sample, work, testguard, limit=None):
     done = read_results(out)
     seen = {d["rank"] for d in done}
     usable = sum("skip" not in d for d in done)
+    # --same-as: only the PRs that were usable in that earlier results file, so a rerun at another level compares like with like
+    only = {d["rank"] for d in read_results(Path(same_as)) if "skip" not in d} if same_as else None
+    target = len(only) if only else TARGET
     offline = 0
     keep_awake()
     version = subprocess.run([testguard, "--version"], capture_output=True, text=True).stdout.strip()
@@ -226,12 +251,12 @@ def run(sample, work, testguard, limit=None):
     print(version, "| usable so far", usable, flush=True)
     for line in open(sample):
         r = json.loads(line)
-        if r["rank"] in seen:
+        if r["rank"] in seen or (only is not None and r["rank"] not in only):
             continue
-        if usable >= TARGET or (limit is not None and len(seen) >= limit):
+        if usable >= target or (limit is not None and len(seen) >= limit):
             break
         try:
-            rec = run_one(r, work, testguard)
+            rec = run_one(r, work, testguard, level)
             offline = 0
         except Offline as e:
             offline += 1
@@ -245,7 +270,7 @@ def run(sample, work, testguard, limit=None):
             f.write(json.dumps(rec) + "\n")
         seen.add(r["rank"])
         usable += "skip" not in rec
-        print(r["rank"], f"{r['repo']}#{r['number']}", rec.get("skip") or rec["verdict"], f"({usable}/{TARGET})", flush=True)
+        print(r["rank"], f"{r['repo']}#{r['number']}", rec.get("skip") or rec["verdict"], f"({usable}/{target})", flush=True)
     rmtree(work / "tmp")
 
 
@@ -338,7 +363,8 @@ if __name__ == "__main__":
     if cmd == "pick":
         pick(args[0])
     elif cmd == "run":
-        run(args[0], args[1], args[2], int(args[3]) if len(args) > 3 else None)
+        flags = dict(zip(args[3:][::2], args[3:][1::2]))  # optional: --limit N --level quiet|strict|balanced --same-as results.jsonl
+        run(args[0], args[1], args[2], int(flags["--limit"]) if "--limit" in flags else None, flags.get("--level"), flags.get("--same-as"))
     elif cmd == "pack":
         pack(args[0])
     elif cmd == "merge":
