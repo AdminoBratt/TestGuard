@@ -94,7 +94,7 @@ Success is a number we did not have: how often testguard is wrong on real agent 
 ## Decided by Admino (2026-12-29)
 
 - **Yes to the first round**: the 400 PRs above, on his PC, **after the release**. Not started.
-- **The weekly live search is not decided.** The weekly mine ([[swe-bench-verified-submissions]]) is **paused** until the first round is done; he decides about weekly runs, on his PC or in the repo's CI, after reading its results.
+- **The weekly live search is built, not yet on (2027-01-01):** [[fresh-agent-prs]], runs in the cloud ([[0076-weekly-search-runs-in-the-cloud]]). Earlier text in this page: **not decided.** The weekly mine ([[swe-bench-verified-submissions]]) is **paused** until the first round is done; he decides about weekly runs, on his PC or in the repo's CI, after reading its results.
 - **3 projects before a rule**: a find becomes a rule only when it shows up in 3 different repos. One find stays a known gap on [[blind-spots]]. Lower it if too few finds reach 3.
 
 ## Connections

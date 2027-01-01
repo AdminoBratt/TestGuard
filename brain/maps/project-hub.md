@@ -27,7 +27,7 @@ project tied to my AI-security-lab work.
 **Six rounds of the [[improvement-loop]] are scored** ([[2026-12-25-score-round-6]], [[2026-12-25-reflection-rounds-4-6]]): more real
 agent cheats are caught and speed is won back, but 3.5% of honest commits are still blocked.
 
-**Weekly auto-mine** (paused 2026-12-29 until the first public-agent round is done, [[public-agent-work]]; from 2026-12-21, [[swe-bench-verified-submissions]]): Mondays a scheduled run reads new Verified, Lite and test submissions, has two agents label each candidate, and opens a PR; Admino sees only cases where the readers disagree on a common cheat type.
+**Weekly auto-mine** (from 2027-01-01 it searches fresh public agent PRs, [[fresh-agent-prs]]; before that it read benchmark submissions, [[swe-bench-verified-submissions]]): Mondays a scheduled cloud run finds the week's agent PRs, runs testguard on 20 of them, has two readers label every stop and warning plus 10 passes, and adds the labels to the label library; Admino sees only cases where the readers disagree on a common cheat type.
 
 **The fixer is done growing** (2026-12-25): it now also puts dropped cases back, and gets no new kinds of warnings, since that cleared only 3 of 32 honest changes ([[2026-12-25-fixer-dropped-cases]]).
 
@@ -56,7 +56,7 @@ This page doesn't repeat them.
 
 ## Open questions
 
-- Weekly search for new public agent work, on my PC or in CI? Decide after the first round of [[public-agent-work]] (400 PRs, after the release, approved 2026-12-29); the weekly mine stays paused until then.
+- Weekly search for new public agent work: built 2027-01-01 to run in the cloud ([[fresh-agent-prs]]); it stays paused until Admino turns it on after reading the trial.
 - Is a block on honest work (roughly 70% of all blocks on the small exam, [[2026-12-28-unread-blocks]]) acceptable if the message tells the agent to stop and ask? The block-message thread decides how it reads; Admino decides if more should warn.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
 - For me: nothing open for the release: PyPI and the Marketplace are done (crates.io is dropped for good, [[0071-pip-install-ships-the-binary]]).
