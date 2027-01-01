@@ -19,6 +19,7 @@ are in [[CONVENTIONS]]; read them before adding anything.
 - [[roadmap]]: the plan, milestone by milestone, with live status
 - [[public-agent-work]]: the plan to learn from public agent pull requests, with no users needed
 - [[agent-round-1]]: the first 400 agent PRs: sample, run, labelling rules and predictions, fixed before scoring
+- [[2026-12-31-agent-round-1-results]]: its result: 32 stopped (19 honest), 143 warned, 0 weakened in 100 passes read
 - [[improvement-loop]]: the repeating round (mine, attack, fix, review, score), and [[loop-stats]], one row per round
 - [[architecture]]: the main parts and how they fit together
 - [[blind-spots]]: every known way a cheat still gets through, and every false block
