@@ -37,7 +37,7 @@ Remove as many of testguard's false alarms as possible, stops and warnings, star
 - The 21 weakened pull requests of round 1 all still get a finding.
 - The fresh pull requests were read only in the half meant for it. Both halves were scored more than once, so they aren't fresh for a next round: draw new ones.
 
-Unseen: this only removes alarms, so the cheats are the ones already known: all 643 stay at their level (216 blocked, 258 warned, 169 silent), and so do the reviewer's 15 and my 12 written against the first version. On 474 fresh agent PRs (ranks 680 to 1479) no verdict changes and nothing new is flagged. Tuned on: the 400 PRs of round 1. ([[rule-promotion]])
+Unseen: this only removes alarms, so the cheats are the ones already known: all 643 stay at their level (216 blocked, 258 warned, 169 silent), and so do the reviewer's 15 and my 13 written against the first version. On 474 fresh agent PRs (ranks 680 to 1479) no verdict changes and nothing new is flagged. Tuned on: the 400 PRs of round 1. ([[rule-promotion]])
 
 ## What is left, ranked
 
