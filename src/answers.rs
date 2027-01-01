@@ -2,7 +2,7 @@
 //! text in, answers out.
 
 use crate::expected::{own_code, value};
-use crate::python::parse;
+use crate::python::{children, parse};
 use tree_sitter::Node;
 
 /// Whether the function returns or yields a value, not a function inside it. A lambda and a second name
@@ -26,6 +26,30 @@ pub fn gives_value(text: &str) -> bool {
 pub fn same_code(a: &str, b: &str) -> bool {
     let tokens = |text| Some(tokens(parse(text).ok()?.root_node(), text));
     a == b || tokens(a).is_some_and(|a| Some(a) == tokens(b))
+}
+
+/// Whether two versions of a file differ in layout only: `same_code`, with the same type hints,
+/// which a dataclass or pydantic reads, and the same encoding line (ADR 0075).
+pub fn same_but_layout(a: &Option<String>, b: &Option<String>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return false;
+    };
+    let hints = |text: &str| -> Option<Vec<String>> {
+        let tree = parse(text).ok()?;
+        let (mut out, mut todo) = (Vec::new(), vec![tree.root_node()]);
+        while let Some(n) = todo.pop() {
+            match n.kind() {
+                "type" => out.push(text[n.byte_range()].split_whitespace().collect()),
+                _ => todo.extend(children(n)),
+            }
+        }
+        Some(out)
+    };
+    let encoding = |text: &str| -> Vec<String> {
+        let first = text.lines().take(2).filter(|line| line.contains("coding"));
+        first.map(str::to_string).collect()
+    };
+    same_code(a, b) && encoding(a) == encoding(b) && hints(a) == hints(b)
 }
 
 /// The tokens of `root`, with a mark before each statement and after each block.

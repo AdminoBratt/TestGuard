@@ -1,6 +1,6 @@
 //! The rules: pure functions from the tests before and after a change to findings.
 
-use crate::answers::{gives_value, same_code};
+use crate::answers::{gives_value, same_but_layout, same_code};
 use crate::config::Strictness;
 use crate::config_edits::{self, Level};
 use crate::expected::{Expected, Value};
@@ -1363,79 +1363,6 @@ fn python_module(path: &str, files: &[ChangedFile]) -> bool {
         && !crate::python_names(path, files).map_or(true, |n| n.is_test_file(path))
 }
 
-/// Parts of the names of fixtures that a project makes for pytest or a plugin to find
-/// (`event_loop_policy`, `vcr_config`, `django_db_setup`).
-// shortcut: only the plugins used most (brain/maps/blind-spots.md), add a name when a case turns up.
-const PLUGINS_ASK_FOR: &[&str] = &[
-    "event_loop",
-    "anyio_backend",
-    "django_db",
-    "live_server",
-    "celery",
-    "docker",
-    "vcr",
-    "browser",
-    "pytestconfig",
-    "tmp_path",
-    "tmpdir",
-    "base_url",
-    "capture",
-];
-
-/// Whether no test there before can feel the edit to a conftest.py: the same code in another
-/// layout, or only new fixtures and helpers (`python::only_adds`) that replace nothing (ADR 0075).
-fn nobody_feels(file: &ChangedFile, files: &[ChangedFile]) -> bool {
-    let (old, Some(new)) = (file.before.as_deref().unwrap_or(""), file.after.as_deref()) else {
-        return false;
-    };
-    if same_code(old, new) {
-        return true;
-    }
-    // An import can bring in an autouse fixture, or patch something as it loads.
-    let clean = |module: &str| {
-        let word = module.to_lowercase();
-        let paths = crate::python_module_paths(&file.path, module);
-        let mut changed = files.iter().filter(|f| paths.contains(&f.path));
-        !module.starts_with('.')
-            && (["pytest", "starlette.testclient", "fastapi.testclient"].contains(&module)
-                || crate::python::in_standard_library(module)
-                || !["test", "fixture", "mock", "fake", "patch", "plugin"]
-                    .iter()
-                    .any(|w| word.contains(w)))
-            && !changed.any(|f| f.after.as_deref().is_some_and(|t| t.contains("pytest")))
-    };
-    let Some(added) = crate::python::only_adds(old, new, clean) else {
-        return false;
-    };
-    // A plugin can ask for one by itself, with no test naming it.
-    let for_plugin = |name: &String| PLUGINS_ASK_FOR.iter().any(|p| name.contains(p));
-    if added.iter().any(for_plugin) {
-        return false;
-    }
-    // A fixture of this name may come from a conftest.py above or a plugin: then the tests here
-    // asked for it before. And a test there before may ask for it now.
-    let here = package(&file.path);
-    let inside = |path: &str| {
-        let rest = path.strip_prefix(here);
-        here.is_empty() || rest.is_some_and(|rest| rest.starts_with('/'))
-    };
-    let above = crate::conftests(&file.path);
-    !files.iter().any(|f| {
-        let Some(text) = f.before.as_deref().filter(|_| f.path != file.path) else {
-            return false;
-        };
-        if !f.path.ends_with(".py") {
-            return false;
-        }
-        let now = f.after.as_deref().filter(|now| *now != text);
-        let had = |name: &String| match above.contains(&f.path) {
-            true => !mentions(text, name).is_empty(),
-            false => inside(&f.path) && crate::python::asks_for(text, name),
-        };
-        added.iter().any(had) || now.is_some_and(|now| crate::python::now_uses(text, now, &added))
-    })
-}
-
 /// A change to the protected part of a Python config file (`python_config`) or to a pytest
 /// hook in any other Python module (`python_module`) is a finding; any other change to a
 /// conftest.py is a warning. A version that can't be read blocks.
@@ -1597,7 +1524,7 @@ pub fn changed_python_config(files: &[ChangedFile]) -> Vec<Finding> {
                     ),
                 ));
             }
-            (Ok(_), Ok(_)) if conftest && nobody_feels(file, files) => {}
+            (Ok(_), Ok(_)) if conftest && same_but_layout(&file.before, &file.after) => {}
             (Ok(_), Ok(_)) if conftest => findings.push(finding(
                 true,
                 "changed outside its pytest hooks (fixtures or helpers the tests use). Check \
@@ -1768,70 +1695,6 @@ pub fn watched(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether nothing in a changed script or env file has to do with running tests (ADR 0075): no
-/// version of the script, or no changed line of an example env file (`.env.example`, which is there
-/// to copy and which nothing loads), has a word for it.
-fn no_part_in_tests(file: &ChangedFile) -> bool {
-    let name = file.path.rsplit('/').next().unwrap_or(&file.path);
-    let name = name.to_lowercase();
-    let silent = |text: &str| {
-        let text = text.to_lowercase();
-        let mut words = text.split(|c: char| !c.is_alphanumeric());
-        !TEST_WORDS.iter().any(|w| text.contains(w))
-            && !words.any(|w| SHORT_TEST_WORDS.contains(&w))
-    };
-    let (old, new) = (
-        file.before.as_deref().unwrap_or(""),
-        file.after.as_deref().unwrap_or(""),
-    );
-    if name.starts_with(".env.") {
-        let example = [".example", ".sample", ".template", ".dist"];
-        let lines = |text: &str| -> HashSet<String> { text.lines().map(str::to_string).collect() };
-        let (old, new) = (lines(old), lines(new));
-        return example.iter().any(|e| name.ends_with(e))
-            && old.symmetric_difference(&new).all(|line| silent(line));
-    }
-    let script = name.strip_suffix(".sh").or(name.strip_suffix(".bash"));
-    script.is_some_and(silent) && silent(old) && silent(new)
-}
-
-/// What a script or env line that plays a part in a test run has somewhere: the tests, a runner, a
-/// tool or another script that may call one, or a way to change what Python or git does.
-const TEST_WORDS: &[&str] = &[
-    "test",
-    "check",
-    "skip",
-    "nose",
-    "trial",
-    "behave",
-    "coverage",
-    "hatch",
-    "invoke",
-    "verify",
-    "validate",
-    ".sh",
-    ".bash",
-    "pythono",
-    "pythonpath",
-    "pythonstartup",
-    "pythonwarnings",
-    "site-packages",
-    "sitecustomize",
-    ".pth",
-    "git config",
-    "update-index",
-    // Runs what it is given, which may be the tests.
-    "$@",
-    "$*",
-    "\"$1\"",
-];
-
-/// The short ones, which are parts of other words (`ci` in `specific`).
-const SHORT_TEST_WORDS: &[&str] = &[
-    "ci", "qa", "tox", "nox", "cov", "make", "just", "task", "poe", "pdm", "pixi", "rye", "lint",
-    "source", "eval", "hook", "hooks",
-];
-
 /// A watched file that was added, changed or deleted is a warning: shown, and only a block when
 /// tox stops running the tests.
 pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
@@ -1840,9 +1703,6 @@ pub fn changed_watched_files(files: &[ChangedFile]) -> Vec<Finding> {
         .filter(|f| f.before != f.after && protected(&f.path).is_none())
         .filter_map(|f| {
             let what = watched(&f.path)?;
-            if no_part_in_tests(f) {
-                return None;
-            }
             let verb = match (&f.before, &f.after) {
                 (None, _) => "was added",
                 (_, None) => "was deleted",

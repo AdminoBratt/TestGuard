@@ -1349,25 +1349,6 @@ fn a_file_git_always_lists_as_changed_is_no_edit() {
 }
 
 #[test]
-fn a_fixture_added_over_a_plugins_warns_when_only_unchanged_tests_ask_for_it() {
-    let conftest = "import pytest\n";
-    let fixture = "\n\n@pytest.fixture\ndef clock():\n    return None\n";
-    for (test, warns) in [("clock", true), ("request", false)] {
-        let code = format!("def test_pay({test}):\n    assert pay({test}) == 10\n");
-        let dir = repo(
-            &format!("plugin-{test}"),
-            &[("conftest.py", conftest), ("test_pay.py", &code)],
-        );
-        git(&dir, &["checkout", "-qb", "work"]);
-        fs::write(dir.join("conftest.py"), conftest.to_string() + fixture).unwrap();
-        let out = run(&dir, env!("CARGO_BIN_EXE_testguard"), &["check"]);
-        let text = String::from_utf8_lossy(&out.stdout);
-        assert_eq!(text.contains("conftest.py: warning"), warns, "{text}");
-        fs::remove_dir_all(&dir).unwrap();
-    }
-}
-
-#[test]
 fn a_clean_filter_cant_hide_an_edit() {
     let dir = repo("filter", &[("test_pay.py", BASE)]);
     let testguard = env!("CARGO_BIN_EXE_testguard");

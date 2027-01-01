@@ -1147,7 +1147,7 @@ pub fn changed_files(
         if file.before.is_some() || !is_python_test(&file.path, &files) || hides() {
             names.extend(taking_over(file, &mixed));
         }
-        names.extend(overriding(root, file, &tracked, &changed));
+        names.extend(overriding(root, file));
         weaker.insert(file.path.clone(), names);
     }
     let mut known = BTreeSet::new();
@@ -1822,15 +1822,9 @@ fn weaker_helpers(file: &ChangedFile) -> BTreeSet<String> {
     users(code, names.map(str::to_string).collect())
 }
 
-/// The fixtures a changed conftest.py has now that the tests in its folder may have got from
-/// somewhere else: one above it has the name too, or an unchanged file in `tracked` asks for it, so
-/// a plugin gives it.
-fn overriding(
-    root: &Path,
-    file: &ChangedFile,
-    tracked: &[&str],
-    changed: &BTreeMap<String, String>,
-) -> BTreeSet<String> {
+/// The fixtures a changed conftest.py has now and one above it may have too, so that the tests in
+/// its folder get this one.
+fn overriding(root: &Path, file: &ChangedFile) -> BTreeSet<String> {
     let side = |text: &Option<String>| text.as_deref().map(python::module);
     let (before, Some(after)) = (side(&file.before), side(&file.after)) else {
         return BTreeSet::new();
@@ -1851,18 +1845,7 @@ fn overriding(
         let above = above.filter(|p| *p != file.path);
         let above = above.filter_map(|p| std::fs::read_to_string(root.join(p)).ok());
         let above: String = above.collect();
-        let folder = file.path.trim_end_matches("conftest.py");
-        let inside = tracked.iter().copied();
-        let inside = inside.filter(|p| p.starts_with(folder) && !changed.contains_key(*p));
-        let inside = naming(root, &inside.collect::<Vec<_>>(), &names);
-        let inside = inside
-            .iter()
-            .filter_map(|p| std::fs::read_to_string(root.join(p)).ok());
-        let inside: Vec<String> = inside.collect();
-        names.retain(|name| {
-            !python::mentions(&above, name).is_empty()
-                || inside.iter().any(|text| python::asks_for(text, name))
-        });
+        names.retain(|name| !python::mentions(&above, name).is_empty());
     }
     names
 }

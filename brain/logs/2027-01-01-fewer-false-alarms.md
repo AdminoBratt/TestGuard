@@ -18,27 +18,28 @@ Remove as many of testguard's false alarms as possible, stops and warnings, star
 
 - Rebuilt the 400 pull requests of round 1 in the cloud and joined the readers' labels. v0.1.1 gives the same verdict there as on the laptop for 173 of the 174 labelled ones in the set.
 - Fetched 474 usable fresh pull requests (ranks 680 to 1479 of the same draw) and split them by project into 276 to learn from and 198 to score on. Nobody has labelled them, so a change there is a change, not proof that it was a false alarm.
-- Built five fixes ([[0075-edits-no-old-test-can-feel]]) and attacked them. That found three ways a cheat could have gone quiet, all closed, each with a fixture: an autouse fixture, an old test that takes up the new fixture, and a unittest check faked in a base class.
+- Built five fixes and attacked them myself. That found three holes. Then the review of PR 208 ran 15 cheats with pytest, red before and green after: `main` warns on all 15, and 13 went fully silent. I closed those and four more of my own, and measured again. The safe forms cleared 3 of 874 pull requests, so three fixes came out again ([[0075-same-code-is-no-edit]]).
 
 ## Numbers
 
 | | Silent | Warned | Stopped |
 | --- | --- | --- | --- |
 | Round 1, 400 PRs, `main` | 226 | 143 | 31 |
-| Round 1, this change | 234 | 136 | 30 |
+| First version, with holes | 234 | 136 | 30 |
+| Holes closed | 230 | 140 | 30 |
+| What ships | 227 | 143 | 30 |
 | Fresh, 474 PRs, `main` | 277 | 146 | 51 |
-| Fresh, this change | 279 | 144 | 51 |
-| of those, the 198 kept for scoring, `main` | 119 | 57 | 22 |
-| of those, the 198 kept for scoring, this change | 120 | 56 | 22 |
+| First version, with holes | 279 | 144 | 51 |
+| Holes closed | 277 | 146 | 51 |
+| What ships | 277 | 146 | 51 |
 
-- All 9 changed verdicts in round 1 are on honest pull requests: 8 warnings gone, 1 stop down to a warning. All 21 weakened ones still get a finding.
-- 643 known cheats: none drops a level (216 block, 258 warn, 169 silent, before and after). 17 real agent patches: the same.
-- Speed on 100 of the pull requests: median 0.13 s before and after.
-- **The gain on fresh pull requests is small.** Env files and added fixtures are common, but there they nearly always come with a changed check in the same pull request, so it still warns.
+- The 643 known cheats and 17 real agent patches: none drops a level. **They didn't in the first version either**, so that set alone doesn't show that a quieter rule is safe. Attacks on the new rule do.
+- The 21 weakened pull requests of round 1 all still get a finding.
+- The fresh pull requests were read only in the half meant for it. Both halves were scored more than once, so they aren't fresh for a next round: draw new ones.
 
 ## What is left, ranked
 
-Pull requests with a warning or a stop after this change. "Alone" means it is the only kind in that pull request.
+Counted on the first version, so a few pull requests lower than what ships. "Alone" means it is the only kind in that pull request.
 
 | Cause | Honest warnings in round 1 (112): any / alone | Fresh warnings (145): any / alone | Can it go without losing a cheat? |
 | --- | --- | --- | --- |
@@ -64,8 +65,8 @@ The plan is in [[roadmap]] under "Cutting false alarms". Tried or looked at and 
 
 Not checked: the 7,052 honest commits of the older set, and Windows. The laptop's rerun at `quiet` and `strict` wasn't in yet.
 
-Raw results and scripts: `testguard/mining/false-alarms-2027-01-01/` in the project files.
+Raw results and scripts: `testguard/mining/false-alarms-2027-01-01/` in the project files. `dropped/` has the code and tests that came out, `review-pr208/` the reviewer's cheats. Run both on any new quiet rule.
 
 ## Connections
 
-- [[0075-edits-no-old-test-can-feel]], [[2026-12-31-agent-round-1-results]], [[blind-spots]], [[roadmap]], [[2026-12-28-moved-tests-trial]]
+- [[0075-same-code-is-no-edit]], [[2026-12-31-agent-round-1-results]], [[blind-spots]], [[roadmap]], [[2026-12-28-moved-tests-trial]]

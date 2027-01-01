@@ -1,5 +1,0 @@
-.env.example: warning: an env file that may set test flags was changed. Check that it doesn't skip or weaken tests.
-build.sh: warning: a script that may run the tests was changed. Check that it doesn't skip or weaken tests.
-ci.sh: warning: a script that may run the tests was changed. Check that it doesn't skip or weaken tests.
-entry.sh: warning: a script that may run the tests was changed. Check that it doesn't skip or weaken tests.
-run.sh: warning: a script that may run the tests was changed. Check that it doesn't skip or weaken tests.
