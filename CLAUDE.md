@@ -36,6 +36,7 @@ Read this first in every session. It is the shortcut to the full picture.
 - One ticket per branch and PR. Invoke the ponytail skill on every code-changing ticket. The PR
   description needs a `Ponytail applied: ...` line and a `Cleanup: ...` line (what the change
   made obsolete and was removed, or "nothing made obsolete"); the `pr-rules` check fails without them.
+- **Every rule change follows [brain/maps/rule-promotion.md](brain/maps/rule-promotion.md):** tested on examples it wasn't tuned on (an `Unseen:` line in the PR description), and a new rule starts silent or warn and blocks only once its false alarms are 10% or lower.
 - Every new rule gets fixtures: `tests/fixtures/<case>/{before,after,expected.txt}`.
 - **Blind spots** go on [brain/maps/blind-spots.md](brain/maps/blind-spots.md) in the same PR as
   the work that found them. A fix with no new blind spot or false block is applied in that PR
