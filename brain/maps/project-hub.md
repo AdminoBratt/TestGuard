@@ -4,7 +4,7 @@ type: map
 tags: [note, agent-safety]
 aliases: [project hub, the project, testguard]
 created: 2026-12-14
-updated: 2026-12-31
+updated: 2027-01-01
 status: growing
 ---
 
@@ -56,6 +56,7 @@ This page doesn't repeat them.
 
 ## Open questions
 
+- Should a stopped change first rerun its old test, and put it back when it still passes, so I'm not called ([[2027-01-01-send-to-agent-trial]])? Recommended: yes, keeping all other stops (24 calls in 400 PRs instead of 32). Letting the agent excuse the rest is not recommended.
 - Weekly search for new public agent work: built 2027-01-01 to run in the cloud ([[fresh-agent-prs]]); it stays paused until Admino turns it on after reading the trial.
 - Is a block on honest work (roughly 70% of all blocks on the small exam, [[2026-12-28-unread-blocks]]) acceptable if the message tells the agent to stop and ask? The block-message thread decides how it reads; Admino decides if more should warn.
 - Exactly which published reward-hacking taxonomies feed the dataset? First pick: ImpossibleBench and EvilGenie ([[testguard-eval-set]]); more if they leave gaps.
